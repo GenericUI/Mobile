@@ -70,7 +70,7 @@ class AndroidTextImpl(
     override fun getMaxLines(): Int? = maxLinesValue
 
     private fun resolveTransformedText(input: String): String {
-        val cssTransform = baseComponentStyle?.getTextTransform() ?: baseComputedStyle?.textTransform
+        val cssTransform = baseComponentStyle?.textTransform ?: baseComputedStyle?.textTransform
         val bootTransform = styleSnapshot.textTransform
         return when {
             cssTransform == TextTransform.UPPERCASE || bootTransform == TextTransform.UPPERCASE -> input.uppercase()
@@ -106,15 +106,15 @@ class AndroidTextImpl(
         nativeWidget.attributes["renderedText"] = displayStr
         super.syncAndroidView()
         AndroidViewHandle.runOnMainThread {
-            runCatching {
-                val tv = nativeWidget.androidView as? TextView ?: return@runCatching
+            try {
+                val tv = nativeWidget.androidView as? TextView ?: return@runOnMainThread
                 if (tv.text?.toString() != nativeWidget.text) {
                     tv.text = nativeWidget.text
                 }
                 val compStyle = baseComponentStyle
                 val computed = baseComputedStyle
-                val whiteSpace = compStyle?.getWhiteSpace()?.cssValue ?: computed?.whiteSpace
-                val textOverflow = compStyle?.getTextOverflow() ?: computed?.textOverflow
+                val whiteSpace = (compStyle?.whiteSpace ?: computed?.whiteSpace)?.cssValue
+                val textOverflow = compStyle?.textOverflow ?: computed?.textOverflow
                 val bootOverflow = styleSnapshot.textOverflow
                 val maxL = maxLinesValue ?: if (whiteSpace == CssWhiteSpace.NOWRAP.cssValue || bootOverflow == TextOverflow.ELLIPSIS || bootOverflow == TextOverflow.NOWRAP) 1 else null
                 if (maxL != null && maxL > 0 && maxL < Int.MAX_VALUE) {
@@ -130,7 +130,7 @@ class AndroidTextImpl(
                 val isDark = AndroidViewHandle.isDarkTheme()
                 val activeTheme = BootstrapColorPalette.activeThemeConfig
                 if (isBadge()) {
-                    val badgeType = getType()?.takeIf { it != BootstrapType.NONE } ?: BootstrapType.PRIMARY
+                    val badgeType = styleSnapshot.type?.takeIf { it != BootstrapType.NONE } ?: BootstrapType.PRIMARY
                     val bgArgb = customStyleBackgroundColor?.toArgbInt()
                         ?: BootstrapColorPalette.resolveColor(badgeType, isDark, activeTheme).toArgbInt()
                     val fgArgb = customStyleTextColor?.toArgbInt()
@@ -179,18 +179,18 @@ class AndroidTextImpl(
                         fw == FontWeight.SEMIBOLD ||
                         fw == FontWeight.BOLDER ||
                         (numericWeight != null && numericWeight >= 600)
-                    val isItalic = (compStyle?.getFontStyle() ?: computed?.fontStyle) == CssFontStyle.ITALIC
+                    val isItalic = (compStyle?.fontStyle ?: computed?.fontStyle) == CssFontStyle.ITALIC
                     val tfStyle = when {
                         isBold && isItalic -> Typeface.BOLD_ITALIC
                         isBold -> Typeface.BOLD
                         isItalic -> Typeface.ITALIC
                         else -> Typeface.NORMAL
                     }
-                    val familyName = compStyle?.getFontFamily()?.resolvedPrimaryName() ?: computed?.fontFamily
+                    val familyName = (compStyle?.fontFamily ?: computed?.fontFamily)?.resolvedPrimaryName()
                     val baseTf = if (!familyName.isNullOrBlank()) Typeface.create(familyName, tfStyle) else null
                     tv.setTypeface(baseTf, tfStyle)
 
-                    val textDecoration = compStyle?.getTextDecoration() ?: computed?.textDecoration
+                    val textDecoration = compStyle?.textDecoration ?: computed?.textDecoration
                     var flags = tv.paintFlags and (Paint.UNDERLINE_TEXT_FLAG or Paint.STRIKE_THRU_TEXT_FLAG).inv()
                     if (textDecoration == CssTextDecoration.UNDERLINE) {
                         flags = flags or Paint.UNDERLINE_TEXT_FLAG
@@ -199,7 +199,7 @@ class AndroidTextImpl(
                     }
                     tv.paintFlags = flags
 
-                    val letterSpacingPx = (compStyle?.getLetterSpacing() ?: computed?.letterSpacing)?.resolvePx()
+                    val letterSpacingPx = (compStyle?.letterSpacing ?: computed?.letterSpacing)?.resolvePx(AndroidViewHandle.resolveContext())
                     if (letterSpacingPx != null && spSize > 0f) {
                         tv.letterSpacing = (letterSpacingPx / spSize).coerceIn(-0.2f, 1.0f)
                     }
@@ -233,13 +233,11 @@ class AndroidTextImpl(
                         }
                     }
 
-                    val compAlign = compStyle?.getTextAlign()
-                    val computedAlign = computed?.textAlign
-                    val bootAlign = styleSnapshot.textAlignment
-                    tv.gravity = when {
-                        compAlign == TextAlignment.CENTER || computedAlign == "center" || bootAlign == TextAlignment.CENTER ->
+                    val effAlign = compStyle?.textAlign ?: computed?.textAlign ?: styleSnapshot.textAlignment
+                    tv.gravity = when (effAlign) {
+                        TextAlignment.CENTER ->
                             if (hasCustomSurface) Gravity.CENTER else Gravity.CENTER_HORIZONTAL
-                        compAlign == TextAlignment.END || computedAlign == "right" || computedAlign == "end" || bootAlign == TextAlignment.END -> Gravity.END
+                        TextAlignment.END -> Gravity.END
                         else -> Gravity.START
                     }
 
@@ -253,6 +251,7 @@ class AndroidTextImpl(
                     tv.setTextColor(textArgb)
                 }
                 nativeWidget.onViewMutated?.invoke()
+            } catch (_: Throwable) {
             }
         }
     }

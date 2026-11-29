@@ -139,7 +139,7 @@ class IosImageImpl(
 
     override fun setCssFilter(filter: CssFilter?) {
         cssFilterValue = filter
-        imageView.alpha = ((filter?.opacity ?: 1f) * getOpacity()).coerceIn(0f, 1f).toDouble()
+        imageView.alpha = ((filter?.opacity ?: 1f) * getOpacityInternal()).coerceIn(0f, 1f).toDouble()
     }
 
     override fun getCssFilter(): CssFilter? = cssFilterValue

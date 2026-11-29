@@ -113,8 +113,8 @@ class IosStyledContainerImpl(
         applyStyledVisuals()
     }
 
-    override fun setBackgroundGradient(gradient: Gradient?) {
-        super<IosBaseContainerNativeImpl>.setBackgroundGradient(gradient)
+    override fun applyBackgroundGradientInternal(gradient: Gradient?) {
+        super<IosBaseContainerNativeImpl>.applyBackgroundGradientInternal(gradient)
         val v = resolveCurrentVisuals()
         chromeState.gradientLayer = IosStyledVisualUtil.applyGradientLayer(
             uiView,
@@ -153,14 +153,14 @@ class IosStyledContainerImpl(
             chromeState = chromeState
         )
         if (activeAnimatedOpacityOrNull() == null) {
-            v.opacity?.let { setOpacity(it) }
+            v.opacity?.let { applyOpacityInternal(it) }
         }
-        v.padding?.let { setPadding(it) }
+        v.padding?.let { applyPaddingInternal(it) }
         v.gapPx?.let { gap -> (uiView as? UikitFlexContainerView)?.itemGapPt = gap.toDouble() }
         chromeState.gradientLayer = IosStyledVisualUtil.applyGradientLayer(
             uiView,
             chromeState.gradientLayer,
-            v.backgroundGradient ?: getBackgroundGradient()
+            v.backgroundGradient ?: getBackgroundGradientInternal()
         )
         backdropController.apply(
             visuals = v,
@@ -182,7 +182,7 @@ class IosStyledContainerImpl(
         chromeState.gradientLayer = IosStyledVisualUtil.applyGradientLayer(
             uiView,
             chromeState.gradientLayer,
-            v.backgroundGradient ?: getBackgroundGradient()
+            v.backgroundGradient ?: getBackgroundGradientInternal()
         )
         backdropController.refreshOnLayoutIfNeeded(
             visuals = v,

@@ -3,6 +3,7 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
     alias(libs.plugins.kotlinMultiplatform)
     alias(libs.plugins.androidMultiplatformLibrary)
+    id("com.nexustools.knode.jest")
 }
 
 kotlin {
@@ -27,6 +28,7 @@ kotlin {
         val commonMain by getting {
             dependencies {
                 api(project(":system"))
+                api("com.nexustools.knode:mobile:0.1.0-SNAPSHOT")
                 implementation(libs.kotlinx.coroutines.core)
             }
         }
@@ -62,14 +64,13 @@ kotlin {
 
         val commonTest by getting {
             dependencies {
-                implementation(libs.kotlin.test)
+                implementation("com.nexustools.knode.jest:core:0.1.0-SNAPSHOT")
             }
         }
 
         val androidHostTest by getting {
             dependsOn(commonTest)
             dependencies {
-                implementation(libs.kotlin.testJunit)
                 implementation("org.robolectric:robolectric:4.16.1")
             }
         }

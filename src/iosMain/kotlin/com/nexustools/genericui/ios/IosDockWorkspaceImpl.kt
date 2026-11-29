@@ -47,8 +47,11 @@ class IosDockWorkspaceImpl : IosBaseContainerNativeImpl(
     }
 
     override fun setWindowModeNative(modeName: String) {
-        drawerPolicy = runCatching { DockMobileDrawerPolicy.valueOf(modeName) }
-            .getOrDefault(DockMobileDrawerPolicy.AUTO)
+        drawerPolicy = try {
+            DockMobileDrawerPolicy.valueOf(modeName)
+        } catch (_: Throwable) {
+            DockMobileDrawerPolicy.AUTO
+        }
         layoutDockWorkspace()
     }
 

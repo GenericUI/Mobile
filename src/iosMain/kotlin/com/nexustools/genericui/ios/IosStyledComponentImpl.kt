@@ -198,8 +198,8 @@ class IosStyledComponentImpl(
         applyResolvedVisuals()
     }
 
-    override fun setBackgroundGradient(gradient: Gradient?) {
-        super<IosBaseNativeImpl>.setBackgroundGradient(gradient)
+    override fun applyBackgroundGradientInternal(gradient: Gradient?) {
+        super<IosBaseNativeImpl>.applyBackgroundGradientInternal(gradient)
         chromeState.gradientLayer = IosStyledVisualUtil.applyGradientLayer(
             uiView,
             chromeState.gradientLayer,
@@ -237,13 +237,13 @@ class IosStyledComponentImpl(
             chromeState = chromeState
         )
         if (activeAnimatedOpacityOrNull() == null) {
-            v.opacity?.let { setOpacity(it) }
+            v.opacity?.let { applyOpacityInternal(it) }
         }
-        v.padding?.let { setPadding(it) }
+        v.padding?.let { applyPaddingInternal(it) }
         chromeState.gradientLayer = IosStyledVisualUtil.applyGradientLayer(
             uiView,
             chromeState.gradientLayer,
-            v.backgroundGradient ?: getBackgroundGradient()
+            v.backgroundGradient ?: getBackgroundGradientInternal()
         )
         backdropController.apply(
             visuals = v,
@@ -265,7 +265,7 @@ class IosStyledComponentImpl(
         chromeState.gradientLayer = IosStyledVisualUtil.applyGradientLayer(
             uiView,
             chromeState.gradientLayer,
-            v.backgroundGradient ?: getBackgroundGradient()
+            v.backgroundGradient ?: getBackgroundGradientInternal()
         )
         backdropController.refreshOnLayoutIfNeeded(
             visuals = v,

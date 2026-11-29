@@ -15,48 +15,48 @@ import com.nexustools.genericui.style.transition.CssTimingFunction
 import com.nexustools.genericui.style.transition.CssTransitionSpec
 import com.nexustools.genericui.threading.GenericUiThreading
 import kotlin.math.abs
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
 
-class IosAnimationAndTransitionTest {
+@JestSuite
+val iosAnimationAndTransitionSuite: JestSuiteNode = jestSuite("IosAnimationAndTransitionTest") {
+    var savedActiveFactory: NativeFactory? = null
 
-    private var savedActiveFactory: NativeFactory? = null
+    beforeEach {
 
-    @BeforeTest
-    fun setUp() {
         savedActiveFactory = GenericUI.activeFactory
         Animator.cancelAllAnimations()
         Application.current?.dispose()
         UikitEnvironment.registeredKeyWindow = null
         UikitEnvironment.registeredRootViewController = null
+
     }
 
-    @AfterTest
-    fun tearDown() {
+    afterEach {
+
         Animator.cancelAllAnimations()
         GenericUiThreading.flushAllQueues()
         Application.current?.dispose()
         UikitEnvironment.registeredKeyWindow = null
         UikitEnvironment.registeredRootViewController = null
         GenericUI.activeFactory = savedActiveFactory
+
     }
 
-    @Test
-    fun iosAndIpadosFactoriesProvideIosAnimationNativeImplWithDisplayLinkLifecycle() {
+
+    it("iosAndIpadosFactoriesProvideIosAnimationNativeImplWithDisplayLinkLifecycle") {
+
         val iosFactory = IosNativeFactory()
         val ipadosFactory = IpadosNativeFactory()
 
         val ipadosScheduler = ipadosFactory.createAnimationScheduler()
-        assertTrue(ipadosScheduler is IosAnimationNativeImpl)
+        expect(ipadosScheduler is IosAnimationNativeImpl).toBe(true)
         ipadosScheduler.dispose()
 
         GenericUI.initialize(iosFactory)
         val refreshHz = Animator.getRefreshRateHz()
-        assertTrue(refreshHz >= 60.0, "Expected display refresh rate >= 60.0 Hz, got $refreshHz")
+        expect(refreshHz >= 60.0).toBe(true)
 
         val values = mutableListOf<Float>()
         var completed = false
@@ -73,11 +73,11 @@ class IosAnimationAndTransitionTest {
                 wasCancelled = cancelled
             }
         )
-        assertTrue(handle.isRunning)
+        expect(handle.isRunning).toBe(true)
 
         val scheduler = iosFactory.createAnimationScheduler() as IosAnimationNativeImpl
-        assertFalse(scheduler.hasDisplayLink)
-        assertTrue(scheduler.isDisplayLinkPaused)
+        expect(scheduler.hasDisplayLink).toBe(false)
+        expect(scheduler.isDisplayLinkPaused).toBe(true)
 
         val standaloneValues = mutableListOf<Float>()
         var standaloneDone = false
@@ -89,38 +89,40 @@ class IosAnimationAndTransitionTest {
             onUpdate = { p -> standaloneValues.add(p) },
             onComplete = { cancelled -> standaloneDone = !cancelled }
         )
-        assertTrue(scheduler.hasDisplayLink)
-        assertFalse(scheduler.isDisplayLinkPaused)
+        expect(scheduler.hasDisplayLink).toBe(true)
+        expect(scheduler.isDisplayLinkPaused).toBe(false)
 
         scheduler.dispatchNativeVBlankTimestampMsForTest(1000.0)
         scheduler.dispatchNativeVBlankTimestampMsForTest(1083.333)
-        assertTrue(standaloneValues.isNotEmpty())
-        assertTrue(abs(standaloneValues.last() - 0.5f) < 0.05f, "Expected ~0.5f progress, got ${standaloneValues.last()}")
-        assertFalse(standaloneDone)
+        expect(standaloneValues.isNotEmpty()).toBe(true)
+        expect(abs(standaloneValues.last() - 0.5f) < 0.05f).toBe(true)
+        expect(standaloneDone).toBe(false)
 
         scheduler.dispatchNativeVBlankTimestampMsForTest(1250.0)
-        assertTrue(standaloneDone)
-        assertTrue(scheduler.isDisplayLinkPaused)
+        expect(standaloneDone).toBe(true)
+        expect(scheduler.isDisplayLinkPaused).toBe(true)
 
         scheduler.dispose()
-        assertFalse(scheduler.hasDisplayLink)
+        expect(scheduler.hasDisplayLink).toBe(false)
 
         // Drive Animator.activeScheduler via virtual clock in unit tests
         Animator.advanceTimeBy(100.0)
         GenericUiThreading.flushAllQueues()
-        assertTrue(values.isNotEmpty())
-        assertTrue(abs(values.last() - 50f) < 0.05f)
+        expect(values.isNotEmpty()).toBe(true)
+        expect(abs(values.last() - 50f) < 0.05f).toBe(true)
         Animator.advanceTimeBy(100.0)
         GenericUiThreading.flushAllQueues()
-        assertEquals(100f, values.last())
-        assertTrue(completed)
-        assertEquals(false, wasCancelled)
+        expect(values.last()).toEqual(100f)
+        expect(completed).toBe(true)
+        expect(wasCancelled).toEqual(false)
+
     }
 
-    @Test
-    fun iosBaseNativeImplUsesPropertyAnimatorDoesNotSnapOpacityAndRejectsUnsupportedProps() {
+
+    it("iosBaseNativeImplUsesPropertyAnimatorDoesNotSnapOpacityAndRejectsUnsupportedProps") {
+
         val styled = IosStyledContainerImpl()
-        styled.setOpacity(1f)
+        styled.applyOpacityInternal(1f)
         var opacityCompleted = false
         val opacityHandled = styled.runNativeTransition(
             property = "opacity",
@@ -134,78 +136,68 @@ class IosAnimationAndTransitionTest {
             ),
             onComplete = { opacityCompleted = true }
         )
-        assertTrue(opacityHandled)
+        expect(opacityHandled).toBe(true)
 
-        // AbstractComponent calls setOpacity(target) right after starting native transition; must NOT snap during delay
-        styled.setOpacity(0f)
-        assertEquals(1f, styled.getOpacity(), "Opacity must not snap to 0f before delayed UIViewPropertyAnimator runs")
+        // AbstractComponent calls applyOpacityInternal(target) right after starting native transition; must NOT snap during delay
+        styled.applyOpacityInternal(0f)
+        expect(styled.getOpacityInternal()).toEqual(1f)
 
-        assertTrue(
-            styled.runNativeTransition(
+        expect(styled.runNativeTransition(
                 property = "transform",
                 fromValue = "none",
                 toValue = "translate(20px, 10px) scale(1.25, 1.25) rotate(45deg)",
                 spec = CssTransitionSpec("transform", 120f, CssTimingFunction.EASE_OUT),
                 onComplete = {}
-            )
-        )
-        assertTrue(
-            styled.runNativeTransition(
+            )).toBe(true)
+        expect(styled.runNativeTransition(
                 property = "left",
                 fromValue = "0px",
                 toValue = "80px",
                 spec = CssTransitionSpec("left", 120f, CssTimingFunction.EASE_IN_OUT),
                 onComplete = {}
-            )
-        )
-        assertTrue(
-            styled.runNativeTransition(
+            )).toBe(true)
+        expect(styled.runNativeTransition(
                 property = "background-color",
                 fromValue = "rgb(255, 0, 0)",
                 toValue = "rgba(0, 128, 255, 0.5)",
                 spec = CssTransitionSpec("background-color", 120f, CssTimingFunction.EASE),
                 onComplete = {}
-            )
-        )
+            )).toBe(true)
 
         // Unsupported properties must return false so CssTransitionController falls back to VBlank CADisplayLink
-        assertFalse(
-            styled.runNativeTransition(
+        expect(styled.runNativeTransition(
                 property = "border-width",
                 fromValue = "1px",
                 toValue = "4px",
                 spec = CssTransitionSpec("border-width", 120f, CssTimingFunction.LINEAR),
                 onComplete = {}
-            )
-        )
-        assertFalse(
-            styled.runNativeTransition(
+            )).toBe(false)
+        expect(styled.runNativeTransition(
                 property = "width",
                 fromValue = "50%",
                 toValue = "100%",
                 spec = CssTransitionSpec("width", 120f, CssTimingFunction.LINEAR),
                 onComplete = {}
-            )
-        )
+            )).toBe(false)
 
         val stdContainer = IosContainerImpl()
-        assertFalse(
-            stdContainer.runNativeTransition(
+        expect(stdContainer.runNativeTransition(
                 property = "background-color",
                 fromValue = "rgb(255, 0, 0)",
                 toValue = "rgb(0, 0, 255)",
                 spec = CssTransitionSpec("background-color", 120f, CssTimingFunction.LINEAR),
                 onComplete = {}
-            )
-        )
+            )).toBe(false)
         stdContainer.dispose()
 
         styled.dispose()
-        assertTrue(opacityCompleted, "Disposing active UIViewPropertyAnimator must invoke onComplete()")
+        expect(opacityCompleted).toBe(true)
+
     }
 
-    @Test
-    fun cssTransitionControllerFallsBackToIosVBlankForNonNativeProperties() {
+
+    it("cssTransitionControllerFallsBackToIosVBlankForNonNativeProperties") {
+
         val factory = IosNativeFactory()
         GenericUI.initialize(factory)
 
@@ -219,20 +211,21 @@ class IosAnimationAndTransitionTest {
             previous = ComputedStyle(backgroundColor = RgbaColor.RED),
             next = ComputedStyle(backgroundColor = RgbaColor.BLUE)
         )
-        assertTrue(comp.transitionController.hasActiveSoftwareTransition("background-color"))
+        expect(comp.transitionController.hasActiveSoftwareTransition("background-color")).toBe(true)
 
         Animator.advanceTimeBy(100.0)
         GenericUiThreading.flushAllQueues()
         val midBg = comp.transitionController.currentFrameState.backgroundColor
         // Bootstrap RgbaColor.RED (220,53,69) -> RgbaColor.BLUE (13,110,253) exact linear 50% midpoint is (117,82,161)
-        assertTrue(midBg != null && midBg.r in 114..120 && midBg.g in 79..85 && midBg.b in 158..164, "Unexpected mid color: $midBg")
+        expect(midBg != null && midBg.r in 114..120 && midBg.g in 79..85 && midBg.b in 158..164).toBe(true)
 
         Animator.advanceTimeBy(120.0)
         GenericUiThreading.flushAllQueues()
-        assertFalse(comp.transitionController.hasActiveSoftwareTransition("background-color"))
-        assertEquals(RgbaColor.BLUE, comp.transitionController.currentFrameState.backgroundColor)
+        expect(comp.transitionController.hasActiveSoftwareTransition("background-color")).toBe(false)
+        expect(comp.transitionController.currentFrameState.backgroundColor).toEqual(RgbaColor.BLUE)
 
         window.close()
         window.dispose()
+
     }
 }

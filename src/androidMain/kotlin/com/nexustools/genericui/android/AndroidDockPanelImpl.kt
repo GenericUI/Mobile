@@ -230,9 +230,9 @@ class AndroidDockPanelImpl : AndroidBaseContainerNativeImpl("android.widget.Line
     override fun syncAndroidView() {
         super.syncAndroidView()
         AndroidViewHandle.runOnMainThread {
-            runCatching {
-                val root = rootColumn ?: return@runCatching
-                val ctx = root.context ?: return@runCatching
+            try {
+                val root = rootColumn ?: return@runOnMainThread
+                val ctx = root.context ?: return@runOnMainThread
                 val isDark = AndroidViewHandle.isDarkTheme()
                 val fgColor = if (isDark) 0xFFECEFF4.toInt() else 0xFF1C1B1F.toInt()
                 val tb = titleBarInstructions
@@ -331,6 +331,7 @@ class AndroidDockPanelImpl : AndroidBaseContainerNativeImpl("android.widget.Line
                 }
 
                 bodyContainer?.visibility = if (collapsedState) View.GONE else View.VISIBLE
+            } catch (_: Throwable) {
             }
         }
     }

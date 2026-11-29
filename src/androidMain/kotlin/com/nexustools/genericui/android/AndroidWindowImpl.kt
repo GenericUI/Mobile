@@ -102,7 +102,7 @@ class AndroidWindowImpl : AndroidBaseContainerNativeImpl("android.view.Window", 
         val view = ensureOwnAndroidView(context)
         val vg = (nativeWidget.childHostViewGroup ?: (view as? ViewGroup))
         if (vg != null && context != null) {
-            runCatching {
+            try {
                 for (childImpl in childNativeImpls.toList()) {
                     val childView = (childImpl as? AndroidBaseNativeImpl)?.ensureAndroidView(context)
                     val childHandle = childImpl.nativeWidget as? AndroidViewHandle
@@ -121,6 +121,7 @@ class AndroidWindowImpl : AndroidBaseContainerNativeImpl("android.view.Window", 
                         vg.addView(childView, lp)
                     }
                 }
+            } catch (_: Throwable) {
             }
         }
         syncAndroidView()

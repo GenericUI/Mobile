@@ -49,24 +49,36 @@ class IosPermissionManagerImpl : PermissionManagerNativeImpl {
         return when (permission) {
             PermissionType.SYSTEM_TRAY -> PermissionStatus.NOT_APPLICABLE
             PermissionType.CAMERA -> mapAvStatus(
-                runCatching { AVCaptureDevice.authorizationStatusForMediaType(AVMediaTypeVideo) }
-                    .getOrDefault(AVAuthorizationStatusNotDetermined)
+                try {
+                    AVCaptureDevice.authorizationStatusForMediaType(AVMediaTypeVideo)
+                } catch (_: Throwable) {
+                    AVAuthorizationStatusNotDetermined
+                }
             )
             PermissionType.MICROPHONE -> mapAvStatus(
-                runCatching { AVCaptureDevice.authorizationStatusForMediaType(AVMediaTypeAudio) }
-                    .getOrDefault(AVAuthorizationStatusNotDetermined)
+                try {
+                    AVCaptureDevice.authorizationStatusForMediaType(AVMediaTypeAudio)
+                } catch (_: Throwable) {
+                    AVAuthorizationStatusNotDetermined
+                }
             )
             PermissionType.READ_MEDIA_STORAGE,
             PermissionType.WRITE_MEDIA_STORAGE -> mapPhotoStatus(
-                runCatching { PHPhotoLibrary.authorizationStatusForAccessLevel(PHAccessLevelReadWrite) }
-                    .getOrDefault(PHAuthorizationStatusNotDetermined)
+                try {
+                    PHPhotoLibrary.authorizationStatusForAccessLevel(PHAccessLevelReadWrite)
+                } catch (_: Throwable) {
+                    PHAuthorizationStatusNotDetermined
+                }
             )
             PermissionType.LOCATION -> mapLocationStatus(
-                runCatching { CLLocationManager().authorizationStatus }
-                    .getOrDefault(kCLAuthorizationStatusNotDetermined)
+                try {
+                    CLLocationManager().authorizationStatus
+                } catch (_: Throwable) {
+                    kCLAuthorizationStatusNotDetermined
+                }
             )
             PermissionType.NOTIFICATIONS -> {
-                runCatching {
+                try {
                     UNUserNotificationCenter.currentNotificationCenter().getNotificationSettingsWithCompletionHandler { settings ->
                         if (settings != null) {
                             lastNotificationStatus = when (settings.authorizationStatus) {
@@ -76,6 +88,7 @@ class IosPermissionManagerImpl : PermissionManagerNativeImpl {
                             }
                         }
                     }
+                } catch (_: Throwable) {
                 }
                 lastNotificationStatus
             }
@@ -89,53 +102,55 @@ class IosPermissionManagerImpl : PermissionManagerNativeImpl {
         when (permission) {
             PermissionType.SYSTEM_TRAY -> onResult(PermissionStatus.NOT_APPLICABLE)
             PermissionType.CAMERA -> {
-                val res = runCatching {
+                try {
                     AVCaptureDevice.requestAccessForMediaType(AVMediaTypeVideo) { granted ->
                         val status = if (granted) PermissionStatus.GRANTED else PermissionStatus.DENIED
                         dispatch_async(dispatch_get_main_queue()) { onResult(status) }
                     }
+                } catch (_: Throwable) {
+                    onResult(PermissionStatus.DENIED)
                 }
-                if (res.isFailure) onResult(PermissionStatus.DENIED)
             }
             PermissionType.MICROPHONE -> {
-                val res = runCatching {
+                try {
                     AVCaptureDevice.requestAccessForMediaType(AVMediaTypeAudio) { granted ->
                         val status = if (granted) PermissionStatus.GRANTED else PermissionStatus.DENIED
                         dispatch_async(dispatch_get_main_queue()) { onResult(status) }
                     }
+                } catch (_: Throwable) {
+                    onResult(PermissionStatus.DENIED)
                 }
-                if (res.isFailure) onResult(PermissionStatus.DENIED)
             }
             PermissionType.READ_MEDIA_STORAGE,
             PermissionType.WRITE_MEDIA_STORAGE -> {
-                val res = runCatching {
+                try {
                     PHPhotoLibrary.requestAuthorizationForAccessLevel(PHAccessLevelReadWrite) { raw ->
                         val mapped = mapPhotoStatus(raw)
                         dispatch_async(dispatch_get_main_queue()) { onResult(mapped) }
                     }
+                } catch (_: Throwable) {
+                    onResult(PermissionStatus.DENIED)
                 }
-                if (res.isFailure) onResult(PermissionStatus.DENIED)
             }
             PermissionType.LOCATION -> {
-                val res = runCatching {
+                try {
                     CLLocationManager().requestWhenInUseAuthorization()
-                }
-                if (res.isFailure) {
-                    onResult(PermissionStatus.DENIED)
-                } else {
                     onResult(checkPermission(PermissionType.LOCATION))
+                } catch (_: Throwable) {
+                    onResult(PermissionStatus.DENIED)
                 }
             }
             PermissionType.NOTIFICATIONS -> {
-                val res = runCatching {
+                try {
                     val options = UNAuthorizationOptionAlert or UNAuthorizationOptionBadge or UNAuthorizationOptionSound
                     UNUserNotificationCenter.currentNotificationCenter().requestAuthorizationWithOptions(options) { granted, _ ->
                         val status = if (granted) PermissionStatus.GRANTED else PermissionStatus.DENIED
                         lastNotificationStatus = status
                         dispatch_async(dispatch_get_main_queue()) { onResult(status) }
                     }
+                } catch (_: Throwable) {
+                    onResult(PermissionStatus.DENIED)
                 }
-                if (res.isFailure) onResult(PermissionStatus.DENIED)
             }
         }
     }

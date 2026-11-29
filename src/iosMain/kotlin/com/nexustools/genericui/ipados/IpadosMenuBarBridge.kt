@@ -30,9 +30,10 @@ object IpadosMenuBarBridge {
         activeMenuBar = menuBar
         lastBuiltMenus = menuBar?.let { buildUiMenus(it) } ?: emptyList()
         if (UikitEnvironment.safeSharedApplication() != null) {
-            runCatching {
+            try {
                 UIMenuSystem.mainSystem.setNeedsRebuild()
                 UIMenuSystem.mainSystem.setNeedsRevalidate()
+            } catch (_: Throwable) {
             }
         }
     }
@@ -76,9 +77,10 @@ object IpadosMenuBarBridge {
     }
 
     fun configureMainMenuSystemIfAvailable() {
-        runCatching {
+        try {
             val shared = UIMainMenuSystem.sharedSystem
             shared.setNeedsRebuild()
+        } catch (_: Throwable) {
         }
     }
 }

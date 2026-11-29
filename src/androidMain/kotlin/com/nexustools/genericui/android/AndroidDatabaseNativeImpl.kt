@@ -33,10 +33,12 @@ class AndroidDatabaseNativeImpl(
     filePath = filePath,
     version = version,
     isOnMainThread = {
-        runCatching {
+        try {
             val mainLooper = Looper.getMainLooper()
             mainLooper != null && Thread.currentThread() === mainLooper.thread
-        }.getOrDefault(false)
+        } catch (_: Throwable) {
+            false
+        }
     }
 ) {
     private var openHelper: AndroidSqliteOpenHelper? = null
@@ -170,7 +172,7 @@ class AndroidDatabaseNativeImpl(
                 all.addAll(knownTableColumns.keys)
                 val db = getOrOpenSqliteDatabase()
                 if (db != null) {
-                    runCatching {
+                    try {
                         db.rawQuery(
                             "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'android_%'",
                             null
@@ -182,6 +184,7 @@ class AndroidDatabaseNativeImpl(
                                 }
                             }
                         }
+                    } catch (_: Throwable) {
                     }
                 }
                 all.toList()
@@ -198,10 +201,16 @@ class AndroidDatabaseNativeImpl(
             val db = sqliteDatabase
             sqliteDatabase = null
             if (helper != null) {
-                runCatching { helper.close() }
+                try {
+                    helper.close()
+                } catch (_: Throwable) {
+                }
             }
             if (db != null) {
-                runCatching { db.close() }
+                try {
+                    db.close()
+                } catch (_: Throwable) {
+                }
             }
         }
     }
@@ -209,7 +218,16 @@ class AndroidDatabaseNativeImpl(
     private fun getOrOpenSqliteDatabase(): SQLiteDatabase? {
         if (sqliteUnavailable) return null
         val existing = sqliteDatabase
-        if (existing != null && runCatching { existing.isOpen }.getOrDefault(false)) {
+        val existingOpen = if (existing != null) {
+            try {
+                existing.isOpen
+            } catch (_: Throwable) {
+                false
+            }
+        } else {
+            false
+        }
+        if (existingOpen) {
             return existing
         }
         return try {
@@ -255,9 +273,17 @@ class AndroidDatabaseNativeImpl(
         val cleanName = databaseName.replace(Regex("[^A-Za-z0-9._-]"), "_").ifEmpty { "GenericUI" }
         val fileName = if (cleanName.endsWith(".db")) cleanName else "$cleanName.db"
         if (ctx != null) {
-            val dbPath = runCatching { ctx.getDatabasePath(fileName) }.getOrNull()
+            val dbPath = try {
+                ctx.getDatabasePath(fileName)
+            } catch (_: Throwable) {
+                null
+            }
             if (dbPath != null) return dbPath
-            val filesDir = runCatching { ctx.filesDir }.getOrNull()
+            val filesDir = try {
+                ctx.filesDir
+            } catch (_: Throwable) {
+                null
+            }
             if (filesDir != null) return File(filesDir, fileName)
         }
         return File(resolveDatabaseFilePath(databaseName, filePath, fallbackFolderName = "genericui_android_db"))
@@ -291,7 +317,7 @@ class AndroidDatabaseNativeImpl(
     ): LinkedHashMap<String, DatabaseColumnType> {
         val cols = LinkedHashMap<String, DatabaseColumnType>()
         val tableIdent = DatabaseQuerySqlTranslator.quoteIdentifier(normTable)
-        runCatching {
+        try {
             db.rawQuery("PRAGMA table_info($tableIdent)", null).use { cursor ->
                 val nameIdx = cursor.getColumnIndex("name")
                 val typeIdx = cursor.getColumnIndex("type")
@@ -303,6 +329,7 @@ class AndroidDatabaseNativeImpl(
                     }
                 }
             }
+        } catch (_: Throwable) {
         }
         return cols
     }
@@ -316,7 +343,10 @@ class AndroidDatabaseNativeImpl(
         for ((colName, colType) in columnsToAdd) {
             val colIdent = DatabaseQuerySqlTranslator.quoteIdentifier(colName)
             val alterSql = "ALTER TABLE $tableIdent ADD COLUMN $colIdent ${colType.sqlAffinity}"
-            runCatching { db.execSQL(alterSql) }
+            try {
+                db.execSQL(alterSql)
+            } catch (_: Throwable) {
+            }
         }
     }
 

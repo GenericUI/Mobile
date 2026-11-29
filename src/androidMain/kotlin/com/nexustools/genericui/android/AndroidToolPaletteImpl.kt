@@ -125,8 +125,9 @@ class AndroidToolPaletteImpl : AndroidBaseContainerNativeImpl("android.widget.Gr
         columnsCount = columns.coerceAtLeast(1)
         nativeWidget.attributes["columns"] = columnsCount.toString()
         AndroidViewHandle.runOnMainThread {
-            runCatching {
+            try {
                 paletteGridView?.columnCount = columnsCount
+            } catch (_: Throwable) {
             }
         }
         rebuildToolsGrid()
@@ -182,7 +183,7 @@ class AndroidToolPaletteImpl : AndroidBaseContainerNativeImpl("android.widget.Gr
 
     private fun syncSwatchColors() {
         AndroidViewHandle.runOnMainThread {
-            runCatching {
+            try {
                 val isDark = AndroidViewHandle.isDarkTheme()
                 val strokeColor = if (isDark) 0xFFD8DEE9.toInt() else 0xFF2E3440.toInt()
                 val radius = AndroidViewHandle.dpToPxFloat(4f)
@@ -200,15 +201,16 @@ class AndroidToolPaletteImpl : AndroidBaseContainerNativeImpl("android.widget.Gr
                     setColor(backgroundColorVal.toArgbInt())
                     setStroke(strokePx, strokeColor)
                 }
+            } catch (_: Throwable) {
             }
         }
     }
 
     private fun rebuildToolsGrid() {
         AndroidViewHandle.runOnMainThread {
-            runCatching {
-                val grid = paletteGridView ?: return@runCatching
-                val ctx = grid.context ?: return@runCatching
+            try {
+                val grid = paletteGridView ?: return@runOnMainThread
+                val ctx = grid.context ?: return@runOnMainThread
                 grid.removeAllViews()
                 grid.columnCount = columnsCount.coerceAtLeast(1)
 
@@ -261,6 +263,7 @@ class AndroidToolPaletteImpl : AndroidBaseContainerNativeImpl("android.widget.Gr
                     }
                     grid.addView(btn, lp)
                 }
+            } catch (_: Throwable) {
             }
         }
     }

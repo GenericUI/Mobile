@@ -117,11 +117,11 @@ class AndroidDockGroupImpl : AndroidBaseContainerNativeImpl("android.widget.Line
     override fun syncAndroidView() {
         super.syncAndroidView()
         AndroidViewHandle.runOnMainThread {
-            runCatching {
-                val strip = tabStripScroll ?: return@runCatching
-                val row = tabStripRow ?: return@runCatching
-                val host = panelsHostLayout ?: return@runCatching
-                val ctx = host.context ?: return@runCatching
+            try {
+                val strip = tabStripScroll ?: return@runOnMainThread
+                val row = tabStripRow ?: return@runOnMainThread
+                val host = panelsHostLayout ?: return@runOnMainThread
+                val ctx = host.context ?: return@runOnMainThread
 
                 val isTabbed = groupMode == DockGroupMode.TABBED
                 strip.visibility = if (isTabbed && childNativeImpls.isNotEmpty()) View.VISIBLE else View.GONE
@@ -209,6 +209,7 @@ class AndroidDockGroupImpl : AndroidBaseContainerNativeImpl("android.widget.Line
                         }
                     }
                 }
+            } catch (_: Throwable) {
             }
         }
     }

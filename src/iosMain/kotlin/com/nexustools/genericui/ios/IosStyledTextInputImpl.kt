@@ -223,8 +223,8 @@ class IosStyledTextInputImpl(
         }
     }
 
-    override fun setPadding(padding: EdgeInsets) {
-        super.setPadding(padding)
+    override fun applyPaddingInternal(padding: EdgeInsets) {
+        super.applyPaddingInternal(padding)
         if (styledInitialized) {
             applyResolvedVisuals()
         }
@@ -327,8 +327,8 @@ class IosStyledTextInputImpl(
         applyResolvedVisuals()
     }
 
-    override fun setBackgroundGradient(gradient: Gradient?) {
-        super<IosTextInputImpl>.setBackgroundGradient(gradient)
+    override fun applyBackgroundGradientInternal(gradient: Gradient?) {
+        super<IosTextInputImpl>.applyBackgroundGradientInternal(gradient)
         val surf = activeSurfaceView()
         chromeState.gradientLayer = IosStyledVisualUtil.applyGradientLayer(
             surf,
@@ -369,7 +369,7 @@ class IosStyledTextInputImpl(
         try {
             val v = resolveCurrentVisuals()
             val surf = activeSurfaceView()
-            val pad = v.padding ?: getPadding().takeIf { it != EdgeInsets.ZERO } ?: EdgeInsets(8, 12, 8, 12)
+            val pad = v.padding ?: getPaddingInternal().takeIf { it != EdgeInsets.ZERO } ?: EdgeInsets(8, 12, 8, 12)
             surf.paddingInsets = pad
 
             surf.backgroundColor = v.backgroundColor?.toUiColor()
@@ -383,7 +383,7 @@ class IosStyledTextInputImpl(
             chromeState.gradientLayer = IosStyledVisualUtil.applyGradientLayer(
                 surf,
                 chromeState.gradientLayer,
-                v.backgroundGradient ?: getBackgroundGradient()
+                v.backgroundGradient ?: getBackgroundGradientInternal()
             )
             backdropControllerFor(surf).apply(
                 visuals = v,
@@ -392,13 +392,13 @@ class IosStyledTextInputImpl(
                 effectiveFilter = visualController.resolveEffectiveBackdropFilter(v)
             )
             if (activeAnimatedOpacityOrNull() == null) {
-                v.opacity?.let { setOpacity(it) }
+                v.opacity?.let { applyOpacityInternal(it) }
             }
 
             val isDark = UikitGeometryAndColorUtil.isDarkActive()
             val resolvedFont = UikitGeometryAndColorUtil.resolveFont(
                 sizePt = v.fontSizePx?.toDouble() ?: 15.0,
-                weight = getFontWeight(),
+                weight = getFontWeightInternal(),
                 weightNumeric = v.fontWeightNumeric,
                 fontFamily = v.fontFamily,
                 italic = UikitGeometryAndColorUtil.fontWeightToCssItalic(visualController.lastComputedStyle?.fontStyle)

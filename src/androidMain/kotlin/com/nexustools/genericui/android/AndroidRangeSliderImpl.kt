@@ -62,8 +62,8 @@ class AndroidRangeSliderImpl : AndroidBaseNativeImpl("com.google.android.materia
 
     override fun syncAndroidView() {
         super.syncAndroidView()
-        runCatching {
-            val sb = nativeWidget.androidView as? SeekBar ?: return@runCatching
+        try {
+            val sb = nativeWidget.androidView as? SeekBar ?: return
             val step = stepVal.takeIf { it > 0.0 } ?: 1.0
             val stepsCount = (((maxVal - minVal) / step).roundToInt()).coerceAtLeast(1)
             val progressVal = (((currentVal - minVal) / step).roundToInt()).coerceIn(0, stepsCount)
@@ -78,6 +78,7 @@ class AndroidRangeSliderImpl : AndroidBaseNativeImpl("com.google.android.materia
             } finally {
                 suppressSeekBarListener = false
             }
+        } catch (_: Throwable) {
         }
     }
 }

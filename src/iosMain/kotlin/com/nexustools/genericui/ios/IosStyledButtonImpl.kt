@@ -187,8 +187,8 @@ class IosStyledButtonImpl(
         applyResolvedVisuals()
     }
 
-    override fun setBackgroundGradient(gradient: Gradient?) {
-        super<IosBaseNativeImpl>.setBackgroundGradient(gradient)
+    override fun applyBackgroundGradientInternal(gradient: Gradient?) {
+        super<IosBaseNativeImpl>.applyBackgroundGradientInternal(gradient)
         chromeState.gradientLayer = IosStyledVisualUtil.applyGradientLayer(
             button,
             chromeState.gradientLayer,
@@ -207,10 +207,10 @@ class IosStyledButtonImpl(
 
     override fun applyTypographyFromStyle(style: ComputedStyle) {
         val font = UikitGeometryAndColorUtil.resolveFont(
-            sizePt = style.fontSizePx?.toDouble() ?: 15.0,
-            weight = getFontWeight(),
+            sizePt = style.fontSize?.resolvePx(UikitEnvironment.resolveContext())?.toDouble() ?: 15.0,
+            weight = getFontWeightInternal(),
             weightNumeric = style.fontWeightNumeric,
-            fontFamily = style.fontFamily,
+            fontFamily = style.fontFamily?.resolvedPrimaryName(),
             italic = UikitGeometryAndColorUtil.fontWeightToCssItalic(style.fontStyle)
         )
         button.titleLabel?.font = font
@@ -247,7 +247,7 @@ class IosStyledButtonImpl(
             button.tintColor = fg
         }
         if (activeAnimatedOpacityOrNull() == null) {
-            v.opacity?.let { setOpacity(it) }
+            v.opacity?.let { applyOpacityInternal(it) }
         }
         v.padding?.let { p ->
             button.setContentEdgeInsets(
@@ -257,7 +257,7 @@ class IosStyledButtonImpl(
         chromeState.gradientLayer = IosStyledVisualUtil.applyGradientLayer(
             button,
             chromeState.gradientLayer,
-            v.backgroundGradient ?: getBackgroundGradient()
+            v.backgroundGradient ?: getBackgroundGradientInternal()
         )
         backdropController.apply(
             visuals = v,
@@ -279,7 +279,7 @@ class IosStyledButtonImpl(
         chromeState.gradientLayer = IosStyledVisualUtil.applyGradientLayer(
             button,
             chromeState.gradientLayer,
-            v.backgroundGradient ?: getBackgroundGradient()
+            v.backgroundGradient ?: getBackgroundGradientInternal()
         )
         backdropController.refreshOnLayoutIfNeeded(
             visuals = v,

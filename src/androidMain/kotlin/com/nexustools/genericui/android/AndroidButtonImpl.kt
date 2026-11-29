@@ -53,7 +53,7 @@ open class AndroidButtonImpl(
         if (this is AndroidStyledButtonImpl) {
             return super.resolveDefaultPaddingPx()
         }
-        val (hDp, vDp) = when (getSize()) {
+        val (hDp, vDp) = when (styleSnapshot.size) {
             BootstrapSize.SM -> 12f to 6f
             BootstrapSize.LG -> 20f to 10f
             else -> 16f to 8f
@@ -80,8 +80,8 @@ open class AndroidButtonImpl(
         super.syncNativeBootstrapAppearance()
         AndroidControlTintRenderUtil.syncButtonBootstrapAttributes(
             nativeWidget = nativeWidget,
-            type = getType(),
-            outline = isOutline(),
+            type = styleSnapshot.type,
+            outline = styleSnapshot.outline,
             hasCustomStyledBackground = this is AndroidStyledButtonImpl && customStyleBackgroundColor != null
         )
     }
@@ -227,9 +227,9 @@ open class AndroidButtonImpl(
 
             val isDark = AndroidViewHandle.isDarkTheme()
             val activeTheme = BootstrapColorPalette.activeThemeConfig
-            val type = getType() ?: BootstrapType.NONE
-            val outline = isOutline()
-            val size = getSize()
+            val type = styleSnapshot.type ?: BootstrapType.NONE
+            val outline = styleSnapshot.outline
+            val size = styleSnapshot.size
 
             val (minHeightDp, defaultSp) = when (size) {
                 BootstrapSize.SM -> 32f to 12f
@@ -279,7 +279,7 @@ open class AndroidButtonImpl(
                 tv.maxLines = targetMaxLines
             }
 
-            val borderRadius = getBorderRadius()
+            val borderRadius = styleSnapshot.borderRadius
             val hasCustomCornerRadius = borderRadius != null && borderRadius != BorderRadiusStyle.NONE
             when {
                 type == BootstrapType.NONE && !outline && !hasCustomCornerRadius -> {

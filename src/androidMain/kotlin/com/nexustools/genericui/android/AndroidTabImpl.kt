@@ -198,7 +198,7 @@ class AndroidTabImpl(
             nativeWidget.childHostViewGroup = it
         }
 
-        val detector = runCatching {
+        val detector = try {
             GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
                 override fun onDoubleTap(e: MotionEvent): Boolean {
                     if (editableVal) {
@@ -208,7 +208,9 @@ class AndroidTabImpl(
                     return false
                 }
             })
-        }.getOrNull()
+        } catch (_: Throwable) {
+            null
+        }
         titleTv.setOnTouchListener { _, event ->
             if (editableVal && detector != null) {
                 detector.onTouchEvent(event)
@@ -398,7 +400,7 @@ class AndroidTabImpl(
     override fun syncAndroidView() {
         super.syncAndroidView()
         AndroidViewHandle.runOnMainThread {
-            runCatching {
+            try {
                 val row = rootTabRow ?: (nativeWidget.androidView as? LinearLayout)
                 if (row != null && row.parent is AndroidFlexContainerView) {
                     row.visibility = View.GONE
@@ -475,6 +477,7 @@ class AndroidTabImpl(
                     setTextColor(textColor)
                     visibility = if (closableVal && !pinnedVal) View.VISIBLE else View.GONE
                 }
+            } catch (_: Throwable) {
             }
         }
     }

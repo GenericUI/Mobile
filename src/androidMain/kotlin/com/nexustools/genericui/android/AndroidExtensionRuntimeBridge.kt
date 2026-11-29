@@ -69,55 +69,82 @@ object AndroidExtensionRuntimeBridge {
     fun notifyApplicationCreate(application: Application) {
         applicationInstance = application
         for (observer in lifecycleObservers) {
-            runCatching { observer.onApplicationCreate(application) }
+            try {
+                observer.onApplicationCreate(application)
+            } catch (_: Throwable) {
+            }
         }
     }
 
     fun notifyActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
         for (observer in lifecycleObservers) {
-            runCatching { observer.onActivityCreated(activity, savedInstanceState) }
+            try {
+                observer.onActivityCreated(activity, savedInstanceState)
+            } catch (_: Throwable) {
+            }
         }
     }
 
     fun notifyActivityStarted(activity: Activity) {
         for (observer in lifecycleObservers) {
-            runCatching { observer.onActivityStarted(activity) }
+            try {
+                observer.onActivityStarted(activity)
+            } catch (_: Throwable) {
+            }
         }
     }
 
     fun notifyActivityResumed(activity: Activity) {
         for (observer in lifecycleObservers) {
-            runCatching { observer.onActivityResumed(activity) }
+            try {
+                observer.onActivityResumed(activity)
+            } catch (_: Throwable) {
+            }
         }
     }
 
     fun notifyActivityPaused(activity: Activity) {
         for (observer in lifecycleObservers) {
-            runCatching { observer.onActivityPaused(activity) }
+            try {
+                observer.onActivityPaused(activity)
+            } catch (_: Throwable) {
+            }
         }
     }
 
     fun notifyActivityStopped(activity: Activity) {
         for (observer in lifecycleObservers) {
-            runCatching { observer.onActivityStopped(activity) }
+            try {
+                observer.onActivityStopped(activity)
+            } catch (_: Throwable) {
+            }
         }
     }
 
     fun notifyActivityDestroyed(activity: Activity) {
         for (observer in lifecycleObservers) {
-            runCatching { observer.onActivityDestroyed(activity) }
+            try {
+                observer.onActivityDestroyed(activity)
+            } catch (_: Throwable) {
+            }
         }
     }
 
     fun notifyActivityNewIntent(activity: Activity, intent: Intent) {
         for (observer in lifecycleObservers) {
-            runCatching { observer.onActivityNewIntent(activity, intent) }
+            try {
+                observer.onActivityNewIntent(activity, intent)
+            } catch (_: Throwable) {
+            }
         }
     }
 
     fun notifyActivityResult(activity: Activity, requestCode: Int, resultCode: Int, data: Intent?) {
         for (observer in lifecycleObservers) {
-            runCatching { observer.onActivityResult(activity, requestCode, resultCode, data) }
+            try {
+                observer.onActivityResult(activity, requestCode, resultCode, data)
+            } catch (_: Throwable) {
+            }
         }
     }
 
@@ -128,7 +155,10 @@ object AndroidExtensionRuntimeBridge {
         grantResults: IntArray
     ) {
         for (observer in lifecycleObservers) {
-            runCatching { observer.onRequestPermissionsResult(activity, requestCode, permissions, grantResults) }
+            try {
+                observer.onRequestPermissionsResult(activity, requestCode, permissions, grantResults)
+            } catch (_: Throwable) {
+            }
         }
     }
 
@@ -273,10 +303,12 @@ object AndroidExtensionRuntimeBridge {
         notificationId: Int,
         notification: Notification,
         foregroundServiceType: Int = 0
-    ): Boolean = runCatching {
+    ): Boolean = try {
         ServiceCompat.startForeground(service, notificationId, notification, foregroundServiceType)
         true
-    }.getOrDefault(false)
+    } catch (_: Throwable) {
+        false
+    }
 
     /**
      * Posts or updates an ongoing notification via [NotificationManagerCompat] (with [NotificationManager]
@@ -292,26 +324,38 @@ object AndroidExtensionRuntimeBridge {
     } catch (_: SecurityException) {
         false
     } catch (_: Throwable) {
-        runCatching {
-            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return false
-            nm.notify(notificationId, notification)
-            true
-        }.getOrDefault(false)
-    }
-
-    fun cancelNotification(context: Context, notificationId: Int) {
-        runCatching {
-            NotificationManagerCompat.from(context).cancel(notificationId)
+        try {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            if (nm != null) {
+                nm.notify(notificationId, notification)
+                true
+            } else {
+                false
+            }
+        } catch (_: Throwable) {
+            false
         }
     }
 
-    fun startServiceCompat(context: Context, intent: Intent): ComponentName? =
-        runCatching { context.startService(intent) }.getOrNull()
+    fun cancelNotification(context: Context, notificationId: Int) {
+        try {
+            NotificationManagerCompat.from(context).cancel(notificationId)
+        } catch (_: Throwable) {
+        }
+    }
 
-    fun startForegroundServiceCompat(context: Context, intent: Intent): ComponentName? = runCatching {
+    fun startServiceCompat(context: Context, intent: Intent): ComponentName? = try {
+        context.startService(intent)
+    } catch (_: Throwable) {
+        null
+    }
+
+    fun startForegroundServiceCompat(context: Context, intent: Intent): ComponentName? = try {
         ContextCompat.startForegroundService(context, intent)
         intent.component
-    }.getOrNull()
+    } catch (_: Throwable) {
+        null
+    }
 
     @JvmOverloads
     fun bindServiceCompat(
@@ -319,12 +363,17 @@ object AndroidExtensionRuntimeBridge {
         intent: Intent,
         connection: ServiceConnection,
         flags: Int = Context.BIND_AUTO_CREATE
-    ): Boolean = runCatching {
+    ): Boolean = try {
         context.bindService(intent, connection, flags)
-    }.getOrDefault(false)
+    } catch (_: Throwable) {
+        false
+    }
 
     fun unbindServiceSafe(context: Context, connection: ServiceConnection) {
-        runCatching { context.unbindService(connection) }
+        try {
+            context.unbindService(connection)
+        } catch (_: Throwable) {
+        }
     }
 
     fun resolveSmallIconResource(context: Context, iconHint: String? = null): Int {
@@ -340,13 +389,21 @@ object AndroidExtensionRuntimeBridge {
             val stem = clean.substringAfterLast('_')
             for (candidate in listOf(clean, "app_drawable_$stem", "gui_drawable_$stem", stem)) {
                 if (candidate.isEmpty()) continue
-                val id = runCatching { context.resources.getIdentifier(candidate, "drawable", pkg) }.getOrDefault(0)
+                val id = try {
+                    context.resources.getIdentifier(candidate, "drawable", pkg)
+                } catch (_: Throwable) {
+                    0
+                }
                 if (id != 0) return id
             }
         }
         val candidates = listOf("ic_notification", "app_drawable_icon", "gui_drawable_icon", "icon")
         for (name in candidates) {
-            val id = runCatching { context.resources.getIdentifier(name, "drawable", pkg) }.getOrDefault(0)
+            val id = try {
+                context.resources.getIdentifier(name, "drawable", pkg)
+            } catch (_: Throwable) {
+                0
+            }
             if (id != 0) return id
         }
         val pkgIcon = context.applicationInfo?.icon ?: 0

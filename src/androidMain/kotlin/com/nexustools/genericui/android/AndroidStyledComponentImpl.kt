@@ -104,8 +104,8 @@ class AndroidStyledComponentImpl(
             ?: nativeWidget.attributes.remove("borderWidthPx")
         current.borderRadiusPx?.let { nativeWidget.attributes["borderRadiusPx"] = it.toString() }
             ?: nativeWidget.attributes.remove("borderRadiusPx")
-        current.opacity?.let { if (nativeWidget.alpha != it) setOpacity(it) }
-        current.padding?.let { if (nativeWidget.padding != it) setPadding(it) }
+        current.opacity?.let { if (nativeWidget.alpha != it) applyOpacityInternal(it) }
+        current.padding?.let { if (nativeWidget.padding != it) applyPaddingInternal(it) }
 
         val rawBlurPx = current.backdropBlurPx ?: current.backdropFilter?.blur?.resolvePx()
         if (rawBlurPx != null && rawBlurPx > 0f) {
@@ -116,7 +116,7 @@ class AndroidStyledComponentImpl(
             nativeWidget.attributes.remove("androidRenderEffect")
         }
         if (current.backdropFilter != null) {
-            nativeWidget.attributes["backdropFilter"] = current.backdropFilter.toCssString()
+            nativeWidget.attributes["backdropFilter"] = AndroidStyledVisualUtil.formatCssFilter(current.backdropFilter!!)
         } else {
             nativeWidget.attributes.remove("backdropFilter")
         }
@@ -147,8 +147,8 @@ class AndroidStyledComponentImpl(
         }
 
         AndroidViewHandle.runOnMainThread {
-            runCatching {
-                val view = nativeWidget.androidView ?: return@runCatching
+            try {
+                val view = nativeWidget.androidView ?: return@runOnMainThread
                 if (Build.VERSION.SDK_INT >= 31) {
                     view.setRenderEffect(null)
                 }
@@ -191,6 +191,7 @@ class AndroidStyledComponentImpl(
                 }
                 view.invalidate()
                 nativeWidget.onViewMutated?.invoke()
+            } catch (_: Throwable) {
             }
         }
     }

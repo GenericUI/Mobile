@@ -4,6 +4,7 @@ package com.nexustools.genericui.ios
 
 import com.nexustools.genericui.enums.ui.ThemeMode
 import com.nexustools.genericui.geometry.EdgeInsets
+import com.nexustools.genericui.style.css.CssResolveContext
 import kotlinx.cinterop.CValue
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.useContents
@@ -30,13 +31,24 @@ object UikitEnvironment {
     var registeredKeyWindow: UIWindow? = null
     var registeredRootViewController: UIViewController? = null
 
-    fun safeSharedApplication(): UIApplication? =
-        runCatching { UIApplication.sharedApplication }.getOrNull()
+    fun safeSharedApplication(): UIApplication? = try {
+        UIApplication.sharedApplication
+    } catch (_: Throwable) {
+        null
+    }
 
     fun hasHostedUiApplication(): Boolean {
         val app = safeSharedApplication() ?: return false
-        val hasDelegate = runCatching { app.delegate != null }.getOrDefault(false)
-        val hasScenes = runCatching { app.connectedScenes.isNotEmpty() }.getOrDefault(false)
+        val hasDelegate = try {
+            app.delegate != null
+        } catch (_: Throwable) {
+            false
+        }
+        val hasScenes = try {
+            app.connectedScenes.isNotEmpty()
+        } catch (_: Throwable) {
+            false
+        }
         return hasDelegate || hasScenes
     }
 
@@ -75,15 +87,29 @@ object UikitEnvironment {
         return true
     }
 
-    fun mainScreenScale(): Float =
-        runCatching { UIScreen.mainScreen.scale.toFloat() }
-            .getOrNull()
-            ?.takeIf { it > 0f }
-            ?: 1f
+    fun mainScreenScale(): Float = try {
+        UIScreen.mainScreen.scale.toFloat().takeIf { it > 0f }
+    } catch (_: Throwable) {
+        null
+    } ?: 1f
 
-    fun mainScreenBounds(): CValue<CGRect> =
-        runCatching { UIScreen.mainScreen.bounds }
-            .getOrElse { CGRectMake(0.0, 0.0, 390.0, 844.0) }
+    fun resolveContext(referenceBasisPx: Float = 0f): CssResolveContext {
+        val bounds = mainScreenBounds()
+        val (vw, vh) = bounds.useContents { size.width.toFloat() to size.height.toFloat() }
+        return CssResolveContext(
+            referenceBasisPx = referenceBasisPx,
+            viewportWidthPx = vw.takeIf { it > 0f } ?: 390f,
+            viewportHeightPx = vh.takeIf { it > 0f } ?: 844f,
+            densityScale = mainScreenScale(),
+            fontScale = 1f
+        )
+    }
+
+    fun mainScreenBounds(): CValue<CGRect> = try {
+        UIScreen.mainScreen.bounds
+    } catch (_: Throwable) {
+        CGRectMake(0.0, 0.0, 390.0, 844.0)
+    }
 
     fun readSafeAreaInsets(): EdgeInsets {
         val window = activeKeyWindow()
@@ -104,10 +130,12 @@ object UikitEnvironment {
     }
 
     fun isSystemDarkMode(): Boolean {
-        val traitStyle = runCatching {
+        val traitStyle = try {
             activeKeyWindow()?.traitCollection?.userInterfaceStyle
                 ?: UITraitCollection.currentTraitCollection.userInterfaceStyle
-        }.getOrNull()
+        } catch (_: Throwable) {
+            null
+        }
         return traitStyle == UIUserInterfaceStyle.UIUserInterfaceStyleDark
     }
 

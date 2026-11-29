@@ -90,8 +90,8 @@ class IosTabContainerImpl : IosBaseContainerNativeImpl(
         super.addChildNative(childImpl, index)
     }
 
-    override fun setPreferredSize(size: Size?) {
-        super.setPreferredSize(size)
+    override fun applyPreferredSizeInternal(size: Size?) {
+        super.applyPreferredSizeInternal(size)
         updateTabLayoutOrder()
         syncSelectedTabContent(fadeTransition = false)
     }

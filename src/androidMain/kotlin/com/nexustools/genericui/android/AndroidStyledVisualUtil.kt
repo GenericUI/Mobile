@@ -192,4 +192,20 @@ internal object AndroidStyledVisualUtil {
         }
         controller.backdropOverlayDrawable = overlayDrawable
     }
+
+    fun formatCssFilter(filter: CssFilter): String {
+        if (filter.isNone) return "none"
+        val parts = ArrayList<String>()
+        filter.blur?.let { parts.add("blur(${it.value}${it.unit.symbol})") }
+        filter.brightness?.let { parts.add("brightness($it)") }
+        filter.contrast?.let { parts.add("contrast($it)") }
+        filter.grayscale?.let { parts.add("grayscale($it)") }
+        filter.hueRotate?.let { parts.add("hue-rotate(${it.value}${it.unit.symbol})") }
+        filter.invert?.let { parts.add("invert($it)") }
+        filter.opacity?.let { parts.add("opacity($it)") }
+        filter.saturate?.let { parts.add("saturate($it)") }
+        filter.sepia?.let { parts.add("sepia($it)") }
+        filter.dropShadow?.let { parts.add("drop-shadow(${it.offsetX.value}${it.offsetX.unit.symbol} ${it.offsetY.value}${it.offsetY.unit.symbol} ${it.blurRadius.value}${it.blurRadius.unit.symbol} ${it.color.toCssRgbaString()})") }
+        return if (parts.isEmpty()) "none" else parts.joinToString(" ")
+    }
 }

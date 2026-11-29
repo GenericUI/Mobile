@@ -194,9 +194,11 @@ class AndroidLazyListImpl : AndroidBaseContainerNativeImpl("androidx.recyclervie
 
     private fun onNativeScrolled(rawScrollPx: Int, rawViewportPx: Int) {
         if (isUpdatingFromMetrics) return
-        val density = runCatching {
+        val density = try {
             nativeWidget.androidView?.resources?.displayMetrics?.density?.takeIf { it > 0f }
-        }.getOrNull() ?: 1f
+        } catch (_: Throwable) {
+            null
+        } ?: 1f
         val logicalScroll = (rawScrollPx / density).coerceAtLeast(0f)
         val logicalExtent = (rawViewportPx / density).coerceAtLeast(estimatedItemExtentPx.toFloat())
         if (orientation == Orientation.HORIZONTAL) {
@@ -210,16 +212,19 @@ class AndroidLazyListImpl : AndroidBaseContainerNativeImpl("androidx.recyclervie
     override fun setOrientation(orientation: Orientation) {
         val changed = this.orientation != orientation
         this.orientation = orientation
-        setFlexDirection(if (orientation == Orientation.HORIZONTAL) FlexDirection.ROW else FlexDirection.COLUMN)
+        styleSnapshot = styleSnapshot.copy(
+            flexDirection = if (orientation == Orientation.HORIZONTAL) FlexDirection.ROW else FlexDirection.COLUMN
+        )
+        syncNativeBootstrapAppearance()
         if (changed) {
             val ctx = nativeWidget.androidView?.context ?: AndroidViewHandle.activeContext
             if (ctx != null) {
                 AndroidViewHandle.runOnMainThread {
-                    runCatching {
-                        if (nativeWidget.disposed) return@runCatching
+                    try {
+                        if (nativeWidget.disposed) return@runOnMainThread
                         if (nativeWidget.androidView == null) {
                             ensureOwnAndroidView(ctx)
-                            return@runCatching
+                            return@runOnMainThread
                         }
                         val rebuilt = createDefaultAndroidView(ctx)
                         if (rebuilt != null) {
@@ -234,6 +239,7 @@ class AndroidLazyListImpl : AndroidBaseContainerNativeImpl("androidx.recyclervie
                             }
                             ensureAndroidView(ctx)
                         }
+                    } catch (_: Throwable) {
                     }
                 }
             }
@@ -264,9 +270,9 @@ class AndroidLazyListImpl : AndroidBaseContainerNativeImpl("androidx.recyclervie
 
     private fun syncAndSweepItemsHostOnMainThread() {
         AndroidViewHandle.runOnMainThread {
-            runCatching {
-                if (nativeWidget.disposed) return@runCatching
-                val host = itemsHostView ?: return@runCatching
+            try {
+                if (nativeWidget.disposed) return@runOnMainThread
+                val host = itemsHostView ?: return@runOnMainThread
                 val liveChildren = snapshotChildNativeImpls()
                 val liveHandles = nativeWidget.children
                 val useExternalList = explicitViewportWindowProvided || liveChildren.isNotEmpty()
@@ -314,6 +320,7 @@ class AndroidLazyListImpl : AndroidBaseContainerNativeImpl("androidx.recyclervie
                 }
                 host.requestLayout()
                 host.invalidate()
+            } catch (_: Throwable) {
             }
         }
     }
@@ -344,7 +351,7 @@ class AndroidLazyListImpl : AndroidBaseContainerNativeImpl("androidx.recyclervie
             nativeWidget.scrollY = scrollOffsetPx.roundToInt().coerceAtLeast(0)
         }
         AndroidViewHandle.runOnMainThread {
-            runCatching {
+            try {
                 isUpdatingFromMetrics = true
                 try {
                     val leadPx = AndroidViewHandle.dpToPxFloat(leadingSpacerPx).roundToInt().coerceAtLeast(0)
@@ -360,6 +367,7 @@ class AndroidLazyListImpl : AndroidBaseContainerNativeImpl("androidx.recyclervie
                 } finally {
                     isUpdatingFromMetrics = false
                 }
+            } catch (_: Throwable) {
             }
         }
         syncAndSweepItemsHostOnMainThread()
@@ -405,18 +413,24 @@ class AndroidLazyListImpl : AndroidBaseContainerNativeImpl("androidx.recyclervie
         if (orientation == Orientation.HORIZONTAL) {
             nativeWidget.scrollX = targetOffset
             (nativeWidget.androidView as? HorizontalScrollView)?.post {
-                runCatching {
+                try {
                     isUpdatingFromMetrics = true
                     (nativeWidget.androidView as? HorizontalScrollView)?.scrollTo(AndroidViewHandle.dpToPx(targetOffset), 0)
-                }.also { isUpdatingFromMetrics = false }
+                } catch (_: Throwable) {
+                } finally {
+                    isUpdatingFromMetrics = false
+                }
             }
         } else {
             nativeWidget.scrollY = targetOffset
             (nativeWidget.androidView as? ScrollView)?.post {
-                runCatching {
+                try {
                     isUpdatingFromMetrics = true
                     (nativeWidget.androidView as? ScrollView)?.scrollTo(0, AndroidViewHandle.dpToPx(targetOffset))
-                }.also { isUpdatingFromMetrics = false }
+                } catch (_: Throwable) {
+                } finally {
+                    isUpdatingFromMetrics = false
+                }
             }
         }
         recomputeVisibleWindow()

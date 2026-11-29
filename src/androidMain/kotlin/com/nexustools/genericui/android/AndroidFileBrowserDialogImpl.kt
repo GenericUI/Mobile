@@ -87,12 +87,7 @@ class AndroidFileBrowserDialogImpl(
     fun deliverPickedUris(uris: List<String>) {
         val isDir = lastRequest?.mode == FileBrowserMode.SELECT_FOLDER
         val selectedFiles = uris.map { uri ->
-            val name = uri.substringAfterLast('/').substringAfterLast(':').ifBlank { uri }
-            SelectedFile(
-                pathOrUri = uri,
-                name = name,
-                isDirectory = isDir
-            )
+            AndroidDocumentUriHelper.createSelectedFile(uri, isDirectory = isDir)
         }
         if (activeRequestId >= 0 && selectedFiles.isNotEmpty()) {
             documentPickerBridge.completeWithFiles(activeRequestId, selectedFiles)

@@ -45,8 +45,8 @@ class AndroidDialogWindowImpl : AndroidBaseContainerNativeImpl("androidx.appcomp
         nativeWidget.attributes["layoutHeight"] = "WRAP_CONTENT"
     }
 
-    override fun setPreferredSize(size: Size?) {
-        super<AndroidBaseContainerNativeImpl>.setPreferredSize(size)
+    override fun applyPreferredSizeInternal(size: Size?) {
+        super<AndroidBaseContainerNativeImpl>.applyPreferredSizeInternal(size)
         if (size == null) {
             nativeWidget.attributes["layoutWidth"] = "WRAP_CONTENT"
             nativeWidget.attributes["layoutHeight"] = "WRAP_CONTENT"
@@ -86,9 +86,10 @@ class AndroidDialogWindowImpl : AndroidBaseContainerNativeImpl("androidx.appcomp
         titleText = title
         nativeWidget.text = title
         AndroidViewHandle.runOnMainThread {
-            runCatching {
+            try {
                 dialogTitleView?.text = title
                 activeDialog?.setTitle(title)
+            } catch (_: Throwable) {
             }
         }
     }
@@ -114,9 +115,9 @@ class AndroidDialogWindowImpl : AndroidBaseContainerNativeImpl("androidx.appcomp
     override fun showDialog(ownerWindow: WindowNativeImpl<*>?) {
         setVisible(true)
         AndroidViewHandle.runOnMainThread {
-            runCatching {
-                val activity = resolveHostActivity() ?: return@runCatching
-                if (activity.isFinishing || activity.isDestroyed) return@runCatching
+            try {
+                val activity = resolveHostActivity() ?: return@runOnMainThread
+                if (activity.isFinishing || activity.isDestroyed) return@runOnMainThread
 
                 activeDialog?.let { existing ->
                     suppressDismissCallback = true
@@ -127,7 +128,7 @@ class AndroidDialogWindowImpl : AndroidBaseContainerNativeImpl("androidx.appcomp
                     }
                 }
 
-                val contentView = ensureAndroidView(activity) ?: return@runCatching
+                val contentView = ensureAndroidView(activity) ?: return@runOnMainThread
                 (contentView.parent as? ViewGroup)?.removeView(contentView)
 
                 val isDark = AndroidViewHandle.isDarkTheme()
@@ -251,13 +252,14 @@ class AndroidDialogWindowImpl : AndroidBaseContainerNativeImpl("androidx.appcomp
                     win.setLayout(dialogWidth, dialogHeight)
                     win.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
                 }
+            } catch (_: Throwable) {
             }
         }
     }
 
     override fun closeDialog() {
         AndroidViewHandle.runOnMainThread {
-            runCatching {
+            try {
                 val dialog = activeDialog
                 activeDialog = null
                 dialogTitleView = null
@@ -271,6 +273,7 @@ class AndroidDialogWindowImpl : AndroidBaseContainerNativeImpl("androidx.appcomp
                         suppressDismissCallback = false
                     }
                 }
+            } catch (_: Throwable) {
             }
         }
         AndroidViewHandle.dispatchOnLogicThread {

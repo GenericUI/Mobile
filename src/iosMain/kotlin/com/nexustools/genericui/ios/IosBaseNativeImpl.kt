@@ -40,13 +40,15 @@ import com.nexustools.genericui.style.css.ComputedStyle
 import com.nexustools.genericui.style.color.RgbaColor
 import com.nexustools.genericui.style.css.CssCursorValue
 import com.nexustools.genericui.style.css.CssLength
+import com.nexustools.genericui.style.css.CssResolveContext
+import com.nexustools.genericui.style.css.CssTransform
+import com.nexustools.genericui.style.css.CssTransformOp
 import com.nexustools.genericui.style.css.StyledVisualSpec
 import com.nexustools.genericui.style.gradient.Gradient.Gradient
 import com.nexustools.genericui.style.mapper.BootstrapStyleSnapshot
 import com.nexustools.genericui.style.policy.AestheticStylePolicy
 import com.nexustools.genericui.style.theme.SystemThemeDetector
 import com.nexustools.genericui.style.transition.CssTimingFunction
-import com.nexustools.genericui.style.transition.CssTransform2D
 import com.nexustools.genericui.style.transition.CssTransitionSpec
 import com.nexustools.genericui.threading.GenericUiThreading
 import kotlinx.cinterop.CValue
@@ -161,9 +163,9 @@ open class IosBaseNativeImpl(
         if (semType == null && txType == null && brType == null) return spec
 
         val isDark = UikitGeometryAndColorUtil.isDarkActive()
-        val explicitBg = rawLayoutComponentStyle?.getBackgroundColor() ?: rawLayoutComputedStyle?.backgroundColor
-        val explicitFg = rawLayoutComponentStyle?.getTextColor() ?: rawLayoutComputedStyle?.textColor
-        val explicitBorder = rawLayoutComponentStyle?.getBorderColor() ?: rawLayoutComputedStyle?.borderColor
+        val explicitBg = rawLayoutComponentStyle?.backgroundColor ?: rawLayoutComputedStyle?.backgroundColor
+        val explicitFg = rawLayoutComponentStyle?.color ?: rawLayoutComputedStyle?.textColor
+        val explicitBorder = rawLayoutComponentStyle?.borderColor ?: rawLayoutComputedStyle?.borderColor
 
         var sanitized = spec
         if (explicitBg == null && semType != null && !outlineMode) {
@@ -185,8 +187,10 @@ open class IosBaseNativeImpl(
         if (explicitBorder == null && (brType != null || (semType != null && outlineMode))) {
             val bsBorder = (brType ?: semType)?.let { BootstrapColorPalette.resolveColor(it, isDark) }
             if (bsBorder != null && sanitized.borderColor == bsBorder) {
-                val clearWidth = rawLayoutComponentStyle?.borderWidthPx == null &&
-                    rawLayoutComputedStyle?.borderWidthPx == null &&
+                val clearWidth = rawLayoutComponentStyle?.borderWidth == null &&
+                    rawLayoutComponentStyle?.borderTopWidth == null &&
+                    rawLayoutComputedStyle?.borderWidth == null &&
+                    rawLayoutComputedStyle?.borderTopWidth == null &&
                     sanitized.borderWidthPx == 1f
                 sanitized = sanitized.copy(
                     borderColor = null,
@@ -219,7 +223,9 @@ open class IosBaseNativeImpl(
     private var justifyContent: JustifyContent? = null
     private var alignItems: AlignItems? = null
     private var alignSelf: AlignSelf? = null
-    private var overflowBehavior: OverflowBehavior? = null
+    protected var overflowBehavior: OverflowBehavior? = null
+    protected var overflowX: OverflowBehavior = OverflowBehavior.VISIBLE
+    protected var overflowY: OverflowBehavior = OverflowBehavior.VISIBLE
     private var positionMode: PositionMode? = null
     private var marginAll: SpacingScale? = null
     private var paddingAll: SpacingScale? = null
@@ -297,52 +303,52 @@ open class IosBaseNativeImpl(
 
     override fun hasClass(className: String): Boolean = classTokens.contains(className.trim())
 
-    override fun setType(type: BootstrapType?) {
+    protected open fun applyTypeInternal(type: BootstrapType?) {
         bootstrapType = type
         onBootstrapAppearanceChanged()
     }
 
-    override fun getType(): BootstrapType? = bootstrapType
+    internal fun getTypeInternal(): BootstrapType? = bootstrapType
 
-    override fun setOutline(outline: Boolean) {
+    protected open fun applyOutlineInternal(outline: Boolean) {
         outlineMode = outline
         onBootstrapAppearanceChanged()
     }
 
-    override fun isOutline(): Boolean = outlineMode
+    internal fun isOutlineInternal(): Boolean = outlineMode
 
-    override fun setSize(size: BootstrapSize?) {
+    protected open fun applySizeInternal(size: BootstrapSize?) {
         bootstrapSize = size
         onBootstrapAppearanceChanged()
     }
 
-    override fun getSize(): BootstrapSize? = bootstrapSize
+    internal fun getSizeInternal(): BootstrapSize? = bootstrapSize
 
-    override fun setBackgroundType(type: BootstrapType?) {
+    protected open fun applyBackgroundTypeInternal(type: BootstrapType?) {
         bgType = type
         onBootstrapAppearanceChanged()
     }
 
-    override fun getBackgroundType(): BootstrapType? = bgType
+    internal fun getBackgroundTypeInternal(): BootstrapType? = bgType
 
-    override fun setTextColorType(type: BootstrapType?) {
+    protected open fun applyTextColorTypeInternal(type: BootstrapType?) {
         textType = type
         onBootstrapAppearanceChanged()
     }
 
-    override fun getTextColorType(): BootstrapType? = textType
+    internal fun getTextColorTypeInternal(): BootstrapType? = textType
 
-    override fun setBorderType(type: BootstrapType?) {
+    protected open fun applyBorderTypeInternal(type: BootstrapType?) {
         borderType = type
         onBootstrapAppearanceChanged()
     }
 
-    override fun getBorderType(): BootstrapType? = borderType
+    internal fun getBorderTypeInternal(): BootstrapType? = borderType
 
     protected open fun onBootstrapAppearanceChanged() {
         val allowBsColor = allowsBootstrapNonControlColor() || isInCustomStyleEngineSubtree()
         if (!allowBsColor) return
-        val bg = UikitGeometryAndColorUtil.resolveBootstrapColor(bgType ?: getType())
+        val bg = UikitGeometryAndColorUtil.resolveBootstrapColor(bgType ?: getTypeInternal())
         if (bg != null) {
             uiView.backgroundColor = bg.toUiColor()
         }
@@ -355,41 +361,43 @@ open class IosBaseNativeImpl(
         }
     }
 
-    override fun setTextAlignment(alignment: TextAlignment?) {
+    protected open fun applyTextAlignmentInternal(alignment: TextAlignment?) {
         textAlignment = alignment
     }
 
-    override fun getTextAlignment(): TextAlignment? = textAlignment
+    internal fun getTextAlignmentInternal(): TextAlignment? = textAlignment
 
-    override fun setFontWeight(weight: FontWeight?) {
+    protected open fun applyFontWeightInternal(weight: FontWeight?) {
         fontWeight = weight
     }
 
-    override fun getFontWeight(): FontWeight? = fontWeight
+    internal fun getFontWeightInternal(): FontWeight? = fontWeight
 
-    override fun setTextTransform(transform: TextTransform?) {
+    protected open fun applyTextTransformInternal(transform: TextTransform?) {
         textTransform = transform
     }
 
-    override fun getTextTransform(): TextTransform? = textTransform
+    internal fun getTextTransformInternal(): TextTransform? = textTransform
 
-    override fun setTextOverflow(overflow: TextOverflow?) {
+    protected open fun applyTextOverflowInternal(overflow: TextOverflow?) {
         textOverflow = overflow
     }
 
-    override fun getTextOverflow(): TextOverflow? = textOverflow
+    internal fun getTextOverflowInternal(): TextOverflow? = textOverflow
 
-    override fun setBorderRadius(radius: BorderRadiusStyle?) {
+    protected open fun applyBorderRadiusInternal(radius: BorderRadiusStyle?) {
         borderRadius = radius
         if (allowsAestheticStyleSkinning && radius != null) {
             uiView.layer.cornerRadius = UikitGeometryAndColorUtil.resolveBorderRadiusPt(radius)
-            uiView.clipsToBounds = radius != BorderRadiusStyle.NONE
+            if (radius != BorderRadiusStyle.NONE) {
+                uiView.clipsToBounds = true
+            }
         }
     }
 
-    override fun getBorderRadius(): BorderRadiusStyle? = borderRadius
+    internal fun getBorderRadiusInternal(): BorderRadiusStyle? = borderRadius
 
-    override fun setShadow(shadow: ShadowElevation?) {
+    protected open fun applyShadowInternal(shadow: ShadowElevation?) {
         shadowElevation = shadow
         if (allowsAestheticStyleSkinning) {
             val (opacity, radius, offsetY) = UikitGeometryAndColorUtil.resolveShadow(shadow)
@@ -399,9 +407,9 @@ open class IosBaseNativeImpl(
         }
     }
 
-    override fun getShadow(): ShadowElevation? = shadowElevation
+    internal fun getShadowInternal(): ShadowElevation? = shadowElevation
 
-    override fun setDisplay(display: DisplayMode?) {
+    protected open fun applyDisplayInternal(display: DisplayMode?) {
         displayMode = display
         if (display == DisplayMode.NONE) {
             uiView.hidden = true
@@ -409,9 +417,9 @@ open class IosBaseNativeImpl(
         (uiView.superview as? UikitFlexContainerView)?.setNeedsLayout()
     }
 
-    override fun getDisplay(): DisplayMode? = displayMode
+    internal fun getDisplayInternal(): DisplayMode? = displayMode
 
-    override fun setFlexDirection(direction: FlexDirection?) {
+    protected open fun applyFlexDirectionInternal(direction: FlexDirection?) {
         flexDirection = direction
         (uiView as? UikitFlexContainerView)?.let {
             it.flexDirection = direction ?: FlexDirection.COLUMN
@@ -419,9 +427,9 @@ open class IosBaseNativeImpl(
         }
     }
 
-    override fun getFlexDirection(): FlexDirection? = flexDirection
+    internal fun getFlexDirectionInternal(): FlexDirection? = flexDirection
 
-    override fun setFlexWrap(wrap: FlexWrap?) {
+    protected open fun applyFlexWrapInternal(wrap: FlexWrap?) {
         flexWrap = wrap
         (uiView as? UikitFlexContainerView)?.let {
             it.wrapLines = wrap != null && wrap != FlexWrap.NOWRAP
@@ -429,9 +437,9 @@ open class IosBaseNativeImpl(
         }
     }
 
-    override fun getFlexWrap(): FlexWrap? = flexWrap
+    internal fun getFlexWrapInternal(): FlexWrap? = flexWrap
 
-    override fun setJustifyContent(justify: JustifyContent?) {
+    protected open fun applyJustifyContentInternal(justify: JustifyContent?) {
         justifyContent = justify
         (uiView as? UikitFlexContainerView)?.let {
             it.justifyContent = justify ?: JustifyContent.START
@@ -439,9 +447,9 @@ open class IosBaseNativeImpl(
         }
     }
 
-    override fun getJustifyContent(): JustifyContent? = justifyContent
+    internal fun getJustifyContentInternal(): JustifyContent? = justifyContent
 
-    override fun setAlignItems(align: AlignItems?) {
+    protected open fun applyAlignItemsInternal(align: AlignItems?) {
         alignItems = align
         (uiView as? UikitFlexContainerView)?.let {
             it.alignItems = align ?: AlignItems.STRETCH
@@ -449,46 +457,57 @@ open class IosBaseNativeImpl(
         }
     }
 
-    override fun getAlignItems(): AlignItems? = alignItems
+    internal fun getAlignItemsInternal(): AlignItems? = alignItems
 
-    override fun setAlignSelf(align: AlignSelf?) {
+    protected open fun applyAlignSelfInternal(align: AlignSelf?) {
         alignSelf = align
         uiView.superview?.setNeedsLayout()
     }
 
-    override fun getAlignSelf(): AlignSelf? = alignSelf
+    internal fun getAlignSelfInternal(): AlignSelf? = alignSelf
 
-    override fun setOverflow(overflow: OverflowBehavior?) {
-        overflowBehavior = overflow
-        uiView.clipsToBounds = overflow == OverflowBehavior.HIDDEN ||
-            overflow == OverflowBehavior.SCROLL ||
-            overflow == OverflowBehavior.AUTO
+    protected open fun applyOverflowAxesInternal(x: OverflowBehavior, y: OverflowBehavior) {
+        overflowX = x
+        overflowY = y
+        overflowBehavior = if (x == y) x else null
+        val flexView = uiView as? UikitFlexContainerView
+        if (flexView != null) {
+            flexView.setOverflowPolicy(x, y)
+        } else {
+            uiView.clipsToBounds = x != OverflowBehavior.VISIBLE || y != OverflowBehavior.VISIBLE || uiView.layer.cornerRadius > 0.0
+        }
     }
 
-    override fun getOverflow(): OverflowBehavior? = overflowBehavior
+    protected open fun applyOverflowInternal(overflow: OverflowBehavior?) {
+        overflowBehavior = overflow
+        val effective = overflow ?: OverflowBehavior.VISIBLE
+        applyOverflowAxesInternal(effective, effective)
+    }
 
-    override fun setPosition(position: PositionMode?) {
+    internal fun getOverflowInternal(): OverflowBehavior? = overflowBehavior
+
+    protected open fun applyPositionInternal(position: PositionMode?) {
         positionMode = position
         syncLayoutMetadataToUikit()
     }
 
-    override fun getPosition(): PositionMode? = positionMode
+    internal fun getPositionInternal(): PositionMode? = positionMode
 
-    override fun setMarginAll(scale: SpacingScale?) {
+    protected open fun applyMarginAllInternal(scale: SpacingScale?) {
         marginAll = scale
         val pt = UikitGeometryAndColorUtil.resolveSpacingPt(scale).toInt()
-        setMargin(EdgeInsets(pt, pt, pt, pt))
+        applyMarginInternal(EdgeInsets(pt, pt, pt, pt))
     }
 
-    override fun getMarginAll(): SpacingScale? = marginAll
+    internal fun getMarginAllInternal(): SpacingScale? = marginAll
 
-    override fun setPaddingAll(scale: SpacingScale?) {
+    protected open fun applyPaddingAllInternal(scale: SpacingScale?) {
         paddingAll = scale
         val pt = UikitGeometryAndColorUtil.resolveSpacingPt(scale).toInt()
-        setPadding(EdgeInsets(pt, pt, pt, pt))
+        applyPaddingInternal(EdgeInsets(pt, pt, pt, pt))
     }
 
-    override fun getPaddingAll(): SpacingScale? = paddingAll
+    internal fun getPaddingAllInternal(): SpacingScale? = paddingAll
 
     override fun setVisible(visible: Boolean) {
         uiView.hidden = !visible
@@ -552,7 +571,7 @@ open class IosBaseNativeImpl(
 
     override fun isFocusable(): Boolean = focusableState
 
-    override fun setOpacity(opacity: Float) {
+    internal fun applyOpacityInternal(opacity: Float) {
         val clamped = opacity.coerceIn(0f, 1f)
         val pendingTarget = activeOpacityTransitionTarget
         if (pendingTarget != null) {
@@ -564,7 +583,7 @@ open class IosBaseNativeImpl(
         uiView.alpha = clamped.toDouble()
     }
 
-    override fun getOpacity(): Float {
+    internal fun getOpacityInternal(): Float {
         if (activeOpacityTransitionTarget != null) {
             val presentation = uiView.layer.presentationLayer()
             if (presentation != null) {
@@ -602,12 +621,12 @@ open class IosBaseNativeImpl(
         }
     }
 
-    override fun setMargin(margin: EdgeInsets) {
+    protected open fun applyMarginInternal(margin: EdgeInsets) {
         this.margin = margin
         syncLayoutMetadataToUikit()
     }
 
-    override fun setPreferredSize(size: Size?) {
+    protected open fun applyPreferredSizeInternal(size: Size?) {
         preferredSize = size
         if (size != null) {
             val savedTransform = uiView.transform
@@ -634,7 +653,7 @@ open class IosBaseNativeImpl(
         )
     }
 
-    override fun setPadding(padding: EdgeInsets) {
+    protected open fun applyPaddingInternal(padding: EdgeInsets) {
         this.padding = padding
         (uiView as? UikitFlexContainerView)?.let {
             it.paddingInsets = padding
@@ -642,15 +661,11 @@ open class IosBaseNativeImpl(
         }
     }
 
+    protected fun getPaddingInternal(): EdgeInsets = padding
+
     internal fun resolveEffectiveCssPosition(): CssPosition {
-        rawLayoutComponentStyle?.getPosition()?.let { return it }
-        when (rawLayoutComputedStyle?.position?.trim()?.lowercase()) {
-            "relative" -> return CssPosition.RELATIVE
-            "absolute" -> return CssPosition.ABSOLUTE
-            "fixed" -> return CssPosition.FIXED
-            "sticky" -> return CssPosition.STICKY
-            "static" -> return CssPosition.STATIC
-        }
+        rawLayoutComponentStyle?.position?.let { return it }
+        rawLayoutComputedStyle?.position?.let { return it }
         return when (positionMode) {
             PositionMode.RELATIVE -> CssPosition.RELATIVE
             PositionMode.ABSOLUTE -> CssPosition.ABSOLUTE
@@ -660,27 +675,27 @@ open class IosBaseNativeImpl(
         }
     }
 
-    internal fun resolveEffectiveTransform2D(): CssTransform2D {
-        rawLayoutComponentStyle?.getTransform()?.let { return it }
-        rawLayoutComputedStyle?.transform2D?.let { return it }
-        return CssTransform2D.parse(rawLayoutComputedStyle?.transform)
+    internal fun resolveEffectiveTransform(): CssTransform {
+        rawLayoutComponentStyle?.transform?.let { return it }
+        rawLayoutComputedStyle?.transform?.let { return it }
+        return CssTransform.IDENTITY
     }
 
     internal fun syncLayoutMetadataToUikit() {
         val pos = resolveEffectiveCssPosition()
-        val top = rawLayoutComponentStyle?.getTop() ?: rawLayoutComputedStyle?.top?.let { CssLength.parse(it) }
-        val right = rawLayoutComponentStyle?.getRight() ?: rawLayoutComputedStyle?.right?.let { CssLength.parse(it) }
-        val bottom = rawLayoutComponentStyle?.getBottom() ?: rawLayoutComputedStyle?.bottom?.let { CssLength.parse(it) }
-        val left = rawLayoutComponentStyle?.getLeft() ?: rawLayoutComputedStyle?.left?.let { CssLength.parse(it) }
-        val wLen = rawLayoutComponentStyle?.getWidth() ?: rawLayoutComputedStyle?.width?.let { CssLength.parse(it) }
-        val hLen = rawLayoutComponentStyle?.getHeight() ?: rawLayoutComputedStyle?.height?.let { CssLength.parse(it) }
-        val z = rawLayoutComponentStyle?.getZIndex()
+        val top = rawLayoutComponentStyle?.top ?: rawLayoutComputedStyle?.top
+        val right = rawLayoutComponentStyle?.right ?: rawLayoutComputedStyle?.right
+        val bottom = rawLayoutComponentStyle?.bottom ?: rawLayoutComputedStyle?.bottom
+        val left = rawLayoutComponentStyle?.left ?: rawLayoutComputedStyle?.left
+        val wLen = rawLayoutComponentStyle?.width ?: rawLayoutComputedStyle?.width
+        val hLen = rawLayoutComponentStyle?.height ?: rawLayoutComputedStyle?.height
+        val z = rawLayoutComponentStyle?.zIndex
             ?: rawLayoutComputedStyle?.zIndex
             ?: attributesMap["z-index"]?.toIntOrNull()
             ?: attributesMap["zIndex"]?.toIntOrNull()
             ?: attributesMap["layerZIndex"]?.toIntOrNull()
             ?: 0
-        val tf = resolveEffectiveTransform2D()
+        val tf = resolveEffectiveTransform()
         UikitViewLayoutRegistry.update(uiView) {
             UikitNodeLayoutMetadata(
                 position = pos,
@@ -692,7 +707,7 @@ open class IosBaseNativeImpl(
                 height = hLen,
                 margin = margin,
                 zIndex = z,
-                transform2D = tf,
+                transform = tf,
                 pointerEventsNone = pointerEventsNoneState,
                 customStyleEngine = attributesMap["data-style-engine"] == "custom"
             )
@@ -714,12 +729,47 @@ open class IosBaseNativeImpl(
         filtered.visibility?.let { vis ->
             uiView.hidden = vis == CssVisibility.HIDDEN || vis == CssVisibility.COLLAPSE
         }
-        style.margin?.let { setMargin(it.toEdgeInsets()) }
-        style.padding?.let { setPadding(it.toEdgeInsets()) }
+        val resolveCtx = UikitEnvironment.resolveContext()
+        if (style.margin != null ||
+            style.marginTop != null ||
+            style.marginRight != null ||
+            style.marginBottom != null ||
+            style.marginLeft != null
+        ) {
+            val base = style.margin?.toEdgeInsets(resolveCtx) ?: EdgeInsets(0, 0, 0, 0)
+            applyMarginInternal(
+                EdgeInsets(
+                    top = style.marginTop?.resolvePx(resolveCtx)?.roundToInt() ?: base.top,
+                    right = style.marginRight?.resolvePx(resolveCtx)?.roundToInt() ?: base.right,
+                    bottom = style.marginBottom?.resolvePx(resolveCtx)?.roundToInt() ?: base.bottom,
+                    left = style.marginLeft?.resolvePx(resolveCtx)?.roundToInt() ?: base.left
+                )
+            )
+        }
+        if (style.padding != null ||
+            style.paddingTop != null ||
+            style.paddingRight != null ||
+            style.paddingBottom != null ||
+            style.paddingLeft != null
+        ) {
+            val base = style.padding?.toEdgeInsets(resolveCtx) ?: EdgeInsets(0, 0, 0, 0)
+            applyPaddingInternal(
+                EdgeInsets(
+                    top = style.paddingTop?.resolvePx(resolveCtx)?.roundToInt() ?: base.top,
+                    right = style.paddingRight?.resolvePx(resolveCtx)?.roundToInt() ?: base.right,
+                    bottom = style.paddingBottom?.resolvePx(resolveCtx)?.roundToInt() ?: base.bottom,
+                    left = style.paddingLeft?.resolvePx(resolveCtx)?.roundToInt() ?: base.left
+                )
+            )
+        }
+        if (style.overflowX != null || style.overflowY != null || style.overflow != null) {
+            val (effX, effY) = style.resolveEffectiveOverflowAxes(overflowBehavior ?: OverflowBehavior.VISIBLE)
+            applyOverflowAxesInternal(effX, effY)
+        }
         syncUserInteractionEnabled()
         syncLayoutMetadataToUikit()
         if (allowsAestheticStyleSkinning) {
-            setOpacity(filtered.opacity)
+            applyOpacityInternal(filtered.opacity)
             filtered.backgroundColor?.let { bg ->
                 val pendingBg = activeBackgroundColorTransitionTarget
                 if (pendingBg == null || bg != pendingBg) {
@@ -730,19 +780,25 @@ open class IosBaseNativeImpl(
                 }
             }
             filtered.borderColor?.let { uiView.layer.borderColor = it.toCgColor() }
-            filtered.borderWidthPx?.let { uiView.layer.borderWidth = it.toDouble() }
-            val radiusPt = filtered.borderRadiusPx ?: filtered.borderRadius?.topLeft?.value
-            if (radiusPt != null) {
-                uiView.layer.cornerRadius = radiusPt.toDouble()
-                uiView.clipsToBounds = radiusPt > 0f
+            (filtered.borderWidth?.top ?: filtered.borderTopWidth)?.resolvePx(resolveCtx)?.let {
+                uiView.layer.borderWidth = it.toDouble()
             }
-            filtered.backgroundGradient?.let { setBackgroundGradient(it) }
-            filtered.customCursor?.let { setCustomCursor(it) }
-            filtered.boxShadowList?.shadows?.firstOrNull()?.let { shadow ->
+            filtered.borderRadius?.topLeft?.resolvePx(resolveCtx)?.let { radiusPt ->
+                uiView.layer.cornerRadius = radiusPt.toDouble()
+                if (radiusPt > 0f) {
+                    uiView.clipsToBounds = true
+                }
+            }
+            filtered.backgroundImage?.gradient?.let { applyBackgroundGradientInternal(it) }
+            filtered.cursor?.let { applyCustomCursorInternal(it) }
+            filtered.boxShadow?.shadows?.firstOrNull()?.let { shadow ->
                 uiView.layer.shadowColor = shadow.color.toCgColor()
                 uiView.layer.shadowOpacity = 0.25f
-                uiView.layer.shadowRadius = shadow.blurRadius.value.toDouble()
-                uiView.layer.shadowOffset = CGSizeMake(shadow.offsetX.value.toDouble(), shadow.offsetY.value.toDouble())
+                uiView.layer.shadowRadius = (shadow.blurRadius.resolvePx(resolveCtx) ?: 0f).toDouble()
+                uiView.layer.shadowOffset = CGSizeMake(
+                    (shadow.offsetX.resolvePx(resolveCtx) ?: 0f).toDouble(),
+                    (shadow.offsetY.resolvePx(resolveCtx) ?: 0f).toDouble()
+                )
             }
         }
         applyTypographyFromStyle(filtered)
@@ -769,33 +825,33 @@ open class IosBaseNativeImpl(
                 attributesMap.remove("pointer-events")
             }
         }
-        setType(bootstrap.getType())
-        setOutline(bootstrap.isOutline())
-        setSize(bootstrap.getSize())
-        setBackgroundType(bootstrap.getBackgroundType())
-        setTextColorType(bootstrap.getTextColorType())
-        setBorderType(bootstrap.getBorderType())
-        setTextAlignment(bootstrap.getTextAlignment())
-        setFontWeight(bootstrap.getFontWeight())
-        setTextTransform(bootstrap.getTextTransform())
-        setTextOverflow(bootstrap.getTextOverflow())
-        setBorderRadius(bootstrap.getBorderRadius())
-        setShadow(bootstrap.getShadow())
-        setDisplay(bootstrap.getDisplay())
-        setFlexDirection(bootstrap.getFlexDirection())
-        setFlexWrap(bootstrap.getFlexWrap())
-        setJustifyContent(bootstrap.getJustifyContent())
-        setAlignItems(bootstrap.getAlignItems())
-        setAlignSelf(bootstrap.getAlignSelf())
-        setOverflow(bootstrap.getOverflow())
-        setPosition(bootstrap.getPosition())
-        setMarginAll(bootstrap.getMargin())
-        setPaddingAll(bootstrap.getPadding())
+        applyTypeInternal(bootstrap.getType())
+        applyOutlineInternal(bootstrap.isOutline())
+        applySizeInternal(bootstrap.getSize())
+        applyBackgroundTypeInternal(bootstrap.getBackgroundType())
+        applyTextColorTypeInternal(bootstrap.getTextColorType())
+        applyBorderTypeInternal(bootstrap.getBorderType())
+        applyTextAlignmentInternal(bootstrap.getTextAlignment())
+        applyFontWeightInternal(bootstrap.getFontWeight())
+        applyTextTransformInternal(bootstrap.getTextTransform())
+        applyTextOverflowInternal(bootstrap.getTextOverflow())
+        applyBorderRadiusInternal(bootstrap.getBorderRadius())
+        applyShadowInternal(bootstrap.getShadow())
+        applyDisplayInternal(bootstrap.getDisplay())
+        applyFlexDirectionInternal(bootstrap.getFlexDirection())
+        applyFlexWrapInternal(bootstrap.getFlexWrap())
+        applyJustifyContentInternal(bootstrap.getJustifyContent())
+        applyAlignItemsInternal(bootstrap.getAlignItems())
+        applyAlignSelfInternal(bootstrap.getAlignSelf())
+        applyOverflowInternal(bootstrap.getOverflow())
+        applyPositionInternal(bootstrap.getPosition())
+        applyMarginAllInternal(bootstrap.getMargin())
+        applyPaddingAllInternal(bootstrap.getPadding())
         syncUserInteractionEnabled()
         syncLayoutMetadataToUikit()
     }
 
-    override fun setCustomCursor(cursor: CssCursorValue?) {
+    internal fun applyCustomCursorInternal(cursor: CssCursorValue?) {
         customCursor = cursor
         if (pointerDelegate == null) {
             val del = UikitPointerInteractionDelegate(uiView, cursor)
@@ -811,11 +867,11 @@ open class IosBaseNativeImpl(
         }
     }
 
-    override fun setBackgroundGradient(gradient: Gradient?) {
+    protected open fun applyBackgroundGradientInternal(gradient: Gradient?) {
         backgroundGradient = gradient
     }
 
-    override fun getBackgroundGradient(): Gradient? = backgroundGradient
+    protected fun getBackgroundGradientInternal(): Gradient? = backgroundGradient
 
     override fun setHoveredState(hovered: Boolean) {
         this.hovered = hovered
@@ -1011,7 +1067,7 @@ open class IosBaseNativeImpl(
                 }
             }
 
-            runCatching {
+            try {
                 val timingParams = createCubicTimingParameters(spec.timingFunction)
                 val animator = UIViewPropertyAnimator(
                     duration = (durationMs / 1000.0).coerceAtLeast(0.001),
@@ -1041,7 +1097,7 @@ open class IosBaseNativeImpl(
                 } else {
                     animator.startAnimation()
                 }
-            }.onFailure {
+            } catch (_: Throwable) {
                 if (canonicalKey == "opacity") {
                     activeOpacityTransitionTarget = null
                     activeOpacityTransitionFrom = null
@@ -1082,14 +1138,17 @@ open class IosBaseNativeImpl(
             return CGAffineTransformMakeTranslation(0.0, 0.0)
         }
         if (!isSupportedCssTransformExpression(cleaned)) return null
-        val tf = CssTransform2D.parse(cleaned)
-        val (dx, dy) = tf.resolveTranslationPx(widthPt, heightPt)
+        val tf = CssTransform.parse(cleaned)
+        val ctx = UikitEnvironment.resolveContext(referenceBasisPx = widthPt.toFloat())
+        val (dx, dy) = tf.resolveTranslationPx(widthPt.toFloat(), heightPt.toFloat(), ctx)
+        val (sx, sy) = tf.resolveScale()
+        val rotateDeg = tf.operations.filterIsInstance<CssTransformOp.Rotate>().sumOf { it.angleDeg.toDouble() }
         var result = CGAffineTransformMakeTranslation(dx.toDouble(), dy.toDouble())
-        if (tf.rotateDeg != 0f) {
-            result = CGAffineTransformRotate(result, tf.rotateDeg.toDouble() * PI / 180.0)
+        if (rotateDeg != 0.0) {
+            result = CGAffineTransformRotate(result, rotateDeg * PI / 180.0)
         }
-        if (tf.scaleX != 1f || tf.scaleY != 1f) {
-            result = CGAffineTransformScale(result, tf.scaleX.toDouble(), tf.scaleY.toDouble())
+        if (sx != 1f || sy != 1f) {
+            result = CGAffineTransformScale(result, sx.toDouble(), sy.toDouble())
         }
         return result
     }
@@ -1124,7 +1183,10 @@ open class IosBaseNativeImpl(
         } else if (canonicalKey == "background-color") {
             activeBackgroundColorTransitionTarget = null
         }
-        runCatching { prevAnimator?.stopAnimation(true) }
+        try {
+            prevAnimator?.stopAnimation(true)
+        } catch (_: Throwable) {
+        }
         prevCompletion?.invoke()
     }
 

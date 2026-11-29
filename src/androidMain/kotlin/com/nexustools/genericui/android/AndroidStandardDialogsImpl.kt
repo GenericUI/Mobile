@@ -38,7 +38,7 @@ class AndroidStandardDialogsImpl : StandardDialogsNativeImpl {
             return
         }
         AndroidViewHandle.runOnMainThread {
-            runCatching {
+            try {
                 var completed = false
                 AlertDialog.Builder(activity)
                     .setTitle(title)
@@ -56,7 +56,7 @@ class AndroidStandardDialogsImpl : StandardDialogsNativeImpl {
                         }
                     }
                     .show()
-            }.onFailure {
+            } catch (_: Throwable) {
                 AndroidViewHandle.dispatchOnLogicThread { onDismissed() }
             }
         }
@@ -77,7 +77,7 @@ class AndroidStandardDialogsImpl : StandardDialogsNativeImpl {
             return
         }
         AndroidViewHandle.runOnMainThread {
-            runCatching {
+            try {
                 var completed = false
                 AlertDialog.Builder(activity)
                     .setTitle(title)
@@ -101,7 +101,7 @@ class AndroidStandardDialogsImpl : StandardDialogsNativeImpl {
                         }
                     }
                     .show()
-            }.onFailure {
+            } catch (_: Throwable) {
                 AndroidViewHandle.dispatchOnLogicThread { onResult(true) }
             }
         }
@@ -123,7 +123,7 @@ class AndroidStandardDialogsImpl : StandardDialogsNativeImpl {
             return
         }
         AndroidViewHandle.runOnMainThread {
-            runCatching {
+            try {
                 var completed = false
                 val input = AppCompatEditText(activity).apply {
                     setText(defaultValue)
@@ -159,7 +159,7 @@ class AndroidStandardDialogsImpl : StandardDialogsNativeImpl {
                         }
                     }
                     .show()
-            }.onFailure {
+            } catch (_: Throwable) {
                 AndroidViewHandle.dispatchOnLogicThread { onResult(defaultValue) }
             }
         }
@@ -179,7 +179,7 @@ class AndroidStandardDialogsImpl : StandardDialogsNativeImpl {
             return
         }
         AndroidViewHandle.runOnMainThread {
-            runCatching {
+            try {
                 var completed = false
                 var currentChoice = selectedIndex.takeIf { it in options.indices } ?: 0
                 AlertDialog.Builder(activity)
@@ -207,7 +207,7 @@ class AndroidStandardDialogsImpl : StandardDialogsNativeImpl {
                         }
                     }
                     .show()
-            }.onFailure {
+            } catch (_: Throwable) {
                 AndroidViewHandle.dispatchOnLogicThread { onResult(selectedIndex.takeIf { it in options.indices }) }
             }
         }
@@ -225,7 +225,7 @@ class AndroidStandardDialogsImpl : StandardDialogsNativeImpl {
             return
         }
         AndroidViewHandle.runOnMainThread {
-            runCatching {
+            try {
                 var completed = false
                 var curR = initialColor.r.coerceIn(0, 255)
                 var curG = initialColor.g.coerceIn(0, 255)
@@ -331,7 +331,7 @@ class AndroidStandardDialogsImpl : StandardDialogsNativeImpl {
                         }
                     }
                     .show()
-            }.onFailure {
+            } catch (_: Throwable) {
                 AndroidViewHandle.dispatchOnLogicThread { onResult(initialColor) }
             }
         }

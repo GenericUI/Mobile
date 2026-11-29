@@ -4,6 +4,7 @@ package com.nexustools.genericui.ios
 
 import com.nexustools.genericui.core.AbstractContainerNativeImpl
 import com.nexustools.genericui.core.NativeImpl
+import com.nexustools.genericui.enums.bootstrap.OverflowBehavior
 import com.nexustools.genericui.image.ImageBuffer
 import com.nexustools.genericui.image.ImageColorSpace
 import com.nexustools.genericui.image.PixelFormat
@@ -24,6 +25,7 @@ import platform.UIKit.UIView
 import platform.UIKit.UIViewContentMode
 import platform.darwin.dispatch_async
 import platform.darwin.dispatch_get_main_queue
+import kotlin.math.roundToInt
 
 /**
  * Base UIKit container implementation of [AbstractContainerNativeImpl] supporting real child
@@ -39,6 +41,76 @@ open class IosBaseContainerNativeImpl(
     protected val childImpls: MutableList<NativeImpl<*>> = mutableListOf()
     private var animationOverlayView: UIImageView? = null
     private var batchDepth: Int = 0
+    protected var cachedScrollX: Int = 0
+    protected var cachedScrollY: Int = 0
+    protected var scrollListener: ((Int, Int) -> Unit)? = null
+
+    init {
+        (uiView as? UikitFlexContainerView)?.onScrollListener = { sx, sy ->
+            cachedScrollX = sx
+            cachedScrollY = sy
+            scrollListener?.invoke(sx, sy)
+        }
+    }
+
+    override fun syncOverflowPolicy(overflowX: OverflowBehavior, overflowY: OverflowBehavior) {
+        this.overflowX = overflowX
+        this.overflowY = overflowY
+        this.overflowBehavior = if (overflowY != OverflowBehavior.VISIBLE) overflowY else overflowX
+        val flex = uiView as? UikitFlexContainerView
+        if (flex != null) {
+            flex.setOverflowPolicy(overflowX, overflowY)
+        } else {
+            uiView.clipsToBounds = overflowX != OverflowBehavior.VISIBLE || overflowY != OverflowBehavior.VISIBLE
+        }
+    }
+
+    override fun setScrollPosition(x: Int, y: Int, smooth: Boolean) {
+        val allowsX = overflowX == OverflowBehavior.AUTO || overflowX == OverflowBehavior.SCROLL || overflowX == OverflowBehavior.HIDDEN
+        val allowsY = overflowY == OverflowBehavior.AUTO || overflowY == OverflowBehavior.SCROLL || overflowY == OverflowBehavior.HIDDEN
+        val targetX = if (allowsX) x.coerceAtLeast(0) else 0
+        val targetY = if (allowsY) y.coerceAtLeast(0) else 0
+        val flex = uiView as? UikitFlexContainerView
+        if (flex != null) {
+            flex.setScrollPosition(targetX.toDouble(), targetY.toDouble(), smooth)
+            cachedScrollX = flex.contentOffset.useContents { this.x.roundToInt() }
+            cachedScrollY = flex.contentOffset.useContents { this.y.roundToInt() }
+        } else {
+            cachedScrollX = targetX
+            cachedScrollY = targetY
+        }
+    }
+
+    override fun getScrollX(): Int =
+        (uiView as? UikitFlexContainerView)?.contentOffset?.useContents { x.roundToInt() } ?: cachedScrollX
+
+    override fun getScrollY(): Int =
+        (uiView as? UikitFlexContainerView)?.contentOffset?.useContents { y.roundToInt() } ?: cachedScrollY
+
+    override fun getScrollWidth(): Int {
+        val flex = uiView as? UikitFlexContainerView
+        if (flex != null && flex.contentWidthPt > 0.0) {
+            return flex.contentWidthPt.roundToInt()
+        }
+        return uiView.bounds.useContents { size.width.roundToInt() }
+    }
+
+    override fun getScrollHeight(): Int {
+        val flex = uiView as? UikitFlexContainerView
+        if (flex != null && flex.contentHeightPt > 0.0) {
+            return flex.contentHeightPt.roundToInt()
+        }
+        return uiView.bounds.useContents { size.height.roundToInt() }
+    }
+
+    override fun setOnScroll(listener: ((scrollX: Int, scrollY: Int) -> Unit)?) {
+        scrollListener = listener
+        (uiView as? UikitFlexContainerView)?.onScrollListener = { sx, sy ->
+            cachedScrollX = sx
+            cachedScrollY = sy
+            listener?.invoke(sx, sy)
+        }
+    }
 
     override fun addChildNative(childImpl: NativeImpl<*>, index: Int) {
         val handle = childImpl.nativeWidget as? UikitViewHandle ?: return

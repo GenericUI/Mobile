@@ -73,7 +73,7 @@ object AndroidLauncher {
     }
 
     internal fun ensureApplicationConfigured(descriptor: GenericUiAppDescriptor) {
-        runCatching {
+        try {
             val app = Application.current
                 ?: (descriptor.applicationFactory?.invoke(null) as? Application)
                 ?: Application(
@@ -89,6 +89,7 @@ object AndroidLauncher {
             descriptor.precompiledStyleSheetInstaller?.invoke(app)
             descriptor.globalStyleSheetResourceId?.let { app.addStyleSheet(it) }
             descriptor.globalStyleSheetPath?.takeIf { it.isNotBlank() }?.let { app.addStyleSheet(it) }
+        } catch (_: Throwable) {
         }
     }
 }

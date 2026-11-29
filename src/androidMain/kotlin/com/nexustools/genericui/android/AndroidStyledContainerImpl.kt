@@ -73,8 +73,8 @@ class AndroidStyledContainerImpl(
         val shadowColor = visuals.boxShadowColor
 
         AndroidViewHandle.runOnMainThread {
-            runCatching {
-                val view = nativeWidget.androidView ?: return@runCatching
+            try {
+                val view = nativeWidget.androidView ?: return@runOnMainThread
                 if (Build.VERSION.SDK_INT >= 31) {
                     view.setRenderEffect(null)
                 }
@@ -99,6 +99,7 @@ class AndroidStyledContainerImpl(
                     }
                     view.background = gradDrawable
                 }
+            } catch (_: Throwable) {
             }
         }
     }
@@ -129,8 +130,8 @@ class AndroidStyledContainerImpl(
         visuals.borderColor?.let { nativeWidget.attributes["borderColor"] = it.toCssRgbaString() }
         visuals.borderWidthPx?.let { nativeWidget.attributes["borderWidthPx"] = it.toString() }
         visuals.borderRadiusPx?.let { nativeWidget.attributes["borderRadiusPx"] = it.toString() }
-        visuals.opacity?.let { setOpacity(it) }
-        visuals.padding?.let { setPadding(it) }
+        visuals.opacity?.let { applyOpacityInternal(it) }
+        visuals.padding?.let { applyPaddingInternal(it) }
 
         val blurPx = visuals.backdropBlurPx ?: visuals.backdropFilter?.blur?.resolvePx()
         if (blurPx != null && blurPx > 0f) {
@@ -142,7 +143,7 @@ class AndroidStyledContainerImpl(
         }
 
         if (visuals.backdropFilter != null) {
-            nativeWidget.attributes["backdropFilter"] = visuals.backdropFilter.toCssString()
+            nativeWidget.attributes["backdropFilter"] = AndroidStyledVisualUtil.formatCssFilter(visuals.backdropFilter!!)
         } else {
             nativeWidget.attributes.remove("backdropFilter")
         }

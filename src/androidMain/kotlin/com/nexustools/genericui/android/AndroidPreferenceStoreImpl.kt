@@ -4,11 +4,11 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.os.Looper
 import com.nexustools.genericui.component.system.PreferenceChangeListener
-import com.nexustools.genericui.component.system.PreferenceElement
-import com.nexustools.genericui.component.system.PreferenceElementKind
-import com.nexustools.genericui.component.system.PreferenceObjectCodec
 import com.nexustools.genericui.nativeimpl.system.PreferenceStoreNativeImpl
-import com.nexustools.genericui.util.BinaryJson
+import com.nexustools.knode.codecs.BinaryJson
+import com.nexustools.knode.codecs.BinaryObjectCodec
+import com.nexustools.knode.codecs.BinaryValue
+import com.nexustools.knode.codecs.BinaryValueKind
 import java.io.File
 
 /**
@@ -26,7 +26,7 @@ class AndroidPreferenceStoreImpl(
     private val context: Context? = null
 ) : PreferenceStoreNativeImpl {
 
-    private val fallbackMap: LinkedHashMap<String, PreferenceElement> = sharedFallbackStoreFor(sanitizePrefsName(appName))
+    private val fallbackMap: LinkedHashMap<String, BinaryValue> = sharedFallbackStoreFor(sanitizePrefsName(appName))
     private val lock: Any = fallbackMap
     private var boundPrefs: SharedPreferences? = null
     private var boundMetaPrefs: SharedPreferences? = null
@@ -54,8 +54,8 @@ class AndroidPreferenceStoreImpl(
     override val isDisposed: Boolean
         get() = disposedState
 
-    override fun writeElement(key: String, element: PreferenceElement) {
-        if (element.isNull) {
+    override fun writeValue(key: String, value: BinaryValue) {
+        if (value.isNull) {
             remove(key)
             return
         }
@@ -64,7 +64,7 @@ class AndroidPreferenceStoreImpl(
             if (disposedState) return
             val prefs = resolveSharedPreferences()
             if (prefs != null) {
-                val (rawValue, metaKind) = toSharedPrefsStoragePair(element)
+                val (rawValue, metaKind) = toSharedPrefsStoragePair(value)
                 val willTriggerNative = !prefs.contains(key) || prefs.all[key] != rawValue
                 boundMetaPrefs?.edit()?.apply {
                     if (metaKind != null) {
@@ -85,18 +85,18 @@ class AndroidPreferenceStoreImpl(
                     pendingSelfKeyNotifications[key] = (pendingSelfKeyNotifications[key] ?: 0) + 1
                 }
             } else {
-                fallbackMap[key] = element
+                fallbackMap[key] = value
             }
             if (listeners.isEmpty()) return
             snapshot = listeners.toList()
         }
-        val plain = element.toPlainValue()
+        val plain = value.toPlainValue()
         for (listener in snapshot) {
             listener.onPreferenceChanged(appName, key, plain)
         }
     }
 
-    override fun readElement(key: String): PreferenceElement? = synchronized(lock) {
+    override fun readValue(key: String): BinaryValue? = synchronized(lock) {
         if (disposedState) return null
         val prefs = resolveSharedPreferences()
         if (prefs != null) {
@@ -216,8 +216,9 @@ class AndroidPreferenceStoreImpl(
                 resolveSharedPreferences()
             }
             if (listenerRegistered) {
-                runCatching {
+                try {
                     boundPrefs?.unregisterOnSharedPreferenceChangeListener(nativeSharedPrefsListener)
+                } catch (_: Throwable) {
                 }
                 listenerRegistered = false
             }
@@ -244,8 +245,8 @@ class AndroidPreferenceStoreImpl(
         if (fallbackMap.isNotEmpty()) {
             val editor = prefs.edit()
             val metaEditor = metaPrefs.edit()
-            for ((key, element) in fallbackMap) {
-                writeToSharedPreferences(key, element, editor, metaEditor)
+            for ((key, value) in fallbackMap) {
+                writeToSharedPreferences(key, value, editor, metaEditor)
             }
             metaEditor.commit()
             editor.commit()
@@ -268,7 +269,11 @@ class AndroidPreferenceStoreImpl(
         prefs: SharedPreferences,
         metaPrefs: SharedPreferences
     ) {
-        val filesDir = runCatching { ctx.filesDir }.getOrNull() ?: return
+        val filesDir = try {
+            ctx.filesDir
+        } catch (_: Throwable) {
+            null
+        } ?: return
         val legacyParent = File(filesDir, LEGACY_BSON_ROOT_DIR)
         val legacyDir = File(legacyParent, cleanName)
         if (!legacyDir.exists() || !legacyDir.isDirectory) return
@@ -310,12 +315,21 @@ class AndroidPreferenceStoreImpl(
         val metaEditor = metaPrefs.edit()
         for (key in legacyKeys) {
             if (prefs.contains(key)) continue
-            val primaryDecoded = primaryFiles[key]
-                ?.let { runCatching { it.readBytes() }.getOrNull() }
-                ?.let { BinaryJson.decodeElementOrNull(it) }
-            val decoded = primaryDecoded ?: backupFiles[key]
-                ?.let { runCatching { it.readBytes() }.getOrNull() }
-                ?.let { BinaryJson.decodeElementOrNull(it) }
+            val primaryBytes = primaryFiles[key]?.let {
+                try {
+                    it.readBytes()
+                } catch (_: Throwable) {
+                    null
+                }
+            }
+            val primaryDecoded = primaryBytes?.let { BinaryJson.decodeValueOrNull(it) }
+            val decoded = primaryDecoded ?: backupFiles[key]?.let {
+                try {
+                    it.readBytes()
+                } catch (_: Throwable) {
+                    null
+                }
+            }?.let { BinaryJson.decodeValueOrNull(it) }
             if (decoded != null && !decoded.isNull) {
                 writeToSharedPreferences(key, decoded, editor, metaEditor)
                 wroteAny = true
@@ -331,13 +345,22 @@ class AndroidPreferenceStoreImpl(
 
         if (committed) {
             for (file in filesToDelete) {
-                runCatching { file.delete() }
+                try {
+                    file.delete()
+                } catch (_: Throwable) {
+                }
             }
             if (legacyDir.listFiles()?.isEmpty() == true) {
-                runCatching { legacyDir.delete() }
+                try {
+                    legacyDir.delete()
+                } catch (_: Throwable) {
+                }
             }
             if (legacyParent.listFiles()?.isEmpty() == true) {
-                runCatching { legacyParent.delete() }
+                try {
+                    legacyParent.delete()
+                } catch (_: Throwable) {
+                }
             }
         }
     }
@@ -395,23 +418,19 @@ class AndroidPreferenceStoreImpl(
         }
     }
 
-    private fun toSharedPrefsStoragePair(element: PreferenceElement): Pair<Any, String?> =
-        when (element.kind) {
-            PreferenceElementKind.NULL -> "" to null
-            PreferenceElementKind.BOOLEAN -> (element.booleanValue == true) to null
-            PreferenceElementKind.NUMBER -> when (element.numberTypeTag) {
-                PreferenceElement.NUMBER_TAG_BYTE,
-                PreferenceElement.NUMBER_TAG_SHORT,
-                PreferenceElement.NUMBER_TAG_INT -> element.asInt() to null
-                PreferenceElement.NUMBER_TAG_LONG -> element.asLong() to null
-                PreferenceElement.NUMBER_TAG_FLOAT -> element.asFloat() to null
-                else -> element.asDouble().toString() to KIND_DOUBLE
-            }
-            PreferenceElementKind.STRING -> (element.stringValue ?: "") to KIND_STRING
-            PreferenceElementKind.BYTES -> java.util.Base64.getEncoder().encodeToString(element.bytesOrNull() ?: ByteArray(0)) to KIND_BYTES
-            PreferenceElementKind.ARRAY,
-            PreferenceElementKind.MAP,
-            PreferenceElementKind.OBJECT -> PreferenceObjectCodec.elementToJson(element) to KIND_JSON
+    private fun toSharedPrefsStoragePair(value: BinaryValue): Pair<Any, String?> =
+        when (value.kind) {
+            BinaryValueKind.NULL -> "" to null
+            BinaryValueKind.BOOLEAN -> (value.booleanValue == true) to null
+            BinaryValueKind.INT8,
+            BinaryValueKind.INT16,
+            BinaryValueKind.INT32 -> value.asInt() to null
+            BinaryValueKind.INT64 -> value.asLong() to null
+            BinaryValueKind.FLOAT32 -> value.asFloat() to null
+            BinaryValueKind.FLOAT64 -> value.asDouble().toString() to KIND_DOUBLE
+            BinaryValueKind.STRING -> (value.stringValue ?: "") to KIND_STRING
+            BinaryValueKind.BYTES -> java.util.Base64.getEncoder().encodeToString(value.bytesOrNull() ?: ByteArray(0)) to KIND_BYTES
+            else -> BinaryObjectCodec.valueToJson(value) to KIND_JSON
         }
 
     private fun putStorageValue(
@@ -430,16 +449,16 @@ class AndroidPreferenceStoreImpl(
 
     private fun writeToSharedPreferences(
         key: String,
-        element: PreferenceElement,
+        value: BinaryValue,
         editor: SharedPreferences.Editor,
         metaEditor: SharedPreferences.Editor
     ) {
-        if (element.isNull) {
+        if (value.isNull) {
             editor.remove(key)
             metaEditor.remove(key)
             return
         }
-        val (rawValue, metaKind) = toSharedPrefsStoragePair(element)
+        val (rawValue, metaKind) = toSharedPrefsStoragePair(value)
         putStorageValue(editor, key, rawValue)
         if (metaKind != null) {
             metaEditor.putString(key, metaKind)
@@ -452,53 +471,67 @@ class AndroidPreferenceStoreImpl(
         prefs: SharedPreferences,
         metaPrefs: SharedPreferences?,
         key: String
-    ): PreferenceElement? {
+    ): BinaryValue? {
         if (!prefs.contains(key)) return null
         val raw = prefs.all[key] ?: return null
         return when (raw) {
-            is Boolean -> PreferenceElement.ofBoolean(raw)
-            is Int -> PreferenceElement.ofInt(raw)
-            is Long -> PreferenceElement.ofLong(raw)
-            is Float -> PreferenceElement.ofFloat(raw)
-            is Double -> PreferenceElement.ofDouble(raw)
-            is Set<*> -> PreferenceElement.ofArray(
-                raw.map { PreferenceElement.ofString(it?.toString() ?: "") }
+            is Boolean -> BinaryValue.ofBoolean(raw)
+            is Int -> BinaryValue.ofInt(raw)
+            is Long -> BinaryValue.ofLong(raw)
+            is Float -> BinaryValue.ofFloat(raw)
+            is Double -> BinaryValue.ofDouble(raw)
+            is Set<*> -> BinaryValue.ofArray(
+                raw.map { BinaryValue.ofString(it?.toString() ?: "") }
             )
             is String -> when (metaPrefs?.getString(key, null)) {
-                KIND_DOUBLE -> raw.toDoubleOrNull()?.let { PreferenceElement.ofDouble(it) }
+                KIND_DOUBLE -> raw.toDoubleOrNull()?.let { BinaryValue.ofDouble(it) }
                     ?: decodeUnmarkedString(raw)
-                KIND_STRING -> PreferenceElement.ofString(raw)
-                KIND_BYTES -> PreferenceElement.ofBytes(
-                    runCatching { java.util.Base64.getDecoder().decode(raw) }.getOrElse { ByteArray(0) }
+                KIND_STRING -> BinaryValue.ofString(raw)
+                KIND_BYTES -> BinaryValue.ofBytes(
+                    try {
+                        java.util.Base64.getDecoder().decode(raw)
+                    } catch (_: Throwable) {
+                        ByteArray(0)
+                    }
                 )
-                KIND_JSON -> runCatching { PreferenceObjectCodec.fromJsonElement(raw) }
-                    .getOrElse { PreferenceElement.ofString(raw) }
+                KIND_JSON -> try {
+                    BinaryObjectCodec.jsonToValue(raw)
+                } catch (_: Throwable) {
+                    BinaryValue.ofString(raw)
+                }
                 else -> decodeUnmarkedString(raw)
             }
             else -> null
         }
     }
 
-    private fun decodeUnmarkedString(raw: String): PreferenceElement {
+    private fun decodeUnmarkedString(raw: String): BinaryValue {
         val trimmed = raw.trim()
         val looksLikeJsonContainer =
             (trimmed.startsWith("{") && trimmed.endsWith("}")) ||
                 (trimmed.startsWith("[") && trimmed.endsWith("]"))
         if (looksLikeJsonContainer) {
-            return runCatching { PreferenceObjectCodec.fromJsonElement(trimmed) }
-                .getOrElse { PreferenceElement.ofString(raw) }
+            return try {
+                BinaryObjectCodec.jsonToValue(trimmed)
+            } catch (_: Throwable) {
+                BinaryValue.ofString(raw)
+            }
         }
-        return PreferenceElement.ofString(raw)
+        return BinaryValue.ofString(raw)
     }
 
-    private fun isOnMainLooper(): Boolean = runCatching {
+    private fun isOnMainLooper(): Boolean = try {
         val main = Looper.getMainLooper()
         main != null && Looper.myLooper() === main
-    }.getOrDefault(false)
+    } catch (_: Throwable) {
+        false
+    }
 
-    private fun hasMainLooper(): Boolean = runCatching {
+    private fun hasMainLooper(): Boolean = try {
         Looper.getMainLooper() != null
-    }.getOrDefault(false)
+    } catch (_: Throwable) {
+        false
+    }
 
     companion object {
         private const val META_PREFS_SUFFIX: String = "_genericui_kinds"
@@ -513,9 +546,9 @@ class AndroidPreferenceStoreImpl(
 
         var applicationContext: Context? = null
 
-        private val sharedFallbackStores = java.util.concurrent.ConcurrentHashMap<String, LinkedHashMap<String, PreferenceElement>>()
+        private val sharedFallbackStores = java.util.concurrent.ConcurrentHashMap<String, LinkedHashMap<String, BinaryValue>>()
 
-        private fun sharedFallbackStoreFor(cleanName: String): LinkedHashMap<String, PreferenceElement> =
+        private fun sharedFallbackStoreFor(cleanName: String): LinkedHashMap<String, BinaryValue> =
             sharedFallbackStores.getOrPut(cleanName) { LinkedHashMap() }
 
         fun sanitizePrefsName(raw: String): String {

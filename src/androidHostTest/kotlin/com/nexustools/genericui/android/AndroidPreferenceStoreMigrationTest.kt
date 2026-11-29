@@ -2,102 +2,97 @@ package com.nexustools.genericui.android
 
 import android.content.Context
 import com.nexustools.genericui.component.system.PreferenceChangeListener
-import com.nexustools.genericui.component.system.PreferenceElement
-import com.nexustools.genericui.component.system.PreferenceElementKind
-import com.nexustools.genericui.component.system.PreferenceObjectCodec
-import com.nexustools.genericui.component.system.PreferenceSerializable
+import com.nexustools.knode.codecs.BinaryValue
+import com.nexustools.knode.codecs.BinaryValueKind
+import com.nexustools.knode.codecs.BinaryObjectCodec
+import com.nexustools.knode.codecs.BinarySerializableObject
 import com.nexustools.genericui.component.system.PreferenceStore
-import com.nexustools.genericui.util.BinaryJson
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import com.nexustools.knode.codecs.BinaryJson
 import org.robolectric.RuntimeEnvironment
-import org.robolectric.annotation.Config
 import java.io.File
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
+import com.nexustools.knode.jest.dsl.expect
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
-class AndroidPreferenceStoreMigrationTest {
-
-    private data class ProfileSettings(
-        val profileName: String,
-        val fontSize: Int,
-        val refreshMs: Long,
-        val zoomRatio: Double,
-        val darkMode: Boolean,
-        val pinnedTabs: List<String>
+private data class ProfileSettings(
+    val profileName: String,
+    val fontSize: Int,
+    val refreshMs: Long,
+    val zoomRatio: Double,
+    val darkMode: Boolean,
+    val pinnedTabs: List<String>
+)
+private data class SerializableBundle(
+    val label: String,
+    val order: List<String>
+) : BinarySerializableObject {
+    override fun toBinaryMap(): Map<String, Any?> = linkedMapOf(
+        "label" to label,
+        "order" to order
     )
 
-    private data class SerializableBundle(
-        val label: String,
-        val order: List<String>
-    ) : PreferenceSerializable {
-        override fun toPreferenceMap(): Map<String, Any?> = linkedMapOf(
-            "label" to label,
-            "order" to order
-        )
+    override fun fromBinaryFields(fields: Map<String, BinaryValue>): Any = SerializableBundle(
+        label = fields["label"]?.asString() ?: label,
+        order = fields["order"]?.arrayElements?.mapNotNull { it.asString() } ?: order
+    )
+}
 
-        override fun fromPreferenceElements(fields: Map<String, PreferenceElement>): Any = SerializableBundle(
-            label = fields["label"]?.asString() ?: label,
-            order = fields["order"]?.arrayElements?.mapNotNull { it.asString() } ?: order
-        )
-    }
+private class AndroidPreferenceStoreMigrationTestProvider : java.util.function.Supplier<Any> {
+    override fun get(): Any = jestSuite("AndroidPreferenceStoreMigrationTest") {
+    lateinit var context: Context
 
-    private lateinit var context: Context
+    beforeEach {
 
-    @BeforeTest
-    fun setUp() {
         AndroidPreferenceStoreImpl.applicationContext = null
         AndroidViewHandle.activeContext = null
         context = RuntimeEnvironment.getApplication()
+
     }
 
-    @AfterTest
-    fun tearDown() {
+    afterEach {
+
         AndroidPreferenceStoreImpl.applicationContext = null
         AndroidViewHandle.activeContext = null
+
     }
 
-    @Test
-    fun writesDirectlyToAndroidSharedPreferencesWithoutCreatingBsonFiles() {
+
+    it("writesDirectlyToAndroidSharedPreferencesWithoutCreatingBsonFiles") {
+
         val appName = "DirectPrefsApp_${System.nanoTime()}"
         val cleanName = AndroidPreferenceStoreImpl.sanitizePrefsName(appName)
         val impl = AndroidPreferenceStoreImpl(appName = appName, context = context)
 
-        assertEquals("SharedPreferences($cleanName)", impl.storageLocationDescription)
-        assertTrue(impl.usesNativeChangeListener)
+        expect(impl.storageLocationDescription).toEqual("SharedPreferences($cleanName)")
+        expect(impl.usesNativeChangeListener).toBe(true)
 
-        impl.writeElement("enabled", PreferenceElement.ofBoolean(true))
-        impl.writeElement("retries", PreferenceElement.ofInt(5))
-        impl.writeElement("timestamp", PreferenceElement.ofLong(1_700_000_000_123L))
-        impl.writeElement("scale", PreferenceElement.ofFloat(1.25f))
-        impl.writeElement("pi", PreferenceElement.ofDouble(3.141592653589793))
-        impl.writeElement("host", PreferenceElement.ofString("99.250.105.120"))
-        assertTrue(impl.flush())
+        impl.writeValue("enabled", BinaryValue.ofBoolean(true))
+        impl.writeValue("retries", BinaryValue.ofInt(5))
+        impl.writeValue("timestamp", BinaryValue.ofLong(1_700_000_000_123L))
+        impl.writeValue("scale", BinaryValue.ofFloat(1.25f))
+        impl.writeValue("pi", BinaryValue.ofDouble(3.141592653589793))
+        impl.writeValue("host", BinaryValue.ofString("99.250.105.120"))
+        expect(impl.flush()).toBe(true)
 
         val nativePrefs = context.getSharedPreferences(cleanName, Context.MODE_PRIVATE)
-        assertEquals(true, nativePrefs.getBoolean("enabled", false))
-        assertEquals(5, nativePrefs.getInt("retries", -1))
-        assertEquals(1_700_000_000_123L, nativePrefs.getLong("timestamp", -1L))
-        assertEquals(1.25f, nativePrefs.getFloat("scale", -1f))
-        assertEquals("3.141592653589793", nativePrefs.getString("pi", null))
-        assertEquals("99.250.105.120", nativePrefs.getString("host", null))
+        expect(nativePrefs.getBoolean("enabled", false)).toEqual(true)
+        expect(nativePrefs.getInt("retries", -1)).toEqual(5)
+        expect(nativePrefs.getLong("timestamp", -1L)).toEqual(1_700_000_000_123L)
+        expect(nativePrefs.getFloat("scale", -1f)).toEqual(1.25f)
+        expect(nativePrefs.getString("pi", null)).toEqual("3.141592653589793")
+        expect(nativePrefs.getString("host", null)).toEqual("99.250.105.120")
 
         val legacyDir = File(context.filesDir, "genericui-prefs/$cleanName")
-        assertFalse(legacyDir.exists(), "Must not create legacy .bson directory on Android")
+        expect(legacyDir.exists()).toBe(false)
 
         impl.dispose()
+
     }
 
-    @Test
-    fun roundTripsPrimitivesAmbiguousStringsSetsOrderedListsAndStructuredObjects() {
+
+    it("roundTripsPrimitivesAmbiguousStringsSetsOrderedListsAndStructuredObjects") {
+
         val appName = "RoundTripPrefsApp_${System.nanoTime()}"
         val cleanName = AndroidPreferenceStoreImpl.sanitizePrefsName(appName)
         val factory = AndroidNativeFactory(context)
@@ -148,8 +143,7 @@ class AndroidPreferenceStoreMigrationTest {
 
         // Seed pre-existing raw SharedPreferences keys directly without GenericUI metadata
         val nativePrefs = context.getSharedPreferences(cleanName, Context.MODE_PRIVATE)
-        assertTrue(
-            nativePrefs.edit()
+        expect(nativePrefs.edit()
                 .putBoolean("raw_bool", true)
                 .putInt("raw_int", 42)
                 .putLong("raw_long", 8_000_000_007L)
@@ -159,206 +153,200 @@ class AndroidPreferenceStoreMigrationTest {
                 .putString("raw_decimal_str", "10.0")
                 .putString("raw_json_obj", "{\"k\":123,\"ok\":true}")
                 .putString("raw_json_arr", "[\"first\",\"second\"]")
-                .commit()
-        )
+                .commit()).toBe(true)
         store.dispose()
 
         // Reopen with a brand-new instance to ensure full SharedPreferences persistence
         val reopened = PreferenceStore(appName = appName, factory = factory)
-        assertEquals(true, reopened.getBoolean("bool_true"))
-        assertEquals(false, reopened.getBoolean("bool_false", defaultValue = true))
-        assertEquals(7.toByte(), reopened.get<Byte>("byte_val"))
-        assertEquals(312.toShort(), reopened.get<Short>("short_val"))
-        assertEquals(-98765, reopened.getInt("int_val"))
-        assertEquals(9_000_000_001L, reopened.getLong("long_val"))
-        assertEquals(2.375f, reopened.getFloat("float_val"))
+        expect(reopened.getBoolean("bool_true")).toEqual(true)
+        expect(reopened.getBoolean("bool_false", defaultValue = true)).toEqual(false)
+        expect(reopened.get<Byte>("byte_val")).toEqual(7.toByte())
+        expect(reopened.get<Short>("short_val")).toEqual(312.toShort())
+        expect(reopened.getInt("int_val")).toEqual(-98765)
+        expect(reopened.getLong("long_val")).toEqual(9_000_000_001L)
+        expect(reopened.getFloat("float_val")).toEqual(2.375f)
 
-        val doubleElem = reopened.getElement("double_val")
-        assertNotNull(doubleElem)
-        assertEquals(PreferenceElementKind.NUMBER, doubleElem.kind)
-        assertEquals(PreferenceElement.NUMBER_TAG_DOUBLE, doubleElem.numberTypeTag)
-        assertEquals(10.0, reopened.getDouble("double_val"))
-        assertEquals(3.141592653589793, reopened.getDouble("double_precise"))
+        val doubleElem = reopened.getValue("double_val")
+        expect(doubleElem).toBeNotNull(); if (doubleElem == null) throw AssertionError("Expected doubleElem to be non-null")
+        expect(doubleElem.kind).toEqual(BinaryValueKind.FLOAT64)
+        expect(doubleElem.isFloatingPoint).toBe(true)
+        expect(reopened.getDouble("double_val")).toEqual(10.0)
+        expect(reopened.getDouble("double_precise")).toEqual(3.141592653589793)
 
-        val decimalStrElem = reopened.getElement("str_decimal")
-        assertNotNull(decimalStrElem)
-        assertEquals(PreferenceElementKind.STRING, decimalStrElem.kind)
-        assertEquals("10.0", reopened.getString("str_decimal"))
-        assertEquals("10.0", reopened.get<Any>("str_decimal"))
+        val decimalStrElem = reopened.getValue("str_decimal")
+        expect(decimalStrElem).toBeNotNull(); if (decimalStrElem == null) throw AssertionError("Expected decimalStrElem to be non-null")
+        expect(decimalStrElem.kind).toEqual(BinaryValueKind.STRING)
+        expect(reopened.getString("str_decimal")).toEqual("10.0")
+        expect(reopened.get<Any>("str_decimal")).toEqual("10.0")
 
-        val jsonLikeStrElem = reopened.getElement("str_json_like")
-        assertNotNull(jsonLikeStrElem)
-        assertEquals(PreferenceElementKind.STRING, jsonLikeStrElem.kind)
-        assertEquals("{\"not\":\"json\"}", reopened.getString("str_json_like"))
-        assertEquals("{\"not\":\"json\"}", reopened.get<Any>("str_json_like"))
+        val jsonLikeStrElem = reopened.getValue("str_json_like")
+        expect(jsonLikeStrElem).toBeNotNull(); if (jsonLikeStrElem == null) throw AssertionError("Expected jsonLikeStrElem to be non-null")
+        expect(jsonLikeStrElem.kind).toEqual(BinaryValueKind.STRING)
+        expect(reopened.getString("str_json_like")).toEqual("{\"not\":\"json\"}")
+        expect(reopened.get<Any>("str_json_like")).toEqual("{\"not\":\"json\"}")
 
-        assertEquals("99.250.105.120", reopened.getString("str_ip"))
-        assertTrue(reopened.contains("str_empty"))
-        assertEquals("", reopened.getString("str_empty"))
+        expect(reopened.getString("str_ip")).toEqual("99.250.105.120")
+        expect(reopened.contains("str_empty")).toBe(true)
+        expect(reopened.getString("str_empty")).toEqual("")
 
-        assertEquals(stringSet, reopened.getStringSet("string_set"))
-        assertEquals(orderedList, reopened.getStringList("ordered_list"))
+        expect(reopened.getStringSet("string_set")).toEqual(stringSet)
+        expect(reopened.getStringList("ordered_list")).toEqual(orderedList)
 
         val loadedMap = reopened.get<Map<String, Any?>>("map_val")
-        assertNotNull(loadedMap)
-        assertEquals("99.250.105.120", loadedMap["endpoint"])
-        assertEquals(8443, loadedMap["port"])
-        assertEquals(true, loadedMap["tls"])
-        assertEquals(2.5, loadedMap["ratio"])
-        assertEquals(listOf("/health", "/metrics", "/api/v1"), loadedMap["routes"])
+        expect(loadedMap).toBeNotNull(); if (loadedMap == null) throw AssertionError("Expected loadedMap to be non-null")
+        expect(loadedMap["endpoint"]).toEqual("99.250.105.120")
+        expect(loadedMap["port"]).toEqual(8443)
+        expect(loadedMap["tls"]).toEqual(true)
+        expect(loadedMap["ratio"]).toEqual(2.5)
+        expect(loadedMap["routes"]).toEqual(listOf("/health", "/metrics", "/api/v1"))
 
         val loadedProfile = reopened.get<ProfileSettings>("profile_obj")
-        assertEquals(profile, loadedProfile)
+        expect(loadedProfile).toEqual(profile)
 
         val loadedSerializable = reopened.getOrDefault(
             "serializable_obj",
             SerializableBundle(label = "fallback", order = emptyList())
         )
-        assertEquals(customSerializable, loadedSerializable)
+        expect(loadedSerializable).toEqual(customSerializable)
 
         // Verify raw SharedPreferences compatibility
-        assertEquals(true, reopened.getBoolean("raw_bool"))
-        assertEquals(42, reopened.getInt("raw_int"))
-        assertEquals(8_000_000_007L, reopened.getLong("raw_long"))
-        assertEquals(4.5f, reopened.getFloat("raw_float"))
-        assertEquals(setOf("red", "blue"), reopened.getStringSet("raw_set"))
-        assertEquals("99.250.105.120", reopened.getString("raw_plain_str"))
-        assertEquals("10.0", reopened.getString("raw_decimal_str"))
+        expect(reopened.getBoolean("raw_bool")).toEqual(true)
+        expect(reopened.getInt("raw_int")).toEqual(42)
+        expect(reopened.getLong("raw_long")).toEqual(8_000_000_007L)
+        expect(reopened.getFloat("raw_float")).toEqual(4.5f)
+        expect(reopened.getStringSet("raw_set")).toEqual(setOf("red", "blue"))
+        expect(reopened.getString("raw_plain_str")).toEqual("99.250.105.120")
+        expect(reopened.getString("raw_decimal_str")).toEqual("10.0")
         val rawParsedMap = reopened.get<Map<String, Any?>>("raw_json_obj")
-        assertEquals(123, rawParsedMap?.get("k"))
-        assertEquals(true, rawParsedMap?.get("ok"))
-        assertEquals(listOf("first", "second"), reopened.getStringList("raw_json_arr"))
+        expect(rawParsedMap?.get("k")).toEqual(123)
+        expect(rawParsedMap?.get("ok")).toEqual(true)
+        expect(reopened.getStringList("raw_json_arr")).toEqual(listOf("first", "second"))
 
         reopened.dispose()
+
     }
 
-    @Test
-    fun buffersInMemoryBeforeContextAndFlushesToSharedPreferencesWhenContextAttaches() {
+
+    it("buffersInMemoryBeforeContextAndFlushesToSharedPreferencesWhenContextAttaches") {
+
         val appName = "DelayPrefApp_${System.nanoTime()}"
         val cleanName = AndroidPreferenceStoreImpl.sanitizePrefsName(appName)
 
         // Seed existing SharedPreferences entry before store construction
         val nativePrefs = context.getSharedPreferences(cleanName, Context.MODE_PRIVATE)
-        assertTrue(
-            nativePrefs.edit()
+        expect(nativePrefs.edit()
                 .putString("already_saved", "persisted-value")
                 .putString("override_key", "stale-value")
-                .commit()
-        )
+                .commit()).toBe(true)
 
         // Construct store BEFORE applicationContext or activeContext is set
         val store = AndroidPreferenceStoreImpl(appName = appName)
-        store.writeElement("buffered_str", PreferenceElement.ofString("queued-val"))
-        store.writeElement("buffered_decimal_str", PreferenceElement.ofString("10.0"))
-        store.writeElement("buffered_double", PreferenceElement.ofDouble(4.25))
-        store.writeElement("override_key", PreferenceElement.ofString("fresh-buffered"))
-        store.writeElement(
+        store.writeValue("buffered_str", BinaryValue.ofString("queued-val"))
+        store.writeValue("buffered_decimal_str", BinaryValue.ofString("10.0"))
+        store.writeValue("buffered_double", BinaryValue.ofDouble(4.25))
+        store.writeValue("override_key", BinaryValue.ofString("fresh-buffered"))
+        store.writeValue(
             "buffered_obj",
-            PreferenceObjectCodec.toElement(mapOf("items" to listOf("one", "two")))
+            BinaryObjectCodec.toValue(mapOf("items" to listOf("one", "two")))
         )
 
-        assertTrue(store.contains("buffered_str"))
-        assertEquals("queued-val", store.readElement("buffered_str")?.asString())
-        assertEquals(
-            setOf("buffered_decimal_str", "buffered_double", "buffered_obj", "buffered_str", "override_key"),
-            store.keys()
-        )
-        assertFalse(nativePrefs.contains("buffered_str"))
+        expect(store.contains("buffered_str")).toBe(true)
+        expect(store.readValue("buffered_str")?.asString()).toEqual("queued-val")
+        expect(store.keys()).toEqual(setOf("buffered_decimal_str", "buffered_double", "buffered_obj", "buffered_str", "override_key"))
+        expect(nativePrefs.contains("buffered_str")).toBe(false)
 
         // Attach applicationContext dynamically after writes were buffered
         AndroidPreferenceStoreImpl.applicationContext = context
 
-        assertEquals("persisted-value", store.readElement("already_saved")?.asString())
-        assertEquals("fresh-buffered", store.readElement("override_key")?.asString())
-        assertEquals("queued-val", store.readElement("buffered_str")?.asString())
-        assertEquals(PreferenceElementKind.STRING, store.readElement("buffered_decimal_str")?.kind)
-        assertEquals("10.0", store.readElement("buffered_decimal_str")?.asString())
-        assertEquals(4.25, store.readElement("buffered_double")?.asDouble())
-        assertTrue(store.flush())
+        expect(store.readValue("already_saved")?.asString()).toEqual("persisted-value")
+        expect(store.readValue("override_key")?.asString()).toEqual("fresh-buffered")
+        expect(store.readValue("buffered_str")?.asString()).toEqual("queued-val")
+        expect(store.readValue("buffered_decimal_str")?.kind).toEqual(BinaryValueKind.STRING)
+        expect(store.readValue("buffered_decimal_str")?.asString()).toEqual("10.0")
+        expect(store.readValue("buffered_double")?.asDouble()).toEqual(4.25)
+        expect(store.flush()).toBe(true)
 
         // Verify a reopened instance sees both preserved SharedPreferences keys and flushed buffered keys
         val reopened = AndroidPreferenceStoreImpl(appName = appName, context = context)
-        assertEquals("persisted-value", reopened.readElement("already_saved")?.asString())
-        assertEquals("fresh-buffered", reopened.readElement("override_key")?.asString())
-        assertEquals("queued-val", reopened.readElement("buffered_str")?.asString())
-        assertEquals("10.0", reopened.readElement("buffered_decimal_str")?.asString())
-        assertEquals(4.25, reopened.readElement("buffered_double")?.asDouble())
-        assertEquals(
-            listOf("one", "two"),
-            reopened.readElement("buffered_obj")?.get("items")?.arrayElements?.mapNotNull { it.asString() }
-        )
+        expect(reopened.readValue("already_saved")?.asString()).toEqual("persisted-value")
+        expect(reopened.readValue("override_key")?.asString()).toEqual("fresh-buffered")
+        expect(reopened.readValue("buffered_str")?.asString()).toEqual("queued-val")
+        expect(reopened.readValue("buffered_decimal_str")?.asString()).toEqual("10.0")
+        expect(reopened.readValue("buffered_double")?.asDouble()).toEqual(4.25)
+        expect(reopened.readValue("buffered_obj")?.get("items")?.arrayElements?.mapNotNull { it.asString() }).toEqual(listOf("one", "two"))
 
         store.dispose()
         reopened.dispose()
+
     }
 
-    @Test
-    fun migratesLegacyBsonAndBackupFilesOnceIntoSharedPreferencesAndDeletesLegacyFiles() {
+
+    it("migratesLegacyBsonAndBackupFilesOnceIntoSharedPreferencesAndDeletesLegacyFiles") {
+
         val appName = "LegacyBsonApp_${System.nanoTime()}"
         val cleanName = AndroidPreferenceStoreImpl.sanitizePrefsName(appName)
 
         val sharedPrefs = context.getSharedPreferences(cleanName, Context.MODE_PRIVATE)
-        assertTrue(sharedPrefs.edit().putString("alreadyPresent", "modern-shared-val").commit())
+        expect(sharedPrefs.edit().putString("alreadyPresent", "modern-shared-val").commit()).toBe(true)
 
         val legacyDir = File(context.filesDir, "genericui-prefs/$cleanName").apply { mkdirs() }
         File(legacyDir, "migrated_str.bson").writeBytes(
-            BinaryJson.encodeElement(PreferenceElement.ofString("10.0"))
+            BinaryJson.encodeValue(BinaryValue.ofString("10.0"))
         )
         File(legacyDir, "migrated_double.bson").writeBytes(
-            BinaryJson.encodeElement(PreferenceElement.ofDouble(12.75))
+            BinaryJson.encodeValue(BinaryValue.ofDouble(12.75))
         )
         File(legacyDir, "migrated_list.bson").writeBytes(
-            BinaryJson.encodeElement(
-                PreferenceElement.ofArray(
-                    listOf(PreferenceElement.ofString("second"), PreferenceElement.ofString("first"))
+            BinaryJson.encodeValue(
+                BinaryValue.ofArray(
+                    listOf(BinaryValue.ofString("second"), BinaryValue.ofString("first"))
                 )
             )
         )
         // Corrupt primary .bson should fall back to valid .bson.old
         File(legacyDir, "recovered_backup.bson").writeBytes(byteArrayOf(0x09, 0x7F, 0x00))
         File(legacyDir, "recovered_backup.bson.old").writeBytes(
-            BinaryJson.encodeElement(PreferenceElement.ofString("recovered-old-val"))
+            BinaryJson.encodeValue(BinaryValue.ofString("recovered-old-val"))
         )
         File(legacyDir, "backup_only.bson.old").writeBytes(
-            BinaryJson.encodeElement(PreferenceElement.ofLong(9_000_000_001L))
+            BinaryJson.encodeValue(BinaryValue.ofLong(9_000_000_001L))
         )
         // Existing SharedPreferences key must NOT be overwritten by stale .bson
         File(legacyDir, "alreadyPresent.bson").writeBytes(
-            BinaryJson.encodeElement(PreferenceElement.ofString("stale-bson-val"))
+            BinaryJson.encodeValue(BinaryValue.ofString("stale-bson-val"))
         )
         File(legacyDir, ".sharedprefs-migrated").writeText("1")
 
         val store = AndroidPreferenceStoreImpl(appName = appName, context = context)
 
-        assertEquals("modern-shared-val", store.readElement("alreadyPresent")?.asString())
-        assertEquals(PreferenceElementKind.STRING, store.readElement("migrated_str")?.kind)
-        assertEquals("10.0", store.readElement("migrated_str")?.asString())
-        assertEquals(PreferenceElementKind.NUMBER, store.readElement("migrated_double")?.kind)
-        assertEquals(12.75, store.readElement("migrated_double")?.asDouble())
-        assertEquals(
-            listOf("second", "first"),
-            store.readElement("migrated_list")?.arrayElements?.mapNotNull { it.asString() }
-        )
-        assertEquals("recovered-old-val", store.readElement("recovered_backup")?.asString())
-        assertEquals(9_000_000_001L, store.readElement("backup_only")?.asLong())
+        expect(store.readValue("alreadyPresent")?.asString()).toEqual("modern-shared-val")
+        expect(store.readValue("migrated_str")?.kind).toEqual(BinaryValueKind.STRING)
+        expect(store.readValue("migrated_str")?.asString()).toEqual("10.0")
+        expect(store.readValue("migrated_double")?.kind).toEqual(BinaryValueKind.FLOAT64)
+        expect(store.readValue("migrated_double")?.asDouble()).toEqual(12.75)
+        expect(store.readValue("migrated_list")?.arrayElements?.mapNotNull { it.asString() }).toEqual(listOf("second", "first"))
+        expect(store.readValue("recovered_backup")?.asString()).toEqual("recovered-old-val")
+        expect(store.readValue("backup_only")?.asLong()).toEqual(9_000_000_001L)
 
-        assertFalse(legacyDir.exists(), "Legacy .bson directory should be deleted after migration")
+        expect(legacyDir.exists()).toBe(false)
 
         // Delete a migrated key and verify a newly opened store keeps it deleted
         store.remove("migrated_str")
-        assertFalse(store.contains("migrated_str"))
-        assertNull(store.readElement("migrated_str"))
+        expect(store.contains("migrated_str")).toBe(false)
+        expect(store.readValue("migrated_str")).toBeNull()
 
         val secondStore = AndroidPreferenceStoreImpl(appName = appName, context = context)
-        assertNull(secondStore.readElement("migrated_str"))
-        assertEquals("recovered-old-val", secondStore.readElement("recovered_backup")?.asString())
+        expect(secondStore.readValue("migrated_str")).toBeNull()
+        expect(secondStore.readValue("recovered_backup")?.asString()).toEqual("recovered-old-val")
 
         store.dispose()
         secondStore.dispose()
+
     }
 
-    @Test
-    fun removeClearKeysContainsFlushAndChangeListenersWorkCleanly() {
+
+    it("removeClearKeysContainsFlushAndChangeListenersWorkCleanly") {
+
         val appName = "ListenerPrefsApp_${System.nanoTime()}"
         val cleanName = AndroidPreferenceStoreImpl.sanitizePrefsName(appName)
         val store = AndroidPreferenceStoreImpl(appName = appName, context = context)
@@ -369,54 +357,63 @@ class AndroidPreferenceStoreMigrationTest {
         }
         store.addChangeListener(listener)
 
-        store.writeElement("alpha", PreferenceElement.ofString("one"))
-        store.writeElement("beta", PreferenceElement.ofInt(2))
-        store.writeElement("gamma", PreferenceElement.ofString("{\"not\":\"json\"}"))
+        store.writeValue("alpha", BinaryValue.ofString("one"))
+        store.writeValue("beta", BinaryValue.ofInt(2))
+        store.writeValue("gamma", BinaryValue.ofString("{\"not\":\"json\"}"))
 
-        assertEquals(3, events.size)
-        assertEquals(Triple(appName, "alpha", "one"), events[0])
-        assertEquals(Triple(appName, "beta", 2), events[1])
-        assertEquals(Triple(appName, "gamma", "{\"not\":\"json\"}"), events[2])
-        assertEquals(setOf("alpha", "beta", "gamma"), store.keys())
-        assertTrue(store.contains("beta"))
+        expect(events.size).toEqual(3)
+        expect(events[0]).toEqual(Triple(appName, "alpha", "one"))
+        expect(events[1]).toEqual(Triple(appName, "beta", 2))
+        expect(events[2]).toEqual(Triple(appName, "gamma", "{\"not\":\"json\"}"))
+        expect(store.keys()).toEqual(setOf("alpha", "beta", "gamma"))
+        expect(store.contains("beta")).toBe(true)
 
         // External SharedPreferences write must notify via OnSharedPreferenceChangeListener
         val nativePrefs = context.getSharedPreferences(cleanName, Context.MODE_PRIVATE)
-        assertTrue(nativePrefs.edit().putInt("external_key", 99).commit())
-        assertEquals(4, events.size)
-        assertEquals(Triple(appName, "external_key", 99), events[3])
-        assertTrue(store.contains("external_key"))
+        expect(nativePrefs.edit().putInt("external_key", 99).commit()).toBe(true)
+        expect(events.size).toEqual(4)
+        expect(events[3]).toEqual(Triple(appName, "external_key", 99))
+        expect(store.contains("external_key")).toBe(true)
 
-        // Writing PreferenceElement.Null removes key and notifies null once
-        store.writeElement("alpha", PreferenceElement.Null)
-        assertFalse(store.contains("alpha"))
-        assertEquals(5, events.size)
-        assertEquals(Triple(appName, "alpha", null), events[4])
+        // Writing BinaryValue.Null removes key and notifies null once
+        store.writeValue("alpha", BinaryValue.Null)
+        expect(store.contains("alpha")).toBe(false)
+        expect(events.size).toEqual(5)
+        expect(events[4]).toEqual(Triple(appName, "alpha", null))
 
         // Removing key notifies once
         store.remove("beta")
-        assertFalse(store.contains("beta"))
-        assertEquals(6, events.size)
-        assertEquals(Triple(appName, "beta", null), events[5])
+        expect(store.contains("beta")).toBe(false)
+        expect(events.size).toEqual(6)
+        expect(events[5]).toEqual(Triple(appName, "beta", null))
 
-        assertTrue(store.flush())
+        expect(store.flush()).toBe(true)
 
         // Clearing removes all entries in both prefs and metadata prefs and notifies (appName, null, null) once
         store.clear()
-        assertTrue(store.keys().isEmpty())
-        assertTrue(nativePrefs.all.isEmpty())
+        expect(store.keys().isEmpty()).toBe(true)
+        expect(nativePrefs.all.isEmpty()).toBe(true)
         val metaPrefs = context.getSharedPreferences("${cleanName}_genericui_kinds", Context.MODE_PRIVATE)
-        assertTrue(metaPrefs.all.isEmpty())
-        assertEquals(7, events.size)
-        assertEquals(Triple(appName, null, null), events[6])
+        expect(metaPrefs.all.isEmpty()).toBe(true)
+        expect(events.size).toEqual(7)
+        expect(events[6]).toEqual(Triple(appName, null, null))
 
         store.removeChangeListener(listener)
         store.dispose()
-        assertTrue(store.isDisposed)
-        assertFalse(store.flush())
+        expect(store.isDisposed).toBe(true)
+        expect(store.flush()).toBe(false)
 
         // Disposed store must no longer dispatch listener events on external changes
-        assertTrue(nativePrefs.edit().putString("after_dispose", "ignored").commit())
-        assertEquals(7, events.size)
+        expect(nativePrefs.edit().putString("after_dispose", "ignored").commit()).toBe(true)
+        expect(events.size).toEqual(7)
+
+    }
     }
 }
+
+@JestSuite
+val androidPreferenceStoreMigrationSuite: JestSuiteNode = MobileRobolectricJestSandbox.suite(
+    name = "AndroidPreferenceStoreMigrationTest",
+    providerClassName = AndroidPreferenceStoreMigrationTestProvider::class.java.name,
+    sdk = 35
+)

@@ -24,9 +24,11 @@ class AndroidNetworkMonitorImpl(
 
     init {
         val activeCtx = context ?: AndroidPreferenceStoreImpl.applicationContext ?: AndroidViewHandle.activeContext
-        connectivityManager = runCatching {
+        connectivityManager = try {
             activeCtx?.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-        }.getOrNull()
+        } catch (_: Throwable) {
+            null
+        }
         onlineState = evaluateOnlineState()
         registerCallbackIfPossible()
     }
@@ -47,7 +49,10 @@ class AndroidNetworkMonitorImpl(
         val cm = connectivityManager
         val cb = networkCallback
         if (cm != null && cb != null && callbackRegistered) {
-            runCatching { cm.unregisterNetworkCallback(cb) }
+            try {
+                cm.unregisterNetworkCallback(cb)
+            } catch (_: Throwable) {
+            }
         }
         callbackRegistered = false
         networkCallback = null
@@ -75,10 +80,12 @@ class AndroidNetworkMonitorImpl(
                 refreshAndNotify()
             }
         }
-        val registered = runCatching {
+        val registered = try {
             cm.registerDefaultNetworkCallback(cb)
             true
-        }.getOrDefault(false)
+        } catch (_: Throwable) {
+            false
+        }
         if (registered) {
             networkCallback = cb
             callbackRegistered = true
@@ -91,7 +98,12 @@ class AndroidNetworkMonitorImpl(
             onlineState = next
             val currentListener = listener
             if (currentListener != null) {
-                if (runCatching { android.os.Looper.getMainLooper() != null }.getOrDefault(false)) {
+                val hasMainLooper = try {
+                    android.os.Looper.getMainLooper() != null
+                } catch (_: Throwable) {
+                    false
+                }
+                if (hasMainLooper) {
                     AndroidViewHandle.runOnMainThread {
                         currentListener(next)
                     }
@@ -105,24 +117,28 @@ class AndroidNetworkMonitorImpl(
     private fun evaluateOnlineState(): Boolean {
         val cm = connectivityManager
         if (cm != null) {
-            return runCatching {
-                val activeNetwork = cm.activeNetwork ?: return@runCatching false
-                val caps = cm.getNetworkCapabilities(activeNetwork) ?: return@runCatching false
+            return try {
+                val activeNetwork = cm.activeNetwork ?: return false
+                val caps = cm.getNetworkCapabilities(activeNetwork) ?: return false
                 caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
                     caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-            }.getOrDefault(false)
+            } catch (_: Throwable) {
+                false
+            }
         }
-        return runCatching {
-            val interfaces = NetworkInterface.getNetworkInterfaces() ?: return@runCatching true
+        return try {
+            val interfaces = NetworkInterface.getNetworkInterfaces() ?: return true
             var hasAny = false
             while (interfaces.hasMoreElements()) {
                 val iface = interfaces.nextElement()
                 hasAny = true
                 if (!iface.isLoopback && iface.isUp) {
-                    return@runCatching true
+                    return true
                 }
             }
             !hasAny
-        }.getOrDefault(true)
+        } catch (_: Throwable) {
+            true
+        }
     }
 }

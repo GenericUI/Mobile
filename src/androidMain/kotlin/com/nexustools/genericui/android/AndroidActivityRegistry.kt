@@ -107,9 +107,11 @@ object AndroidActivityRegistry : FragmentPlatformLauncher {
             synchronized(pendingLauncherPermissionCallbacks) {
                 pendingLauncherPermissionCallbacks.addLast(onResult)
             }
-            val dispatched = runCatching {
+            val dispatched = try {
                 fragAct.launchRuntimePermissions(permissions)
-            }.getOrDefault(false)
+            } catch (_: Throwable) {
+                false
+            }
             if (dispatched) return true
             synchronized(pendingLauncherPermissionCallbacks) {
                 if (pendingLauncherPermissionCallbacks.isNotEmpty()) {
@@ -123,10 +125,12 @@ object AndroidActivityRegistry : FragmentPlatformLauncher {
         synchronized(legacyPermissionCallbacks) {
             legacyPermissionCallbacks[reqCode] = onResult
         }
-        val started = runCatching {
+        val started = try {
             ActivityCompat.requestPermissions(activity, permissions, reqCode)
             true
-        }.getOrDefault(false)
+        } catch (_: Throwable) {
+            false
+        }
         if (!started) {
             synchronized(legacyPermissionCallbacks) {
                 legacyPermissionCallbacks.remove(reqCode)
@@ -168,7 +172,7 @@ object AndroidActivityRegistry : FragmentPlatformLauncher {
             FileBrowserMode.SELECT_FOLDER -> Intent.ACTION_OPEN_DOCUMENT_TREE
         }
         val mimeTypes = safBridge.resolveAndroidMimeTypes(request)
-        val intent = runCatching {
+        val intent = try {
             Intent(action).apply {
                 if (action != Intent.ACTION_OPEN_DOCUMENT_TREE) {
                     addCategory(Intent.CATEGORY_OPENABLE)
@@ -185,21 +189,29 @@ object AndroidActivityRegistry : FragmentPlatformLauncher {
                     putExtra(Intent.EXTRA_TITLE, defaultName)
                 }
             }
-        }.getOrNull() ?: return null
+        } catch (_: Throwable) {
+            null
+        } ?: return null
 
         val deferred = CompletableDeferred<List<String>?>()
         pendingSafResultDeferred?.cancel()
         pendingSafResultDeferred = deferred
-        val launched = runCatching {
+        val launched = try {
             fragAct.launchSafIntent(intent)
-        }.getOrDefault(false)
+        } catch (_: Throwable) {
+            false
+        }
         if (!launched) {
             if (pendingSafResultDeferred === deferred) {
                 pendingSafResultDeferred = null
             }
             return null
         }
-        return runCatching { deferred.await() }.getOrNull()
+        return try {
+            deferred.await()
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     internal fun deliverLauncherSafResult(resultCode: Int, data: Intent?) {
@@ -400,8 +412,9 @@ object AndroidActivityRegistry : FragmentPlatformLauncher {
         lastLaunchedIntent = intent
 
         if (context != null && intent != null) {
-            runCatching {
+            try {
                 context.startActivity(intent)
+            } catch (_: Throwable) {
             }
         }
         return true
@@ -435,7 +448,7 @@ object AndroidActivityRegistry : FragmentPlatformLauncher {
         launchArgs: FragmentBundle?,
         clearTask: Boolean = false
     ): Intent? {
-        return runCatching {
+        return try {
             val intent = if (context != null) {
                 Intent(context, activityClass)
             } else {
@@ -450,7 +463,9 @@ object AndroidActivityRegistry : FragmentPlatformLauncher {
                 putFragmentBundleExtras(intent, launchArgs)
             }
             intent
-        }.getOrNull()
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     /**
@@ -458,7 +473,7 @@ object AndroidActivityRegistry : FragmentPlatformLauncher {
      */
     fun putFragmentBundleExtras(intent: Intent, fragmentBundle: FragmentBundle) {
         val json = serializeFragmentBundleToJson(fragmentBundle)
-        runCatching {
+        try {
             intent.putExtra(EXTRA_FRAGMENT_BUNDLE_JSON, json)
             val keys = fragmentBundle.keys().toTypedArray()
             intent.putExtra(EXTRA_FRAGMENT_BUNDLE_KEYS, keys)
@@ -474,6 +489,7 @@ object AndroidActivityRegistry : FragmentPlatformLauncher {
                     is Array<*> -> intent.putExtra(prefixedKey, value.filterIsInstance<String>().toTypedArray())
                 }
             }
+        } catch (_: Throwable) {
         }
     }
 
@@ -482,7 +498,7 @@ object AndroidActivityRegistry : FragmentPlatformLauncher {
      */
     fun putFragmentBundleToAndroidBundle(outBundle: Bundle, fragmentBundle: FragmentBundle) {
         val json = serializeFragmentBundleToJson(fragmentBundle)
-        runCatching {
+        try {
             outBundle.putString(EXTRA_FRAGMENT_BUNDLE_JSON, json)
             val keys = fragmentBundle.keys().toTypedArray()
             outBundle.putStringArray(EXTRA_FRAGMENT_BUNDLE_KEYS, keys)
@@ -497,6 +513,7 @@ object AndroidActivityRegistry : FragmentPlatformLauncher {
                     is Array<*> -> outBundle.putStringArray(key, value.filterIsInstance<String>().toTypedArray())
                 }
             }
+        } catch (_: Throwable) {
         }
     }
 
@@ -505,15 +522,22 @@ object AndroidActivityRegistry : FragmentPlatformLauncher {
      */
     fun extractFragmentBundle(intent: Intent?): FragmentBundle? {
         if (intent != null) {
-            val fromJson = runCatching {
+            val rawJson = try {
                 intent.getStringExtra(EXTRA_FRAGMENT_BUNDLE_JSON)
-            }.getOrNull()?.takeIf { it.isNotBlank() }?.let { deserializeFragmentBundleFromJson(it) }
+            } catch (_: Throwable) {
+                null
+            }
+            val fromJson = rawJson?.takeIf { it.isNotBlank() }?.let { deserializeFragmentBundleFromJson(it) }
             if (fromJson != null) {
                 pendingLaunchBundle = null
                 return fromJson
             }
 
-            val extras = runCatching { intent.extras }.getOrNull()
+            val extras = try {
+                intent.extras
+            } catch (_: Throwable) {
+                null
+            }
             if (extras != null) {
                 val extracted = bundleToFragmentBundle(extras)
                 if (extracted.keys().isNotEmpty()) {
@@ -531,7 +555,11 @@ object AndroidActivityRegistry : FragmentPlatformLauncher {
      * Converts an Android [Bundle] into a GenericUI [FragmentBundle].
      */
     fun bundleToFragmentBundle(bundle: Bundle): FragmentBundle {
-        val json = runCatching { bundle.getString(EXTRA_FRAGMENT_BUNDLE_JSON) }.getOrNull()
+        val json = try {
+            bundle.getString(EXTRA_FRAGMENT_BUNDLE_JSON)
+        } catch (_: Throwable) {
+            null
+        }
         if (!json.isNullOrBlank()) {
             val parsed = deserializeFragmentBundleFromJson(json)
             if (parsed.keys().isNotEmpty()) {
@@ -539,7 +567,11 @@ object AndroidActivityRegistry : FragmentPlatformLauncher {
             }
         }
         val out = FragmentBundle()
-        val keySet = runCatching { bundle.keySet() }.getOrNull() ?: emptySet()
+        val keySet = try {
+            bundle.keySet()
+        } catch (_: Throwable) {
+            null
+        } ?: emptySet()
         for (rawKey in keySet) {
             if (rawKey == EXTRA_FRAGMENT_BUNDLE_KEYS ||
                 rawKey == EXTRA_FRAGMENT_BUNDLE_TYPES ||
@@ -549,7 +581,12 @@ object AndroidActivityRegistry : FragmentPlatformLauncher {
             }
             val targetKey = rawKey.removePrefix(EXTRA_KEY_PREFIX)
             @Suppress("DEPRECATION")
-            when (val v = runCatching { bundle.get(rawKey) }.getOrNull()) {
+            val v = try {
+                bundle.get(rawKey)
+            } catch (_: Throwable) {
+                null
+            }
+            when (v) {
                 is String -> out.putString(targetKey, v)
                 is Int -> out.putInt(targetKey, v)
                 is Long -> out.putLong(targetKey, v)

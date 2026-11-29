@@ -50,7 +50,7 @@ class AndroidCheckboxImpl(
     override fun setChecked(checked: Boolean) {
         checkedState = checked
         AndroidViewHandle.runOnMainThread {
-            runCatching {
+            try {
                 val cb = nativeWidget.androidView as? CompoundButton
                 if (cb != null && cb.isChecked != checked) {
                     suppressCheckedListener = true
@@ -60,6 +60,7 @@ class AndroidCheckboxImpl(
                         suppressCheckedListener = false
                     }
                 }
+            } catch (_: Throwable) {
             }
         }
         onCheckedChangedListener?.invoke(checked)
@@ -81,8 +82,8 @@ class AndroidCheckboxImpl(
     override fun syncAndroidView() {
         super.syncAndroidView()
         AndroidViewHandle.runOnMainThread {
-            runCatching {
-                val cb = nativeWidget.androidView as? CompoundButton ?: return@runCatching
+            try {
+                val cb = nativeWidget.androidView as? CompoundButton ?: return@runOnMainThread
                 if (cb.text?.toString() != nativeWidget.text) {
                     cb.text = nativeWidget.text
                 }
@@ -100,6 +101,7 @@ class AndroidCheckboxImpl(
                 val textArgb = customStyleTextColor?.toArgbInt()
                     ?: if (isDark) 0xFFECEFF4.toInt() else 0xFF1C1B1F.toInt()
                 cb.setTextColor(textArgb)
+            } catch (_: Throwable) {
             }
         }
     }

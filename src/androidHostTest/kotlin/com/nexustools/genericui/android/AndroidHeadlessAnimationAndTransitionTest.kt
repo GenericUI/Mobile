@@ -5,45 +5,49 @@ import com.nexustools.genericui.component.layout.Container
 import com.nexustools.genericui.component.shell.Application
 import com.nexustools.genericui.core.GenericUI
 import com.nexustools.genericui.core.NativeFactory
+import com.nexustools.genericui.style.css.CssLength
+import com.nexustools.genericui.style.css.CssProperty
+import com.nexustools.genericui.style.css.CssTransitionProperty
 import com.nexustools.genericui.style.transition.CssTimingFunction
 import com.nexustools.genericui.style.transition.CssTransitionSpec
 import kotlin.math.abs
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
 
-class AndroidHeadlessAnimationAndTransitionTest {
+@JestSuite
+val androidHeadlessAnimationAndTransitionSuite: JestSuiteNode = jestSuite("AndroidHeadlessAnimationAndTransitionTest") {
+    var savedActiveFactory: NativeFactory? = null
 
-    private var savedActiveFactory: NativeFactory? = null
+    beforeEach {
 
-    @BeforeTest
-    fun setUp() {
         savedActiveFactory = GenericUI.activeFactory
         Animator.cancelAllAnimations()
         Application.current?.dispose()
         AndroidViewHandle.activeContext = null
         AndroidPreferenceStoreImpl.applicationContext = null
+
     }
 
-    @AfterTest
-    fun tearDown() {
+    afterEach {
+
         Animator.cancelAllAnimations()
         Application.current?.dispose()
         AndroidViewHandle.activeContext = null
         AndroidPreferenceStoreImpl.applicationContext = null
         GenericUI.activeFactory = savedActiveFactory
+
     }
 
-    @Test
-    fun headlessAndroidFactoryProvidesAndroidAnimationNativeImplWithSafeVirtualClockFallback() {
+
+    it("headlessAndroidFactoryProvidesAndroidAnimationNativeImplWithSafeVirtualClockFallback") {
+
         val factory = AndroidNativeFactory()
-        val scheduler = factory.createAnimationScheduler()
-        assertTrue(scheduler is AndroidAnimationNativeImpl)
-        assertEquals(60.0, scheduler.getRefreshRateHz())
-        assertFalse(scheduler.isChoreographerFrameScheduled)
+        val rawScheduler = factory.createAnimationScheduler()
+        expect(rawScheduler is AndroidAnimationNativeImpl).toBe(true)
+        val scheduler = rawScheduler as AndroidAnimationNativeImpl
+        expect(scheduler.getRefreshRateHz()).toEqual(60.0)
+        expect(scheduler.isChoreographerFrameScheduled).toBe(false)
 
         GenericUI.initialize(factory)
         val values = mutableListOf<Float>()
@@ -61,44 +65,47 @@ class AndroidHeadlessAnimationAndTransitionTest {
                 wasCancelled = cancelled
             }
         )
-        assertTrue(handle.isRunning)
+        expect(handle.isRunning).toBe(true)
 
         Animator.advanceTimeBy(100.0)
-        assertTrue(values.isNotEmpty())
-        assertTrue(abs(values.last() - 100f) < 0.05f, "Expected ~100f at midpoint, got ${values.last()}")
-        assertFalse(completed)
+        expect(values.isNotEmpty()).toBe(true)
+        expect(abs(values.last() - 100f) < 0.05f).toBe(true)
+        expect(completed).toBe(false)
 
         Animator.flushAll()
-        assertEquals(200f, values.last())
-        assertTrue(completed)
-        assertEquals(false, wasCancelled)
-        assertFalse(handle.isRunning)
+        expect(values.last()).toEqual(200f)
+        expect(completed).toBe(true)
+        expect(wasCancelled).toEqual(false)
+        expect(handle.isRunning).toBe(false)
         scheduler.dispose()
+
     }
 
-    @Test
-    fun headlessAndroidBaseNativeImplReturnsFalseWithoutAndroidView() {
+
+    it("headlessAndroidBaseNativeImplReturnsFalseWithoutAndroidView") {
+
         val impl = AndroidContainerImpl()
         val handled = impl.runNativeTransition(
             property = "opacity",
             fromValue = "1.0",
             toValue = "0.0",
-            spec = CssTransitionSpec("opacity", 150f, CssTimingFunction.LINEAR),
+            spec = CssTransitionSpec(CssTransitionProperty.Property(CssProperty.OPACITY), CssLength.ms(150f), CssTimingFunction.LINEAR),
             onComplete = {}
         )
-        assertFalse(handled, "Headless AndroidBaseNativeImpl without an attached androidView must return false")
+        expect(handled).toBe(false)
         impl.dispose()
 
         val comp = Container()
         comp.transitionController.updateTransitionCss("opacity 200ms linear")
-        comp.opacity = 1f
-        comp.opacity = 0f
-        assertTrue(comp.transitionController.hasActiveSoftwareTransition("opacity"))
+        comp.style.opacity = 1f
+        comp.style.opacity = 0f
+        expect(comp.transitionController.hasActiveSoftwareTransition("opacity")).toBe(true)
 
         Animator.advanceTimeBy(100.0)
-        assertTrue(abs(comp.transitionController.currentFrameState.opacity - 0.5f) < 0.05f)
+        expect(abs(comp.transitionController.currentFrameState.opacity - 0.5f) < 0.05f).toBe(true)
         Animator.flushAll()
-        assertEquals(0f, comp.transitionController.currentFrameState.opacity)
+        expect(comp.transitionController.currentFrameState.opacity).toEqual(0f)
         comp.dispose()
+
     }
 }

@@ -173,9 +173,9 @@ class AndroidDockWorkspaceImpl : AndroidBaseContainerNativeImpl("androidx.drawer
 
     private fun syncWorkspaceViews() {
         AndroidViewHandle.runOnMainThread {
-            runCatching {
-                val drawerRoot = drawerLayoutView ?: return@runCatching
-                val ctx = drawerRoot.context ?: return@runCatching
+            try {
+                val drawerRoot = drawerLayoutView ?: return@runOnMainThread
+                val ctx = drawerRoot.context ?: return@runOnMainThread
                 val compactDrawers = useSlidingDrawers()
 
                 mountSlotChild(centralSlot, centralImpl, ctx, visible = true)
@@ -210,6 +210,7 @@ class AndroidDockWorkspaceImpl : AndroidBaseContainerNativeImpl("androidx.drawer
                     mountSlotChild(inlineLeftSlot, leftArea, ctx, visible = leftArea != null && !leftArea.isCollapsed())
                     mountSlotChild(inlineRightSlot, rightArea, ctx, visible = rightArea != null && !rightArea.isCollapsed())
                 }
+            } catch (_: Throwable) {
             }
         }
     }

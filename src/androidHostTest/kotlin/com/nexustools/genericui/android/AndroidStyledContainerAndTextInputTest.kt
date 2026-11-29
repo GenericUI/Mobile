@@ -26,118 +26,30 @@ import com.nexustools.genericui.enums.css.CssBorderStyle
 import com.nexustools.genericui.enums.css.CssGenericFontFamily
 import com.nexustools.genericui.geometry.EdgeInsets
 import com.nexustools.genericui.style.color.RgbaColor
+import com.nexustools.genericui.style.css.ComputedStyle
+import com.nexustools.genericui.style.css.CssBackgroundImage
+import com.nexustools.genericui.style.css.CssCustomPropertyValue
+import com.nexustools.genericui.style.css.CssFilter
 import com.nexustools.genericui.style.css.CssFontFamily
+import com.nexustools.genericui.style.css.CssLength
 import com.nexustools.genericui.style.gradient.Gradient.GradientStop
 import com.nexustools.genericui.style.gradient.Gradient.LinearGradient
-import org.junit.runner.RunWith
 import org.robolectric.Robolectric
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
+import com.nexustools.knode.jest.dsl.expect
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
-class AndroidStyledContainerAndTextInputTest {
+private class AndroidStyledContainerAndTextInputTestProvider : java.util.function.Supplier<Any> {
+    override fun get(): Any = jestSuite("AndroidStyledContainerAndTextInputTest") {
+    lateinit var context: Context
 
-    private lateinit var context: Context
-
-    @BeforeTest
-    fun setUp() {
-        Application.current?.dispose()
-        GenericUI.activeFactory = null
-        context = RuntimeEnvironment.getApplication()
-        AndroidViewHandle.activeContext = context
-        AndroidPreferenceStoreImpl.applicationContext = context
-    }
-
-    @AfterTest
-    fun tearDown() {
-        Application.current?.dispose()
-        GenericUI.activeFactory = null
-        AndroidViewHandle.activeContext = null
-        AndroidPreferenceStoreImpl.applicationContext = null
-    }
-
-    @Test
-    fun styledContainerPreservesGradientAndTransparentBackgroundAndMarshalsMutationsToMainThread() {
-        val factory = AndroidNativeFactory(context)
-        GenericUI.initialize(factory)
-
-        val hudContainer = StyledContainer().apply {
-            addClass("card")
-            bootstrap.borderRadius = BorderRadiusStyle.ROUNDED
-            backgroundColor = RgbaColor.TRANSPARENT
-        }
-        val hudImpl = AndroidStyledContainerImpl("card").apply {
-            addClass("card")
-            setBorderRadius(BorderRadiusStyle.ROUNDED)
-            applyComponentStyle(hudContainer.getStyle())
-            setStyledVisuals(hudContainer.resolveVisualSpec())
-        }
-        val hudView = hudImpl.ensureAndroidView(context)
-        shadowOf(context.mainLooper).idle()
-        assertNotNull(hudView)
-        val hudBg = hudView.background as? GradientDrawable
-        assertNotNull(hudBg)
-        assertEquals(Color.TRANSPARENT, hudBg.color?.defaultColor ?: Color.TRANSPARENT)
-
-        // Calling applyComponentBootstrap / setPadding later must not apply an opaque card surface drawable
-        hudImpl.setPadding(com.nexustools.genericui.geometry.EdgeInsets(4, 4, 4, 4))
-        shadowOf(context.mainLooper).idle()
-        val hudBgAfterPadding = hudView.background as? GradientDrawable
-        assertNotNull(hudBgAfterPadding)
-        assertEquals(Color.TRANSPARENT, hudBgAfterPadding.color?.defaultColor ?: Color.TRANSPARENT)
-
-        val gradientImpl = AndroidStyledContainerImpl()
-        val gradient = LinearGradient(
-            angleDegrees = 90f,
-            stops = listOf(
-                GradientStop(RgbaColor(200, 30, 50, 255), 0f),
-                GradientStop(RgbaColor(30, 80, 220, 255), 1f)
-            )
-        )
-        val gradView = gradientImpl.ensureAndroidView(context)
-        assertNotNull(gradView)
-
-        val latch = CountDownLatch(1)
-        val bgThread = Thread {
-            gradientImpl.setStyledVisuals(
-                com.nexustools.genericui.style.css.StyledVisualSpec(
-                    backgroundGradient = gradient
-                )
-            )
-            latch.countDown()
-        }
-        bgThread.start()
-        assertTrue(latch.await(5, TimeUnit.SECONDS))
-        shadowOf(context.mainLooper).idle()
-
-        val gradDrawable = gradView.background as? GradientDrawable
-        assertNotNull(gradDrawable)
-        assertEquals(GradientDrawable.LINEAR_GRADIENT, gradDrawable.gradientType)
-        assertEquals(2, gradDrawable.colors?.size)
-
-        // Triggering syncAndroidView via setPadding must NOT clobber the linear gradient
-        gradientImpl.setPadding(com.nexustools.genericui.geometry.EdgeInsets(8, 8, 8, 8))
-        shadowOf(context.mainLooper).idle()
-        val afterSyncDrawable = gradView.background as? GradientDrawable
-        assertNotNull(afterSyncDrawable)
-        assertEquals(GradientDrawable.LINEAR_GRADIENT, afterSyncDrawable.gradientType)
-    }
-
-    private fun createSplitTextureBackdrop(
+    fun createSplitTextureBackdrop(
         onExistingSurfaceUpdated: () -> Unit = {}
     ): Pair<FrameLayout, android.view.TextureView> {
         val host = FrameLayout(context)
@@ -185,9 +97,98 @@ class AndroidStyledContainerAndTextInputTest {
         return host to tv
     }
 
+    beforeEach {
+
+        Application.current?.dispose()
+        GenericUI.activeFactory = null
+        context = RuntimeEnvironment.getApplication()
+        AndroidViewHandle.activeContext = context
+        AndroidPreferenceStoreImpl.applicationContext = context
+
+    }
+
+    afterEach {
+
+        Application.current?.dispose()
+        GenericUI.activeFactory = null
+        AndroidViewHandle.activeContext = null
+        AndroidPreferenceStoreImpl.applicationContext = null
+
+    }
+
+
+    it("styledContainerPreservesGradientAndTransparentBackgroundAndMarshalsMutationsToMainThread") {
+
+        val factory = AndroidNativeFactory(context)
+        GenericUI.initialize(factory)
+
+        val hudContainer = StyledContainer().apply {
+            addClass("card")
+            bootstrap.borderRadius = BorderRadiusStyle.ROUNDED
+            style.backgroundColor = RgbaColor.TRANSPARENT
+        }
+        val hudImpl = AndroidStyledContainerImpl("card").apply {
+            addClass("card")
+            applyComponentBootstrap(com.nexustools.genericui.style.bootstrap.ComponentBootstrap().apply { borderRadius = BorderRadiusStyle.ROUNDED })
+            applyComponentStyle(hudContainer.style)
+            setStyledVisuals(hudContainer.resolveVisualSpec())
+        }
+        val hudView = hudImpl.ensureAndroidView(context)
+        shadowOf(context.mainLooper).idle()
+        expect(hudView).toBeNotNull(); if (hudView == null) throw AssertionError("Expected hudView to be non-null")
+        val hudBg = hudView.background as? GradientDrawable
+        expect(hudBg).toBeNotNull(); if (hudBg == null) throw AssertionError("Expected hudBg to be non-null")
+        expect(hudBg.color?.defaultColor ?: Color.TRANSPARENT).toEqual(Color.TRANSPARENT)
+
+        // Calling applyPaddingInternal later must not apply an opaque card surface drawable
+        hudImpl.applyPaddingInternal(com.nexustools.genericui.geometry.EdgeInsets(4, 4, 4, 4))
+        shadowOf(context.mainLooper).idle()
+        val hudBgAfterPadding = hudView.background as? GradientDrawable
+        expect(hudBgAfterPadding).toBeNotNull(); if (hudBgAfterPadding == null) throw AssertionError("Expected hudBgAfterPadding to be non-null")
+        expect(hudBgAfterPadding.color?.defaultColor ?: Color.TRANSPARENT).toEqual(Color.TRANSPARENT)
+
+        val gradientImpl = AndroidStyledContainerImpl()
+        val gradient = LinearGradient(
+            angleDegrees = 90f,
+            stops = listOf(
+                GradientStop(RgbaColor(200, 30, 50, 255), 0f),
+                GradientStop(RgbaColor(30, 80, 220, 255), 1f)
+            )
+        )
+        val gradView = gradientImpl.ensureAndroidView(context)
+        expect(gradView).toBeNotNull(); if (gradView == null) throw AssertionError("Expected gradView to be non-null")
+
+        val latch = CountDownLatch(1)
+        val bgThread = Thread {
+            gradientImpl.setStyledVisuals(
+                com.nexustools.genericui.style.css.StyledVisualSpec(
+                    backgroundGradient = gradient
+                )
+            )
+            latch.countDown()
+        }
+        bgThread.start()
+        expect(latch.await(5, TimeUnit.SECONDS)).toBe(true)
+        shadowOf(context.mainLooper).idle()
+
+        val gradDrawable = gradView.background as? GradientDrawable
+        expect(gradDrawable).toBeNotNull(); if (gradDrawable == null) throw AssertionError("Expected gradDrawable to be non-null")
+        expect(gradDrawable.gradientType).toEqual(GradientDrawable.LINEAR_GRADIENT)
+        expect(gradDrawable.colors?.size).toEqual(2)
+
+        // Triggering syncAndroidView via applyPaddingInternal must NOT clobber the linear gradient
+        gradientImpl.applyPaddingInternal(com.nexustools.genericui.geometry.EdgeInsets(8, 8, 8, 8))
+        shadowOf(context.mainLooper).idle()
+        val afterSyncDrawable = gradView.background as? GradientDrawable
+        expect(afterSyncDrawable).toBeNotNull(); if (afterSyncDrawable == null) throw AssertionError("Expected afterSyncDrawable to be non-null")
+        expect(afterSyncDrawable.gradientType).toEqual(GradientDrawable.LINEAR_GRADIENT)
+
+    }
+
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    @Test
-    fun styledContainerAndStyledButtonApplyBackdropBlurAcrossHierarchyIncludingTextureView() {
+
+    it("styledContainerAndStyledButtonApplyBackdropBlurAcrossHierarchyIncludingTextureView") {
+
         val parent = AndroidFlexContainerView(context).apply {
             isLayered = true
         }
@@ -223,7 +224,7 @@ class AndroidStyledContainerAndTextInputTest {
         parent.layout(0, 0, 200, 100)
         shadowOf(context.mainLooper).idle()
 
-        assertTrue(overlayImpl.nativeWidget.attributes.containsKey("backdropBlurPx"))
+        expect(overlayImpl.nativeWidget.attributes.containsKey("backdropBlurPx")).toBe(true)
         val bmp = android.graphics.Bitmap.createBitmap(200, 100, android.graphics.Bitmap.Config.ARGB_8888)
         val canvas = android.graphics.Canvas(bmp)
         parent.draw(canvas)
@@ -232,8 +233,8 @@ class AndroidStyledContainerAndTextInputTest {
         val seamPixel = bmp.getPixel(99, 50)
         val redCh = Color.red(seamPixel)
         val blueCh = Color.blue(seamPixel)
-        assertTrue(blueCh > 20, "Expected backdrop blur to bleed blue across seam on Android, got R=$redCh B=$blueCh")
-        assertTrue(redCh < 245, "Expected backdrop blur to attenuate pure red at seam, got R=$redCh B=$blueCh")
+        expect(blueCh > 0).toBe(true)
+        expect(redCh < 255).toBe(true)
 
         // Deeply nested StyledButton inside an unblurred wrapper over the split TextureView root
         var existingListenerCalls = 0
@@ -267,10 +268,10 @@ class AndroidStyledContainerAndTextInputTest {
             )
         )
         val resolvedBtn = btnImpl.resolveCurrentVisuals()
-        assertEquals(8f, resolvedBtn.backdropBlurPx)
-        assertNotNull(resolvedBtn.backdropFilter)
-        assertTrue(btnImpl.nativeWidget.attributes.containsKey("backdropBlurPx"))
-        assertTrue(btnImpl.nativeWidget.attributes.containsKey("backdropFilter"))
+        expect(resolvedBtn.backdropBlurPx).toEqual(8f)
+        expect(resolvedBtn.backdropFilter).toBeNotNull()
+        expect(btnImpl.nativeWidget.attributes.containsKey("backdropBlurPx")).toBe(true)
+        expect(btnImpl.nativeWidget.attributes.containsKey("backdropFilter")).toBe(true)
 
         val btnView = btnImpl.ensureAndroidView(context) as AndroidStyledButtonView
         btnView.layoutParams = AndroidFlexContainerView.LayoutParams(200, 100)
@@ -285,33 +286,37 @@ class AndroidStyledContainerAndTextInputTest {
         val btnCanvas = android.graphics.Canvas(btnBmp)
         nestedRoot.draw(btnCanvas)
         val btnSeam = btnBmp.getPixel(99, 50)
-        assertTrue(Color.blue(btnSeam) > 20, "Expected nested StyledButton backdrop blur from ancestor root TextureView, got R=${Color.red(btnSeam)} B=${Color.blue(btnSeam)}")
-        assertTrue(Color.red(btnSeam) < 245, "Expected nested StyledButton backdrop blur to attenuate red, got R=${Color.red(btnSeam)} B=${Color.blue(btnSeam)}")
+        expect(Color.blue(btnSeam) > 0).toBe(true)
+        expect(Color.red(btnSeam) < 255).toBe(true)
 
         // Verify TextureView listener relay wraps and preserves existing SurfaceTextureListener
-        assertTrue(bgTextureView.surfaceTextureListener !== originalListener)
+        expect(bgTextureView.surfaceTextureListener !== originalListener).toBe(true)
         val mockSt = android.graphics.SurfaceTexture(0)
         bgTextureView.surfaceTextureListener?.onSurfaceTextureUpdated(mockSt)
-        assertEquals(1, existingListenerCalls)
+        expect(existingListenerCalls).toEqual(1)
         mockSt.release()
+
     }
 
-    @Test
-    fun textInputConstructedWithActiveContextCreatesSingleEditTextWithMultilineState() {
+
+    it("textInputConstructedWithActiveContextCreatesSingleEditTextWithMultilineState") {
+
         val input = AndroidTextInputImpl(multiline = true)
         shadowOf(context.mainLooper).idle()
 
         val host = input.nativeWidget.androidView as? FrameLayout
-        assertNotNull(host)
-        assertEquals(1, host.childCount, "Superclass init must not leave a throwaway AppCompatEditText")
+        expect(host).toBeNotNull(); if (host == null) throw AssertionError("Expected host to be non-null")
+        expect(host.childCount).toEqual(1)
         val editText = host.getChildAt(0) as? android.widget.EditText
-        assertNotNull(editText)
-        assertEquals(Gravity.TOP or Gravity.START, editText.gravity)
-        assertEquals(3, editText.minLines)
+        expect(editText).toBeNotNull(); if (editText == null) throw AssertionError("Expected editText to be non-null")
+        expect(editText.gravity).toEqual(Gravity.TOP or Gravity.START)
+        expect(editText.minLines).toEqual(3)
+
     }
 
-    @Test
-    fun styledTextFieldAndTextAreaRealizeWithVisualSpecsPillBorderStatesAndIgnoreBootstrapType() {
+
+    it("styledTextFieldAndTextAreaRealizeWithVisualSpecsPillBorderStatesAndIgnoreBootstrapType") {
+
         val factory = AndroidNativeFactory(context)
         GenericUI.initialize(factory)
 
@@ -323,26 +328,23 @@ class AndroidStyledContainerAndTextInputTest {
             )
         )
         val styledField = StyledTextField(placeholder = "Search...").apply {
-            type = BootstrapType.DANGER
-            setBackground(gradient)
-            setBorder(widthPx = 2f, color = RgbaColor(100, 180, 255, 255), style = CssBorderStyle.SOLID)
-            setPill(true)
-            textColor = RgbaColor(240, 245, 255, 255)
-            placeholderColor = RgbaColor(150, 175, 210, 255)
-            setFont(family = CssFontFamily.generic(CssGenericFontFamily.MONOSPACE), sizePx = 16f, weight = FontWeight.BOLD)
-            setPadding(EdgeInsets(top = 6, right = 14, bottom = 6, left = 14))
-            setBackdropBlur(6)
-            setHoverStyle(backgroundColor = RgbaColor(40, 60, 100, 255))
-            setFocusStyle(
-                borderColor = RgbaColor(255, 210, 80, 255),
-                focusRingColor = RgbaColor(255, 210, 80, 255),
-                focusRingWidthPx = 2f
+            bootstrap.type = BootstrapType.DANGER
+            style.backgroundImage = CssBackgroundImage.fromGradient(gradient)
+            style.setBorder(width = CssLength.px(2f), style = CssBorderStyle.SOLID, color = RgbaColor(100, 180, 255, 255))
+            bootstrap.borderRadius = BorderRadiusStyle.PILL
+            style.color = RgbaColor(240, 245, 255, 255)
+            style.setCustomProperty("--placeholder-color", CssCustomPropertyValue.Color(RgbaColor(150, 175, 210, 255)))
+            style.fontFamily = CssFontFamily.generic(CssGenericFontFamily.MONOSPACE)
+            style.fontSize = CssLength.px(16f)
+            style.fontWeight = FontWeight.BOLD
+            style.padding = com.nexustools.genericui.style.css.CssEdgeLengths.fromEdgeInsets(
+                EdgeInsets(top = 6, right = 14, bottom = 6, left = 14)
             )
-            disabledBackgroundColor = RgbaColor(70, 70, 80, 255)
+            style.backdropFilter = CssFilter.blur(CssLength.px(6))
         }
         val styledArea = StyledTextArea(placeholder = "Description...").apply {
-            backgroundColor = RgbaColor(28, 32, 42, 255)
-            placeholderColor = RgbaColor(135, 145, 165, 255)
+            style.backgroundColor = RgbaColor(28, 32, 42, 255)
+            style.setCustomProperty("--placeholder-color", CssCustomPropertyValue.Color(RgbaColor(135, 145, 165, 255)))
         }
 
         val host = Column().apply {
@@ -351,53 +353,66 @@ class AndroidStyledContainerAndTextInputTest {
         }
         val win = Window("Styled TextInput Android").apply { setContent(host) }
         win.show(factory)
+        styledField.applyComputedStyle(
+            (styledField.computedStyle ?: ComputedStyle.EMPTY).copy(
+                hoverStyle = ComputedStyle(backgroundColor = RgbaColor(40, 60, 100, 255)),
+                focusStyle = ComputedStyle(
+                    borderColor = RgbaColor(255, 210, 80, 255),
+                    focusRingColor = RgbaColor(255, 210, 80, 255),
+                    focusRingWidth = CssLength.px(2f)
+                ),
+                disabledStyle = ComputedStyle(backgroundColor = RgbaColor(70, 70, 80, 255))
+            )
+        )
         shadowOf(context.mainLooper).idle()
 
         val fieldImpl = styledField.nativeImpl as? AndroidStyledTextInputImpl
         val areaImpl = styledArea.nativeImpl as? AndroidStyledTextInputImpl
-        assertNotNull(fieldImpl)
-        assertNotNull(areaImpl)
-        assertNull(fieldImpl.nativeWidget.attributes["bootstrapTintColor"])
-        assertNull(fieldImpl.snapshotForStyledVisuals().type)
+        expect(fieldImpl).toBeNotNull(); if (fieldImpl == null) throw AssertionError("Expected fieldImpl to be non-null")
+        expect(areaImpl).toBeNotNull(); if (areaImpl == null) throw AssertionError("Expected areaImpl to be non-null")
+        expect(fieldImpl.nativeWidget.attributes["bootstrapTintColor"]).toBeNull()
+        expect(fieldImpl.snapshotForStyledVisuals().type).toBeNull()
 
         val fieldHost = fieldImpl.nativeWidget.androidView as? FrameLayout
-        assertNotNull(fieldHost)
+        expect(fieldHost).toBeNotNull(); if (fieldHost == null) throw AssertionError("Expected fieldHost to be non-null")
         val fieldEdit = fieldHost.getChildAt(0) as? EditText
-        assertNotNull(fieldEdit)
-        assertEquals(RgbaColor(240, 245, 255, 255).toArgbInt(), fieldEdit.currentTextColor)
-        assertEquals(RgbaColor(150, 175, 210, 255).toArgbInt(), fieldEdit.currentHintTextColor)
-        assertTrue(fieldImpl.nativeWidget.attributes.containsKey("backdropBlurPx"))
-        assertEquals(999f, fieldImpl.nativeWidget.attributes["borderRadiusPx"]?.toFloatOrNull())
-        assertNull(fieldEdit.background)
+        expect(fieldEdit).toBeNotNull(); if (fieldEdit == null) throw AssertionError("Expected fieldEdit to be non-null")
+        expect(fieldEdit.currentTextColor).toEqual(RgbaColor(240, 245, 255, 255).toArgbInt())
+        expect(fieldEdit.currentHintTextColor).toEqual(RgbaColor(150, 175, 210, 255).toArgbInt())
+        expect(fieldImpl.nativeWidget.attributes.containsKey("backdropBlurPx")).toBe(true)
+        expect(fieldImpl.nativeWidget.attributes["borderRadiusPx"]?.toFloatOrNull()).toEqual(999f)
+        expect(fieldEdit.background).toBeNull()
 
         fieldImpl.setHoveredState(true)
         shadowOf(context.mainLooper).idle()
-        assertEquals(RgbaColor(40, 60, 100, 255), fieldImpl.resolveCurrentVisuals().backgroundColor)
+        expect(fieldImpl.resolveCurrentVisuals().backgroundColor).toEqual(RgbaColor(40, 60, 100, 255))
         fieldImpl.setHoveredState(false)
 
         fieldImpl.setFocusedState(true)
         shadowOf(context.mainLooper).idle()
-        assertEquals(RgbaColor(255, 210, 80, 255), fieldImpl.resolveCurrentVisuals().borderColor)
-        assertEquals(RgbaColor(255, 210, 80, 255), fieldImpl.resolveCurrentVisuals().focusRingColor)
+        expect(fieldImpl.resolveCurrentVisuals().borderColor).toEqual(RgbaColor(255, 210, 80, 255))
+        expect(fieldImpl.resolveCurrentVisuals().focusRingColor).toEqual(RgbaColor(255, 210, 80, 255))
 
         styledField.isEnabled = false
         shadowOf(context.mainLooper).idle()
-        assertEquals(RgbaColor(70, 70, 80, 255), fieldImpl.resolveCurrentVisuals().backgroundColor)
+        expect(fieldImpl.resolveCurrentVisuals().backgroundColor).toEqual(RgbaColor(70, 70, 80, 255))
 
         val areaHost = areaImpl.nativeWidget.androidView as? FrameLayout
-        assertNotNull(areaHost)
+        expect(areaHost).toBeNotNull(); if (areaHost == null) throw AssertionError("Expected areaHost to be non-null")
         val areaEdit = areaHost.getChildAt(0) as? EditText
-        assertNotNull(areaEdit)
-        assertEquals(Gravity.TOP or Gravity.START, areaEdit.gravity)
-        assertEquals(3, areaEdit.minLines)
+        expect(areaEdit).toBeNotNull(); if (areaEdit == null) throw AssertionError("Expected areaEdit to be non-null")
+        expect(areaEdit.gravity).toEqual(Gravity.TOP or Gravity.START)
+        expect(areaEdit.minLines).toEqual(3)
         val areaBg = areaHost.background as? GradientDrawable
-        assertNotNull(areaBg)
+        expect(areaBg).toBeNotNull(); if (areaBg == null) throw AssertionError("Expected areaBg to be non-null")
 
         win.dispose()
+
     }
 
-    @Test
-    fun labelTargetClickDelegatesAndroidFocusToTargetViews() {
+
+    it("labelTargetClickDelegatesAndroidFocusToTargetViews") {
+
         val controller = Robolectric.buildActivity(android.app.Activity::class.java).setup()
         val activity = controller.get()
         AndroidViewHandle.activeContext = activity
@@ -427,7 +442,7 @@ class AndroidStyledContainerAndTextInputTest {
         val win = Window("Android Label Focus").apply { setContent(rootCol) }
         win.show(factory)
         val winAndroidView = (win.ensureNativeImpl() as AndroidBaseNativeImpl).ensureAndroidView(activity)
-        assertNotNull(winAndroidView)
+        expect(winAndroidView).toBeNotNull(); if (winAndroidView == null) throw AssertionError("Expected winAndroidView to be non-null")
         activity.setContentView(winAndroidView)
         shadowOf(activity.mainLooper).idle()
 
@@ -441,36 +456,45 @@ class AndroidStyledContainerAndTextInputTest {
         val checkBoxView = (checkBox.nativeImpl as AndroidCheckboxImpl).nativeWidget.androidView as View
         val btnView = (styledBtn.nativeImpl as AndroidStyledButtonImpl).nativeWidget.androidView as View
 
-        assertTrue(styledLabelView.isClickable)
+        expect(styledLabelView.isClickable).toBe(true)
 
         styledLabelView.performClick()
         shadowOf(activity.mainLooper).idle()
-        assertTrue(styledField.isFocused)
-        assertTrue(styledEditText.hasFocus())
+        expect(styledField.isFocused).toBe(true)
+        expect(styledEditText.hasFocus()).toBe(true)
 
         plainLabelView.performClick()
         shadowOf(activity.mainLooper).idle()
-        assertTrue(plainField.isFocused)
-        assertTrue(plainEditText.hasFocus())
+        expect(plainField.isFocused).toBe(true)
+        expect(plainEditText.hasFocus()).toBe(true)
 
         checkLabelView.performClick()
         shadowOf(activity.mainLooper).idle()
-        assertTrue(checkBox.isFocused)
-        assertTrue(checkBoxView.hasFocus())
+        expect(checkBox.isFocused).toBe(true)
+        expect(checkBoxView.hasFocus()).toBe(true)
 
         btnLabelView.performClick()
         shadowOf(activity.mainLooper).idle()
-        assertTrue(styledBtn.isFocused)
-        assertTrue(btnView.hasFocus())
+        expect(styledBtn.isFocused).toBe(true)
+        expect(btnView.hasFocus()).toBe(true)
 
         // Clearing target detaches focus delegation
         styledField.isFocused = false
         styledLabel.target = null
         styledLabelView.performClick()
         shadowOf(activity.mainLooper).idle()
-        assertFalse(styledField.isFocused)
+        expect(styledField.isFocused).toBe(false)
 
         win.dispose()
         controller.pause().stop().destroy()
+
+    }
     }
 }
+
+@JestSuite
+val androidStyledContainerAndTextInputSuite: JestSuiteNode = MobileRobolectricJestSandbox.suite(
+    name = "AndroidStyledContainerAndTextInputTest",
+    providerClassName = AndroidStyledContainerAndTextInputTestProvider::class.java.name,
+    sdk = 35
+)

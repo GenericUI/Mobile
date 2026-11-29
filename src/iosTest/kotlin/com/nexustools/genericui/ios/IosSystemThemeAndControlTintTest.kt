@@ -59,33 +59,43 @@ import platform.UIKit.UISegmentedControl
 import platform.UIKit.UITapGestureRecognizer
 import platform.UIKit.UITextBorderStyle
 import platform.UIKit.UIView
-import kotlin.test.AfterTest
-import kotlin.test.Test
-import kotlin.test.assertContentEquals
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
+import com.nexustools.knode.jest.dsl.expect
 
-class IosSystemThemeAndControlTintTest {
+private fun assertRedGreenBlue(color: platform.UIKit.UIColor, er: Double, eg: Double, eb: Double) = memScoped {
+    val r = alloc<DoubleVar>()
+    val g = alloc<DoubleVar>()
+    val b = alloc<DoubleVar>()
+    val a = alloc<DoubleVar>()
+    expect(color.getRed(r.ptr, green = g.ptr, blue = b.ptr, alpha = a.ptr)).toBe(true)
+    expect(kotlin.math.abs(r.value - er) < 0.02).toBe(true)
+    expect(kotlin.math.abs(g.value - eg) < 0.02).toBe(true)
+    expect(kotlin.math.abs(b.value - eb) < 0.02).toBe(true)
+}
 
-    @AfterTest
-    fun resetThemeConfig() {
+@JestSuite
+val iosSystemThemeAndControlTintSuite: JestSuiteNode = jestSuite("IosSystemThemeAndControlTintTest") {
+    afterEach {
+
         com.nexustools.genericui.component.shell.Application.current?.setThemeConfig(ThemeConfig.DEFAULT)
         GenericUI.defaultThemeConfig = ThemeConfig.DEFAULT
+
     }
 
-    @Test
-    fun buttonUsesSystemDefaultWhenNoneAndNativeUiButtonConfigurationWhenTyped() {
+
+    it("buttonUsesSystemDefaultWhenNoneAndNativeUiButtonConfigurationWhenTyped") {
+
         com.nexustools.genericui.component.shell.Application.current?.dispose()
         val btn = IosButtonImpl()
         btn.setText("Done")
-        btn.setType(BootstrapType.NONE)
+        val bs = ComponentBootstrap().apply { type = BootstrapType.NONE }
+        btn.applyComponentBootstrap(bs)
         val uiButton = btn.nativeWidget.uiView as UIButton
-        assertEquals("Done", uiButton.titleForState(UIControlStateNormal))
-        assertNull(uiButton.configuration)
-        assertNull(uiButton.backgroundImageForState(UIControlStateNormal))
+        expect(uiButton.titleForState(UIControlStateNormal)).toEqual("Done")
+        expect(uiButton.configuration).toBeNull()
+        expect(uiButton.backgroundImageForState(UIControlStateNormal)).toBeNull()
 
         val customPrimary = RgbaColor(195, 38, 88, 255)
         val app = IosApplicationImpl()
@@ -94,189 +104,192 @@ class IosSystemThemeAndControlTintTest {
             darkColors = ThemeColorSet(primary = customPrimary)
         )
         app.setThemeConfig(customTheme)
-        assertEquals(customTheme, app.getThemeConfig())
+        expect(app.getThemeConfig()).toEqual(customTheme)
 
-        btn.setType(BootstrapType.PRIMARY)
-        val filledConfig = assertNotNull(uiButton.configuration)
-        assertEquals("Done", filledConfig.title)
-        assertNull(uiButton.backgroundImageForState(UIControlStateNormal))
+        bs.type = BootstrapType.PRIMARY
+        btn.applyComponentBootstrap(bs)
+        val filledConfig = (uiButton.configuration).also { expect(it).toBeNotNull() }!!
+        expect(filledConfig.title).toEqual("Done")
+        expect(uiButton.backgroundImageForState(UIControlStateNormal)).toBeNull()
         assertRedGreenBlue(
-            assertNotNull(filledConfig.baseBackgroundColor),
+            expect(filledConfig.baseBackgroundColor).toBeNotNull(),
             195.0 / 255.0,
             38.0 / 255.0,
             88.0 / 255.0
         )
-        assertNotNull(filledConfig.baseForegroundColor)
+        expect(filledConfig.baseForegroundColor).toBeNotNull()
 
-        btn.setOutline(true)
-        btn.setBorderRadius(BorderRadiusStyle.PILL)
-        btn.setSize(BootstrapSize.LARGE)
-        val outlineConfig = assertNotNull(uiButton.configuration)
-        assertEquals(UIButtonConfigurationCornerStyleCapsule, outlineConfig.cornerStyle)
-        assertEquals(UIButtonConfigurationSize.UIButtonConfigurationSizeLarge, outlineConfig.buttonSize)
-        assertEquals(1.5, outlineConfig.background.strokeWidth)
+        bs.outline = true
+        bs.borderRadius = BorderRadiusStyle.PILL
+        bs.size = BootstrapSize.LARGE
+        btn.applyComponentBootstrap(bs)
+        val outlineConfig = (uiButton.configuration).also { expect(it).toBeNotNull() }!!
+        expect(outlineConfig.cornerStyle).toEqual(UIButtonConfigurationCornerStyleCapsule)
+        expect(outlineConfig.buttonSize).toEqual(UIButtonConfigurationSize.UIButtonConfigurationSizeLarge)
+        expect(outlineConfig.background.strokeWidth).toEqual(1.5)
         assertRedGreenBlue(
-            assertNotNull(outlineConfig.background.strokeColor),
+            expect(outlineConfig.background.strokeColor).toBeNotNull(),
             195.0 / 255.0,
             38.0 / 255.0,
             88.0 / 255.0
         )
         assertRedGreenBlue(
-            assertNotNull(outlineConfig.baseForegroundColor),
-            195.0 / 255.0,
-            38.0 / 255.0,
-            88.0 / 255.0
-        )
-
-        btn.setType(BootstrapType.LINK)
-        btn.setOutline(false)
-        btn.setBorderRadius(null)
-        val linkConfig = assertNotNull(uiButton.configuration)
-        assertRedGreenBlue(
-            assertNotNull(linkConfig.baseForegroundColor),
+            expect(outlineConfig.baseForegroundColor).toBeNotNull(),
             195.0 / 255.0,
             38.0 / 255.0,
             88.0 / 255.0
         )
 
-        btn.setType(BootstrapType.NONE)
-        assertNull(uiButton.configuration)
-        assertNull(uiButton.backgroundImageForState(UIControlStateNormal))
-        assertEquals("Done", uiButton.titleForState(UIControlStateNormal))
+        bs.type = BootstrapType.LINK
+        bs.outline = false
+        bs.borderRadius = null
+        btn.applyComponentBootstrap(bs)
+        val linkConfig = (uiButton.configuration).also { expect(it).toBeNotNull() }!!
+        assertRedGreenBlue(
+            expect(linkConfig.baseForegroundColor).toBeNotNull(),
+            195.0 / 255.0,
+            38.0 / 255.0,
+            88.0 / 255.0
+        )
+
+        bs.type = BootstrapType.NONE
+        btn.applyComponentBootstrap(bs)
+        expect(uiButton.configuration).toBeNull()
+        expect(uiButton.backgroundImageForState(UIControlStateNormal)).toBeNull()
+        expect(uiButton.titleForState(UIControlStateNormal)).toEqual("Done")
         btn.dispose()
         app.dispose()
+
     }
 
-    @Test
-    fun standardControlsIgnoreAestheticAndTypographyComponentStyleOverridesWhileStyledHonorsThem() {
+
+    it("standardControlsIgnoreAestheticAndTypographyComponentStyleOverridesWhileStyledHonorsThem") {
+
         val style = ComponentStyle().apply {
-            setBackgroundColor(RgbaColor(255, 0, 0, 255))
-            setTextColor(RgbaColor(0, 255, 0, 255))
-            setBorderColor(RgbaColor(0, 0, 255, 255))
-            setBorderWidth(CssEdgeLengths.all(CssLength.px(4f)))
-            setBorderRadius(CssCornerRadii.px(12f))
-            setFontFamily(CssFontFamily.named("Monospace"))
-            setFontSizePx(22f)
-            setFontWeight(FontWeight.BOLD)
-            setFontStyle(CssFontStyle.ITALIC)
+            backgroundColor = RgbaColor(255, 0, 0, 255)
+            color = RgbaColor(0, 255, 0, 255)
+            borderColor = RgbaColor(0, 0, 255, 255)
+            borderWidth = CssEdgeLengths.all(CssLength.px(4f))
+            borderRadius = CssCornerRadii.px(12f)
+            fontFamily = CssFontFamily.named("Monospace")
+            fontSize = CssLength.px(22f)
+            fontWeight = FontWeight.BOLD
+            fontStyle = CssFontStyle.ITALIC
         }
 
         val stdBtn = IosButtonImpl()
         stdBtn.applyComponentStyle(style)
-        assertNull(stdBtn.nativeWidget.uiView.backgroundColor)
-        assertEquals(0.0, stdBtn.nativeWidget.caLayer.cornerRadius)
+        expect(stdBtn.nativeWidget.uiView.backgroundColor).toBeNull()
+        expect(stdBtn.nativeWidget.caLayer.cornerRadius).toEqual(0.0)
 
         val stdContainer = IosContainerImpl()
         stdContainer.applyComponentStyle(style)
-        assertNull(stdContainer.nativeWidget.uiView.backgroundColor)
-        assertEquals(0.0, stdContainer.nativeWidget.caLayer.cornerRadius)
+        expect(stdContainer.nativeWidget.uiView.backgroundColor).toBeNull()
+        expect(stdContainer.nativeWidget.caLayer.cornerRadius).toEqual(0.0)
 
         val styledBtn = IosStyledButtonImpl()
         styledBtn.applyComponentStyle(style)
-        assertNotNull(styledBtn.nativeWidget.uiView.backgroundColor)
-        assertEquals(12.0, styledBtn.nativeWidget.caLayer.cornerRadius)
+        expect(styledBtn.nativeWidget.uiView.backgroundColor).toBeNotNull()
+        expect(styledBtn.nativeWidget.caLayer.cornerRadius).toEqual(12.0)
         assertRedGreenBlue(styledBtn.nativeWidget.uiView.backgroundColor!!, 1.0, 0.0, 0.0)
 
         val styledContainer = IosStyledContainerImpl()
         styledContainer.applyComponentStyle(style)
-        assertNotNull(styledContainer.nativeWidget.uiView.backgroundColor)
-        assertEquals(12.0, styledContainer.nativeWidget.caLayer.cornerRadius)
+        expect(styledContainer.nativeWidget.uiView.backgroundColor).toBeNotNull()
+        expect(styledContainer.nativeWidget.caLayer.cornerRadius).toEqual(12.0)
         assertRedGreenBlue(styledContainer.nativeWidget.uiView.backgroundColor!!, 1.0, 0.0, 0.0)
+
     }
 
-    @Test
-    fun textAndMarkdownViewHonorTypographyAndBootstrapStyles() {
+
+    it("textAndMarkdownViewHonorTypographyAndBootstrapStyles") {
+
         val text = IosTextImpl()
         text.setText("hello ios")
         val typoStyle = ComponentStyle().apply {
-            setTextColor(RgbaColor(35, 145, 235, 255))
-            setFontFamily(CssFontFamily.named("Serif"))
-            setFontSizePx(19f)
-            setFontWeight(FontWeight.BOLD)
-            setFontStyle(CssFontStyle.ITALIC)
-            setTextAlign(TextAlignment.CENTER)
-            setTextDecoration(CssTextDecoration.UNDERLINE)
-            setTextTransform(TextTransform.UPPERCASE)
+            color = RgbaColor(35, 145, 235, 255)
+            fontFamily = CssFontFamily.named("Serif")
+            fontSize = CssLength.px(19f)
+            fontWeight = FontWeight.BOLD
+            fontStyle = CssFontStyle.ITALIC
+            textAlign = TextAlignment.CENTER
+            textDecoration = CssTextDecoration.UNDERLINE
+            textTransform = TextTransform.UPPERCASE
         }
         text.applyComponentStyle(typoStyle)
-        assertEquals("HELLO IOS", text.label.attributedText?.string ?: text.label.text)
-        assertEquals(NSTextAlignmentCenter, text.label.textAlignment)
-        assertEquals(19.0, text.label.font.pointSize)
+        expect(text.label.attributedText?.string ?: text.label.text).toEqual("HELLO IOS")
+        expect(text.label.textAlignment).toEqual(NSTextAlignmentCenter)
+        expect(text.label.font.pointSize).toEqual(19.0)
 
         val md = IosMarkdownViewImpl()
         md.setMarkdown("ios markdown")
         md.applyComponentStyle(typoStyle)
-        assertEquals("IOS MARKDOWN", md.textView.attributedText.string.trim())
-        assertEquals(NSTextAlignmentCenter, md.textView.textAlignment)
-        assertFalse(md.textView.editable)
+        expect(md.textView.attributedText.string.trim()).toEqual("IOS MARKDOWN")
+        expect(md.textView.textAlignment).toEqual(NSTextAlignmentCenter)
+        expect(md.textView.editable).toBe(false)
+
     }
 
-    @Test
-    fun tableColumnWeightsAndLazyGridMinColumnWidthAreHonored() {
+
+    it("tableColumnWeightsAndLazyGridMinColumnWidthAreHonored") {
+
         val table = IosTableImpl()
         table.setHeaders(listOf("A", "B", "C"))
         table.setColumnWeights(floatArrayOf(1f, 2f, 3f))
-        assertContentEquals(floatArrayOf(1f, 2f, 3f), table.getColumnWeights())
+        expect(table.getColumnWeights()).toEqual(floatArrayOf(1f, 2f, 3f))
 
         val grid = IosLazyGridImpl()
         grid.setColumns(4)
         grid.setMinColumnWidthPx(150)
-        assertEquals(150, grid.getMinColumnWidthPx())
-        assertEquals(2, grid.resolveEffectiveColumns(availableWidthPx = 350))
-        assertEquals(4, grid.resolveEffectiveColumns(availableWidthPx = 700))
+        expect(grid.getMinColumnWidthPx()).toEqual(150)
+        expect(grid.resolveEffectiveColumns(availableWidthPx = 350)).toEqual(2)
+        expect(grid.resolveEffectiveColumns(availableWidthPx = 700)).toEqual(4)
+
     }
 
-    @Test
-    fun textInputSupportsLabelAndFactoryProvidesDensityScale() {
+
+    it("textInputSupportsLabelAndFactoryProvidesDensityScale") {
+
         val factory = IosNativeFactory()
-        assertTrue(factory.displayDensityScale > 0f)
+        expect(factory.displayDensityScale > 0f).toBe(true)
 
         val input = IosTextInputImpl()
-        assertNull(input.getLabel())
+        expect(input.getLabel()).toBeNull()
         input.setLabel("Server Address")
-        assertEquals("Server Address", input.getLabel())
+        expect(input.getLabel()).toEqual("Server Address")
         val captionView = input.nativeWidget.uiView.subviews
             .filterIsInstance<UILabel>()
             .firstOrNull { (it.valueForKey("accessibilityIdentifier") as? String) == "textinput-caption-label" }
-        assertNotNull(captionView)
-        assertEquals("Server Address", captionView.text)
-        assertFalse(captionView.hidden)
+        expect(captionView).toBeNotNull(); if (captionView == null) throw AssertionError("Expected captionView to be non-null")
+        expect(captionView.text).toEqual("Server Address")
+        expect(captionView.hidden).toBe(false)
 
         input.setLabel(null)
-        assertNull(input.getLabel())
-        assertTrue(
-            input.nativeWidget.uiView.subviews
+        expect(input.getLabel()).toBeNull()
+        expect(input.nativeWidget.uiView.subviews
                 .filterIsInstance<UILabel>()
-                .none { (it.valueForKey("accessibilityIdentifier") as? String) == "textinput-caption-label" }
-        )
+                .none { (it.valueForKey("accessibilityIdentifier") as? String) == "textinput-caption-label" }).toBe(true)
+
     }
 
-    @Test
-    fun launcherCreateRootViewControllerReturnsGenericUiRootViewController() {
+
+    it("launcherCreateRootViewControllerReturnsGenericUiRootViewController") {
+
         val descriptor = GenericUiAppDescriptor(
             appId = "com.nexustools.genericui.iosdemo",
             appName = "IosDemo",
             windowTitle = "iOS Demo"
         )
         val vc = IosLauncher.createRootViewController(descriptor)
-        assertTrue(vc is GenericUiRootViewController)
-        assertNotNull(vc.view)
+        expect(vc is GenericUiRootViewController).toBe(true)
+        expect(vc.view).toBeNotNull()
         IosLauncher.activeApplication?.dispose()
+
     }
 
-    private fun assertRedGreenBlue(color: platform.UIKit.UIColor, er: Double, eg: Double, eb: Double) = memScoped {
-        val r = alloc<DoubleVar>()
-        val g = alloc<DoubleVar>()
-        val b = alloc<DoubleVar>()
-        val a = alloc<DoubleVar>()
-        assertTrue(color.getRed(r.ptr, green = g.ptr, blue = b.ptr, alpha = a.ptr))
-        assertTrue(kotlin.math.abs(r.value - er) < 0.02)
-        assertTrue(kotlin.math.abs(g.value - eg) < 0.02)
-        assertTrue(kotlin.math.abs(b.value - eb) < 0.02)
-    }
 
-    @Test
-    fun strictBootstrapTypePolicyPermitsButtonsAndNonControlsOnlyWhileStyledControlsIgnoreBootstrapType() {
+    it("strictBootstrapTypePolicyPermitsButtonsAndNonControlsOnlyWhileStyledControlsIgnoreBootstrapType") {
+
         com.nexustools.genericui.component.shell.Application.current?.dispose()
         val prevFactory = GenericUI.activeFactory
         val factory = IosNativeFactory()
@@ -294,10 +307,10 @@ class IosSystemThemeAndControlTintTest {
 
             // Button & StyledButton DO reflect BootstrapType
             val btn = IosButtonImpl()
-            btn.setType(BootstrapType.PRIMARY)
-            assertNotNull(btn.button.configuration)
+            btn.applyComponentBootstrap(ComponentBootstrap().apply { type = BootstrapType.PRIMARY })
+            expect(btn.button.configuration).toBeNotNull()
             assertRedGreenBlue(
-                assertNotNull(btn.button.configuration?.baseBackgroundColor),
+                expect(btn.button.configuration?.baseBackgroundColor).toBeNotNull(),
                 195.0 / 255.0,
                 38.0 / 255.0,
                 88.0 / 255.0
@@ -306,59 +319,63 @@ class IosSystemThemeAndControlTintTest {
 
             // Non-control Bootstrap components (Badge, Card) DO reflect BootstrapType
             val badge = IosTextImpl(classPrefix = "badge")
-            badge.setType(BootstrapType.DANGER)
-            assertNotNull(badge.nativeWidget.uiView.backgroundColor)
+            badge.applyComponentBootstrap(ComponentBootstrap().apply { type = BootstrapType.DANGER })
+            expect(badge.nativeWidget.uiView.backgroundColor).toBeNotNull()
 
             val card = IosStyledContainerImpl(classPrefix = "card", tagName = "genericui:card")
-            card.setType(BootstrapType.PRIMARY)
-            assertNotNull(card.nativeWidget.uiView.backgroundColor)
+            card.applyComponentBootstrap(ComponentBootstrap().apply { type = BootstrapType.PRIMARY })
+            expect(card.nativeWidget.uiView.backgroundColor).toBeNotNull()
 
             // DropdownButton MUST ignore BootstrapType on iOS
             val dropdown = IosDropdownImpl()
             dropdown.setLabel("Actions")
-            dropdown.setType(BootstrapType.PRIMARY)
-            assertNull(dropdown.button.backgroundImageForState(UIControlStateNormal))
-            assertNull(dropdown.button.configuration)
+            dropdown.applyComponentBootstrap(ComponentBootstrap().apply { type = BootstrapType.PRIMARY })
+            expect(dropdown.button.backgroundImageForState(UIControlStateNormal)).toBeNull()
+            expect(dropdown.button.configuration).toBeNull()
 
             val pb = IosProgressBarImpl()
             pb.setProgress(0.5f)
-            pb.setType(BootstrapType.DANGER)
-            assertNull(pb.progressView.progressTintColor)
-            assertNull(pb.nativeWidget.uiView.backgroundColor)
+            pb.applyComponentBootstrap(ComponentBootstrap().apply { type = BootstrapType.DANGER })
+            expect(pb.progressView.progressTintColor).toBeNull()
+            expect(pb.nativeWidget.uiView.backgroundColor).toBeNull()
 
             val slider = IosRangeSliderImpl()
-            slider.setType(BootstrapType.DANGER)
-            assertNull(slider.slider.minimumTrackTintColor)
-            assertNull(slider.nativeWidget.uiView.backgroundColor)
+            slider.applyComponentBootstrap(ComponentBootstrap().apply { type = BootstrapType.DANGER })
+            expect(slider.slider.minimumTrackTintColor).toBeNull()
+            expect(slider.nativeWidget.uiView.backgroundColor).toBeNull()
 
             val tc = IosTabContainerImpl()
-            tc.setType(BootstrapType.DANGER)
-            tc.setBackgroundType(BootstrapType.WARNING)
-            assertNotNull(tc.segmentedControl)
-            assertNull(tc.nativeWidget.uiView.backgroundColor)
+            tc.applyComponentBootstrap(
+                ComponentBootstrap().apply {
+                    type = BootstrapType.DANGER
+                    backgroundType = BootstrapType.WARNING
+                }
+            )
+            expect(tc.segmentedControl).toBeNotNull()
+            expect(tc.nativeWidget.uiView.backgroundColor).toBeNull()
 
             val t0 = IosTabImpl().apply { setTitleNative("Home") }
             val t1 = IosTabImpl().apply { setTitleNative("Profile") }
             tc.addTabNative(t0, IosContainerImpl(), -1)
             tc.addTabNative(t1, IosContainerImpl(), -1)
-            assertEquals(2, tc.segmentedControl.numberOfSegments.toInt())
-            assertEquals("Home", tc.segmentedControl.titleForSegmentAtIndex(0uL))
-            assertEquals("Profile", tc.segmentedControl.titleForSegmentAtIndex(1uL))
-            assertEquals(0, tc.segmentedControl.selectedSegmentIndex.toInt())
+            expect(tc.segmentedControl.numberOfSegments.toInt()).toEqual(2)
+            expect(tc.segmentedControl.titleForSegmentAtIndex(0uL)).toEqual("Home")
+            expect(tc.segmentedControl.titleForSegmentAtIndex(1uL)).toEqual("Profile")
+            expect(tc.segmentedControl.selectedSegmentIndex.toInt()).toEqual(0)
 
             tc.setSelectedTabIndex(1, fadeTransition = false)
-            assertEquals(1, tc.getSelectedTabIndex())
-            assertEquals(1, tc.segmentedControl.selectedSegmentIndex.toInt())
+            expect(tc.getSelectedTabIndex()).toEqual(1)
+            expect(tc.segmentedControl.selectedSegmentIndex.toInt()).toEqual(1)
 
             tc.setTabPositionNative(TabPosition.BOTTOM)
             tc.segmentedControl.frame.useContents {
-                assertEquals(32.0, size.height)
-                assertTrue(origin.y > 0.0)
+                expect(size.height).toEqual(32.0)
+                expect(origin.y > 0.0).toBe(true)
             }
             tc.setTabPositionNative(TabPosition.TOP)
             tc.segmentedControl.frame.useContents {
-                assertEquals(32.0, size.height)
-                assertEquals(0.0, origin.y)
+                expect(size.height).toEqual(32.0)
+                expect(origin.y).toEqual(0.0)
             }
 
             // StyledComponent / StyledContainer / Composite / StyledSlider / Text(non-badge) / Controls MUST ignore BootstrapType
@@ -374,14 +391,14 @@ class IosSystemThemeAndControlTintTest {
             win.show(factory)
 
             val compositeImpl = composite.ensureNativeImpl() as IosStyledContainerImpl
-            assertNull(compositeImpl.nativeWidget.uiView.backgroundColor)
+            expect(compositeImpl.nativeWidget.uiView.backgroundColor).toBeNull()
 
             val sliderImpl = styledSlider.ensureNativeImpl() as IosStyledContainerImpl
-            assertNull(sliderImpl.nativeWidget.uiView.backgroundColor)
+            expect(sliderImpl.nativeWidget.uiView.backgroundColor).toBeNull()
 
             val scImpl = styledCompComp.ensureNativeImpl() as IosStyledComponentImpl
-            assertNull(scImpl.nativeWidget.uiView.backgroundColor)
-            assertNull(scImpl.resolveCurrentVisuals().backgroundColor)
+            expect(scImpl.nativeWidget.uiView.backgroundColor).toBeNull()
+            expect(scImpl.resolveCurrentVisuals().backgroundColor).toBeNull()
             win.dispose()
 
             val untinted = listOf<IosBaseNativeImpl>(
@@ -394,82 +411,86 @@ class IosSystemThemeAndControlTintTest {
                 IosStyledTextInputImpl(),
                 IosTextImpl()
             )
+            val untintedBs = ComponentBootstrap().apply {
+                type = BootstrapType.DANGER
+                backgroundType = BootstrapType.SUCCESS
+                borderType = BootstrapType.WARNING
+            }
             for (ctrl in untinted) {
-                ctrl.setType(BootstrapType.DANGER)
-                ctrl.setBackgroundType(BootstrapType.SUCCESS)
-                ctrl.setBorderType(BootstrapType.WARNING)
+                ctrl.applyComponentBootstrap(untintedBs)
                 val bg = ctrl.nativeWidget.uiView.backgroundColor
-                assertTrue(
-                    bg == null || bg == platform.UIKit.UIColor.clearColor,
-                    "${ctrl::class.simpleName} must ignore BootstrapType on iOS (got $bg)"
-                )
-                assertEquals(0.0, ctrl.nativeWidget.caLayer.borderWidth)
+                expect(bg == null || bg == platform.UIKit.UIColor.clearColor).toBe(true)
+                expect(ctrl.nativeWidget.caLayer.borderWidth).toEqual(0.0)
             }
         } finally {
             app.dispose()
             if (prevFactory != null) GenericUI.initialize(prevFactory)
         }
+
     }
 
-    @Test
-    fun iosStyledComponentProximalRelativeWindowAbsoluteSignedTransformZPositionAndPointerEventsPassThrough() {
+
+    it("iosStyledComponentProximalRelativeWindowAbsoluteSignedTransformZPositionAndPointerEventsPassThrough") {
+
         val factory = IosNativeFactory()
         val sc = factory.createStyledComponent("styled-component", "genericui:styled-component") as IosStyledComponentImpl
         sc.setStyledVisuals(StyledVisualSpec(backgroundColor = RgbaColor(20, 40, 60, 255)))
         sc.setHoverVisuals(StyledVisualSpec(backgroundColor = RgbaColor(40, 80, 120, 255)))
         sc.setActiveVisuals(StyledVisualSpec(backgroundColor = RgbaColor(10, 15, 20, 255)))
         sc.setDisabledVisuals(StyledVisualSpec(backgroundColor = RgbaColor(128, 128, 128, 255)))
-        assertEquals(RgbaColor(20, 40, 60, 255), sc.resolveCurrentVisuals().backgroundColor)
+        expect(sc.resolveCurrentVisuals().backgroundColor).toEqual(RgbaColor(20, 40, 60, 255))
         sc.setHoveredState(true)
-        assertEquals(RgbaColor(40, 80, 120, 255), sc.resolveCurrentVisuals().backgroundColor)
+        expect(sc.resolveCurrentVisuals().backgroundColor).toEqual(RgbaColor(40, 80, 120, 255))
         sc.setActivePressedState(true)
-        assertEquals(RgbaColor(10, 15, 20, 255), sc.resolveCurrentVisuals().backgroundColor)
+        expect(sc.resolveCurrentVisuals().backgroundColor).toEqual(RgbaColor(10, 15, 20, 255))
         sc.setEnabled(false)
-        assertEquals(RgbaColor(128, 128, 128, 255), sc.resolveCurrentVisuals().backgroundColor)
+        expect(sc.resolveCurrentVisuals().backgroundColor).toEqual(RgbaColor(128, 128, 128, 255))
         sc.setEnabled(true)
 
         // pointer-events: none sets userInteractionEnabled = false and preserves it across setEnabled(true)
         sc.applyComponentBootstrap(ComponentBootstrap().apply { setPointerEvents(BootstrapPointerEvents.NONE) })
-        assertFalse(sc.nativeWidget.uiView.userInteractionEnabled)
+        expect(sc.nativeWidget.uiView.userInteractionEnabled).toBe(false)
         sc.setEnabled(true)
-        assertFalse(sc.nativeWidget.uiView.userInteractionEnabled, "pointer-events: none must stay false across setEnabled(true)")
+        expect(sc.nativeWidget.uiView.userInteractionEnabled).toBe(false)
 
         // Proximal position: relative ancestor + signed transform + zPosition + subview ordering
         val relAncestor = IosContainerImpl()
         relAncestor.applyComponentStyle(ComponentStyle().apply {
-            setPosition(CssPosition.RELATIVE)
-            setWidth(CssLength.px(400f))
-            setHeight(CssLength.px(300f))
+            position = CssPosition.RELATIVE
+            width = CssLength.px(400f)
+            height = CssLength.px(300f)
         })
         relAncestor.nativeWidget.uiView.setFrame(CGRectMake(0.0, 0.0, 400.0, 300.0))
 
         val staticMid = IosContainerImpl()
-        staticMid.setMargin(EdgeInsets(50, 0, 0, 20))
-        staticMid.setPreferredSize(Size(300, 200))
+        staticMid.applyComponentStyle(ComponentStyle().apply {
+            margin = CssEdgeLengths.px(50, 0, 0, 20)
+            width = CssLength.px(300f)
+            height = CssLength.px(200f)
+        })
 
         val lowerZ = IosStyledComponentImpl()
         lowerZ.applyComponentStyle(ComponentStyle().apply {
-            setPosition(CssPosition.ABSOLUTE)
-            setTop(CssLength.px(20f))
-            setRight(CssLength.px(10f))
-            setZIndex(5)
-            setWidth(CssLength.px(80f))
-            setHeight(CssLength.px(30f))
+            position = CssPosition.ABSOLUTE
+            top = CssLength.px(20f)
+            right = CssLength.px(10f)
+            zIndex = 5
+            width = CssLength.px(80f)
+            height = CssLength.px(30f)
         })
 
         val upperZ = IosStyledComponentImpl()
         upperZ.applyComponentStyle(ComponentStyle().apply {
-            setPosition(CssPosition.ABSOLUTE)
-            setTop(CssLength.px(20f))
-            setRight(CssLength.px(10f))
-            setZIndex(25)
-            setWidth(CssLength.px(80f))
-            setHeight(CssLength.px(30f))
-            setTransform(
-                com.nexustools.genericui.style.transition.CssTransform2D(
-                    translateX = -10f,
-                    translateY = -5f,
-                    scaleX = 1.25f
+            position = CssPosition.ABSOLUTE
+            top = CssLength.px(20f)
+            right = CssLength.px(10f)
+            zIndex = 25
+            width = CssLength.px(80f)
+            height = CssLength.px(30f)
+            transform = com.nexustools.genericui.style.css.CssTransform(
+                listOf(
+                    com.nexustools.genericui.style.css.CssTransformOp.Translate(CssLength.px(-10f), CssLength.px(-5f)),
+                    com.nexustools.genericui.style.css.CssTransformOp.Scale(1.25f, 1.25f)
                 )
             )
         })
@@ -481,22 +502,22 @@ class IosSystemThemeAndControlTintTest {
         relAncestor.nativeWidget.uiView.layoutIfNeeded()
         staticMid.nativeWidget.uiView.layoutIfNeeded()
 
-        assertEquals(25.0, upperZ.nativeWidget.caLayer.zPosition)
-        assertEquals(5.0, lowerZ.nativeWidget.caLayer.zPosition)
+        expect(upperZ.nativeWidget.caLayer.zPosition).toEqual(25.0)
+        expect(lowerZ.nativeWidget.caLayer.zPosition).toEqual(5.0)
         // Highest zIndex must be last subview on UIView for hitTest priority
         val managedSubs = staticMid.nativeWidget.uiView.subviews
-        assertEquals(upperZ.nativeWidget.uiView, managedSubs.last())
+        expect(managedSubs.last()).toEqual(upperZ.nativeWidget.uiView)
 
         // Signed transform applied cleanly as CGAffineTransform (tx = -10, ty = -5, a = 1.25)
         upperZ.nativeWidget.uiView.transform.useContents {
-            assertEquals(1.25, a, 0.01)
-            assertEquals(-10.0, tx, 0.01)
-            assertEquals(-5.0, ty, 0.01)
+            expect(kotlin.math.abs((a) - (1.25)) <= (0.01)).toBe(true)
+            expect(kotlin.math.abs((tx) - (-10.0)) <= (0.01)).toBe(true)
+            expect(kotlin.math.abs((ty) - (-5.0)) <= (0.01)).toBe(true)
         }
         // Center frame matches proximal relative (right: 10, top: 20 inside 400x300 minus mid origin (20, 50)) -> local origin (290, -30), center (330, -15)
         upperZ.nativeWidget.uiView.center.useContents {
-            assertEquals(330.0, x, 0.5)
-            assertEquals(-15.0, y, 0.5)
+            expect(kotlin.math.abs((x) - (330.0)) <= (0.5)).toBe(true)
+            expect(kotlin.math.abs((y) - (-15.0)) <= (0.5)).toBe(true)
         }
 
         // Window-level position: absolute anchored to IosWindowImpl contentHostView
@@ -504,15 +525,14 @@ class IosSystemThemeAndControlTintTest {
         win.setWindowSize(Size(800, 600))
         val winAbs = IosStyledComponentImpl()
         winAbs.applyComponentStyle(ComponentStyle().apply {
-            setPosition(CssPosition.ABSOLUTE)
-            setTop(CssLength.px(20f))
-            setLeft(CssLength.percent(50f))
-            setWidth(CssLength.px(100f))
-            setHeight(CssLength.px(40f))
-            setTransform(
-                com.nexustools.genericui.style.transition.CssTransform2D(
-                    translateX = -50f,
-                    translateXIsPercent = true
+            position = CssPosition.ABSOLUTE
+            top = CssLength.px(20f)
+            left = CssLength.percent(50f)
+            width = CssLength.px(100f)
+            height = CssLength.px(40f)
+            transform = com.nexustools.genericui.style.css.CssTransform(
+                listOf(
+                    com.nexustools.genericui.style.css.CssTransformOp.Translate(CssLength.percent(-50f), CssLength.ZERO)
                 )
             )
         })
@@ -520,13 +540,15 @@ class IosSystemThemeAndControlTintTest {
         val contentHost = winAbs.nativeWidget.uiView.superview!!
         contentHost.layoutIfNeeded()
         winAbs.nativeWidget.uiView.transform.useContents {
-            assertEquals(-50.0, tx, 0.01)
+            expect(kotlin.math.abs((tx) - (-50.0)) <= (0.01)).toBe(true)
         }
         win.dispose()
+
     }
 
-    @Test
-    fun iosStyledTextFieldAndTextAreaSupportVisualSpecsPillGradientStatesAndIgnoreBootstrapType() {
+
+    it("iosStyledTextFieldAndTextAreaSupportVisualSpecsPillGradientStatesAndIgnoreBootstrapType") {
+
         com.nexustools.genericui.component.shell.Application.current?.dispose()
         val prevFactory = GenericUI.activeFactory
         val factory = IosNativeFactory()
@@ -548,7 +570,7 @@ class IosSystemThemeAndControlTintTest {
                 textColor = RgbaColor(245, 248, 255, 255)
                 placeholderColor = RgbaColor(155, 180, 215, 255)
                 setFont(family = CssFontFamily.generic(CssGenericFontFamily.MONOSPACE), sizePx = 16f, weight = FontWeight.BOLD)
-                setPadding(EdgeInsets(top = 6, right = 14, bottom = 6, left = 14))
+                style.padding = CssEdgeLengths.fromEdgeInsets(EdgeInsets(top = 6, right = 14, bottom = 6, left = 14))
                 setHoverStyle(backgroundColor = RgbaColor(35, 55, 95, 255))
                 setFocusStyle(
                     borderColor = RgbaColor(255, 200, 90, 255),
@@ -571,35 +593,37 @@ class IosSystemThemeAndControlTintTest {
 
             val fieldImpl = styledField.nativeImpl as? IosStyledTextInputImpl
             val areaImpl = styledArea.nativeImpl as? IosStyledTextInputImpl
-            assertNotNull(fieldImpl)
-            assertNotNull(areaImpl)
-            assertEquals(UITextBorderStyle.UITextBorderStyleNone, fieldImpl.textField.borderStyle)
-            assertNotNull(fieldImpl.textField.attributedPlaceholder)
-            assertTrue(fieldImpl.nativeWidget.uiView.layer.cornerRadius > 0.0)
-            assertNull(fieldImpl.resolveCurrentVisuals().backgroundColor) // base uses gradient, BootstrapType.DANGER ignored
-            assertNotNull(fieldImpl.resolveCurrentVisuals().backgroundGradient)
+            expect(fieldImpl).toBeNotNull(); if (fieldImpl == null) throw AssertionError("Expected fieldImpl to be non-null")
+            expect(areaImpl).toBeNotNull(); if (areaImpl == null) throw AssertionError("Expected areaImpl to be non-null")
+            expect(fieldImpl.textField.borderStyle).toEqual(UITextBorderStyle.UITextBorderStyleNone)
+            expect(fieldImpl.textField.attributedPlaceholder).toBeNotNull()
+            expect(fieldImpl.nativeWidget.uiView.layer.cornerRadius > 0.0).toBe(true)
+            expect(fieldImpl.resolveCurrentVisuals().backgroundColor).toBeNull() // base uses gradient, BootstrapType.DANGER ignored
+            expect(fieldImpl.resolveCurrentVisuals().backgroundGradient).toBeNotNull()
 
             fieldImpl.setHoveredState(true)
-            assertEquals(RgbaColor(35, 55, 95, 255), fieldImpl.resolveCurrentVisuals().backgroundColor)
+            expect(fieldImpl.resolveCurrentVisuals().backgroundColor).toEqual(RgbaColor(35, 55, 95, 255))
             fieldImpl.setHoveredState(false)
 
             fieldImpl.setFocusedState(true)
-            assertEquals(RgbaColor(255, 200, 90, 255), fieldImpl.resolveCurrentVisuals().borderColor)
-            assertEquals(RgbaColor(255, 200, 90, 255), fieldImpl.resolveCurrentVisuals().focusRingColor)
+            expect(fieldImpl.resolveCurrentVisuals().borderColor).toEqual(RgbaColor(255, 200, 90, 255))
+            expect(fieldImpl.resolveCurrentVisuals().focusRingColor).toEqual(RgbaColor(255, 200, 90, 255))
 
             styledField.isEnabled = false
-            assertEquals(RgbaColor(64, 68, 78, 255), fieldImpl.resolveCurrentVisuals().backgroundColor)
+            expect(fieldImpl.resolveCurrentVisuals().backgroundColor).toEqual(RgbaColor(64, 68, 78, 255))
 
-            assertNotNull(areaImpl.nativeWidget.uiView.backgroundColor)
+            expect(areaImpl.nativeWidget.uiView.backgroundColor).toBeNotNull()
             win.dispose()
         } finally {
             com.nexustools.genericui.component.shell.Application.current?.dispose()
             if (prevFactory != null) GenericUI.initialize(prevFactory) else GenericUI.activeFactory = null
         }
+
     }
 
-    @Test
-    fun iosLabelTargetWiresTapGestureRecognizerAndDelegatesFocus() {
+
+    it("iosLabelTargetWiresTapGestureRecognizerAndDelegatesFocus") {
+
         com.nexustools.genericui.component.shell.Application.current?.dispose()
         val prevFactory = GenericUI.activeFactory
         val factory = IosNativeFactory()
@@ -628,34 +652,35 @@ class IosSystemThemeAndControlTintTest {
             val styledLabelImpl = styledLabel.nativeImpl as IosTextImpl
             val cbLabelImpl = cbLabel.nativeImpl as IosTextImpl
 
-            assertTrue(styledLabelImpl.label.userInteractionEnabled)
-            assertTrue(cbLabelImpl.label.userInteractionEnabled)
-            assertTrue(styledLabelImpl.label.gestureRecognizers.orEmpty().any { it is UITapGestureRecognizer })
-            assertTrue(cbLabelImpl.label.gestureRecognizers.orEmpty().any { it is UITapGestureRecognizer })
-            assertNull(styledLabel.getAttribute("for"))
+            expect(styledLabelImpl.label.userInteractionEnabled).toBe(true)
+            expect(cbLabelImpl.label.userInteractionEnabled).toBe(true)
+            expect(styledLabelImpl.label.gestureRecognizers.orEmpty().any { it is UITapGestureRecognizer }).toBe(true)
+            expect(cbLabelImpl.label.gestureRecognizers.orEmpty().any { it is UITapGestureRecognizer }).toBe(true)
+            expect(styledLabel.getAttribute("for")).toBeNull()
 
             styledLabel.triggerClick()
-            assertTrue(styledField.isFocused)
-            assertTrue((styledField.nativeImpl as IosStyledTextInputImpl).isFocusedState())
+            expect(styledField.isFocused).toBe(true)
+            expect((styledField.nativeImpl as IosStyledTextInputImpl).isFocusedState()).toBe(true)
 
             plainLabel.triggerClick()
-            assertTrue(plainField.isFocused)
-            assertTrue((plainField.nativeImpl as IosTextInputImpl).isFocusedState())
+            expect(plainField.isFocused).toBe(true)
+            expect((plainField.nativeImpl as IosTextInputImpl).isFocusedState()).toBe(true)
 
             cbLabel.triggerClick()
-            assertTrue(checkBox.isFocused)
-            assertTrue((checkBox.nativeImpl as IosCheckboxImpl).isFocusedState())
+            expect(checkBox.isFocused).toBe(true)
+            expect((checkBox.nativeImpl as IosCheckboxImpl).isFocusedState()).toBe(true)
 
             styledField.isFocused = false
             styledLabel.target = null
-            assertTrue(styledLabelImpl.label.gestureRecognizers.orEmpty().none { it is UITapGestureRecognizer })
+            expect(styledLabelImpl.label.gestureRecognizers.orEmpty().none { it is UITapGestureRecognizer }).toBe(true)
             styledLabel.triggerClick()
-            assertFalse(styledField.isFocused)
+            expect(styledField.isFocused).toBe(false)
 
             win.dispose()
         } finally {
             com.nexustools.genericui.component.shell.Application.current?.dispose()
             if (prevFactory != null) GenericUI.initialize(prevFactory) else GenericUI.activeFactory = null
         }
+
     }
 }

@@ -65,24 +65,30 @@ class AndroidAnimationNativeImpl(
         scheduleNextFrameIfNeeded(delayedFallback = deferNextFrame)
     }
 
-    override fun getRefreshRateHz(): Double = runCatching {
+    override fun getRefreshRateHz(): Double = try {
         val ctx = contextProvider()
+        var resolved: Double? = null
         if (ctx != null) {
             val dm = ctx.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
             val dmRate = dm?.getDisplay(Display.DEFAULT_DISPLAY)?.refreshRate?.toDouble()
-            if (dmRate != null && dmRate > 0.0) return@runCatching dmRate
-            if (Build.VERSION.SDK_INT >= 30) {
+            if (dmRate != null && dmRate > 0.0) {
+                resolved = dmRate
+            } else if (Build.VERSION.SDK_INT >= 30) {
                 val dispRate = ctx.display?.refreshRate?.toDouble()
-                if (dispRate != null && dispRate > 0.0) return@runCatching dispRate
+                if (dispRate != null && dispRate > 0.0) resolved = dispRate
             }
-            @Suppress("DEPRECATION")
-            val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
-            @Suppress("DEPRECATION")
-            val wmRate = wm?.defaultDisplay?.refreshRate?.toDouble()
-            if (wmRate != null && wmRate > 0.0) return@runCatching wmRate
+            if (resolved == null) {
+                @Suppress("DEPRECATION")
+                val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+                @Suppress("DEPRECATION")
+                val wmRate = wm?.defaultDisplay?.refreshRate?.toDouble()
+                if (wmRate != null && wmRate > 0.0) resolved = wmRate
+            }
         }
+        resolved ?: 60.0
+    } catch (_: Throwable) {
         60.0
-    }.getOrDefault(60.0)
+    }
 
     override fun startNativeTimedAnimation(
         id: Int,
@@ -91,14 +97,22 @@ class AndroidAnimationNativeImpl(
         onProgress: (easedProgress: Float) -> Unit,
         onFinished: (cancelled: Boolean) -> Unit
     ): (() -> Unit)? {
-        val mainLooper = runCatching { Looper.getMainLooper() }.getOrNull() ?: return null
-        val mainThread = runCatching { mainLooper.thread }.getOrNull() ?: return null
+        val mainLooper = try {
+            Looper.getMainLooper()
+        } catch (_: Throwable) {
+            null
+        } ?: return null
+        val mainThread = try {
+            mainLooper.thread
+        } catch (_: Throwable) {
+            null
+        } ?: return null
         if (!mainThread.isAlive) return null
         if (!areNativeAnimatorsEnabled()) return null
 
         val cancelled = AtomicBoolean(false)
         val finished = AtomicBoolean(false)
-        val animator = runCatching {
+        val animator = try {
             ValueAnimator.ofFloat(0f, 1f).apply {
                 duration = spec.durationMs.toLong().coerceAtLeast(0L)
                 startDelay = spec.delayMs.toLong().coerceAtLeast(0L)
@@ -132,11 +146,15 @@ class AndroidAnimationNativeImpl(
                     }
                 })
             }
-        }.getOrNull() ?: return null
+        } catch (_: Throwable) {
+            null
+        } ?: return null
 
         val startOnMain: () -> Unit = {
             if (!cancelled.get() && !isDisposed) {
-                runCatching { animator.start() }.onFailure {
+                try {
+                    animator.start()
+                } catch (_: Throwable) {
                     if (finished.compareAndSet(false, true)) {
                         onFinished(true)
                     }
@@ -149,7 +167,11 @@ class AndroidAnimationNativeImpl(
         if (Looper.myLooper() === mainLooper) {
             startOnMain()
         } else {
-            val handler = runCatching { Handler(mainLooper) }.getOrNull()
+            val handler = try {
+                Handler(mainLooper)
+            } catch (_: Throwable) {
+                null
+            }
             if (handler == null || !handler.post(startOnMain)) {
                 return null
             }
@@ -158,7 +180,10 @@ class AndroidAnimationNativeImpl(
         return {
             if (cancelled.compareAndSet(false, true)) {
                 val cancelAction: () -> Unit = {
-                    runCatching { animator.cancel() }
+                    try {
+                        animator.cancel()
+                    } catch (_: Throwable) {
+                    }
                     if (finished.compareAndSet(false, true)) {
                         onFinished(true)
                     }
@@ -166,7 +191,11 @@ class AndroidAnimationNativeImpl(
                 if (Looper.myLooper() === mainLooper) {
                     cancelAction()
                 } else {
-                    val handler = runCatching { Handler(mainLooper) }.getOrNull()
+                    val handler = try {
+                        Handler(mainLooper)
+                    } catch (_: Throwable) {
+                        null
+                    }
                     if (handler == null || !handler.post(cancelAction)) {
                         if (finished.compareAndSet(false, true)) {
                             onFinished(true)
@@ -201,8 +230,16 @@ class AndroidAnimationNativeImpl(
             wantsVBlankActive && !isDisposed && !frameScheduled
         }
         if (!shouldSchedule) return
-        val mainLooper = runCatching { Looper.getMainLooper() }.getOrNull() ?: return
-        val mainThread = runCatching { mainLooper.thread }.getOrNull() ?: return
+        val mainLooper = try {
+            Looper.getMainLooper()
+        } catch (_: Throwable) {
+            null
+        } ?: return
+        val mainThread = try {
+            mainLooper.thread
+        } catch (_: Throwable) {
+            null
+        } ?: return
         if (!mainThread.isAlive) return
 
         val postCallback: () -> Unit = {
@@ -215,10 +252,12 @@ class AndroidAnimationNativeImpl(
                 }
             }
             if (stillNeeded) {
-                val posted = runCatching {
+                val posted = try {
                     Choreographer.getInstance().postFrameCallback(frameCallback)
                     true
-                }.getOrDefault(false)
+                } catch (_: Throwable) {
+                    false
+                }
                 if (!posted) {
                     synchronized(vblankLock) {
                         frameScheduled = false
@@ -229,33 +268,51 @@ class AndroidAnimationNativeImpl(
 
         if (delayedFallback) {
             val delayMs = (1000.0 / getRefreshRateHz().coerceAtLeast(1.0)).toLong().coerceAtLeast(1L)
-            runCatching { Handler(mainLooper).postDelayed(postCallback, delayMs) }
+            try {
+                Handler(mainLooper).postDelayed(postCallback, delayMs)
+            } catch (_: Throwable) {
+            }
         } else if (Looper.myLooper() === mainLooper) {
             postCallback()
         } else {
-            runCatching { Handler(mainLooper).post(postCallback) }
+            try {
+                Handler(mainLooper).post(postCallback)
+            } catch (_: Throwable) {
+            }
         }
     }
 
     private fun removeChoreographerCallback() {
-        val mainLooper = runCatching { Looper.getMainLooper() }.getOrNull() ?: return
+        val mainLooper = try {
+            Looper.getMainLooper()
+        } catch (_: Throwable) {
+            null
+        } ?: return
         val removeAction: () -> Unit = {
-            runCatching { Choreographer.getInstance().removeFrameCallback(frameCallback) }
+            try {
+                Choreographer.getInstance().removeFrameCallback(frameCallback)
+            } catch (_: Throwable) {
+            }
         }
         if (Looper.myLooper() === mainLooper) {
             removeAction()
         } else {
-            runCatching { Handler(mainLooper).post(removeAction) }
+            try {
+                Handler(mainLooper).post(removeAction)
+            } catch (_: Throwable) {
+            }
         }
     }
 
-    private fun areNativeAnimatorsEnabled(): Boolean = runCatching {
+    private fun areNativeAnimatorsEnabled(): Boolean = try {
         if (Build.VERSION.SDK_INT >= 26) {
             ValueAnimator.areAnimatorsEnabled()
         } else {
             true
         }
-    }.getOrDefault(false)
+    } catch (_: Throwable) {
+        false
+    }
 
     override fun dispose() {
         val wasScheduled = synchronized(vblankLock) {

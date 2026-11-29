@@ -13,47 +13,42 @@ import com.nexustools.genericui.style.color.RgbaColor
 import com.nexustools.genericui.style.css.CssFilter
 import com.nexustools.genericui.style.css.CssLength
 import com.nexustools.genericui.style.css.CssShadow
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
-import kotlin.test.assertTrue
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
+import com.nexustools.knode.jest.dsl.expect
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
-class AndroidBackdropAndSplitDropdownTest {
+private class AndroidBackdropAndSplitDropdownTestProvider : java.util.function.Supplier<Any> {
+    override fun get(): Any = jestSuite("AndroidBackdropAndSplitDropdownTest") {
+    lateinit var context: Context
 
-    private lateinit var context: Context
+    beforeEach {
 
-    @BeforeTest
-    fun setUp() {
         Application.current?.dispose()
         GenericUI.activeFactory = null
         context = RuntimeEnvironment.getApplication()
         AndroidViewHandle.activeContext = context
         AndroidPreferenceStoreImpl.applicationContext = context
+
     }
 
-    @AfterTest
-    fun tearDown() {
+    afterEach {
+
         Application.current?.dispose()
         GenericUI.activeFactory = null
         AndroidViewHandle.activeContext = null
         AndroidPreferenceStoreImpl.applicationContext = null
+
     }
 
-    @Test
-    fun dropdownSupportsPrimaryActionForSplitDropdownButton() {
+
+    it("dropdownSupportsPrimaryActionForSplitDropdownButton") {
+
         val dropdown = AndroidDropdownImpl()
-        val view = assertNotNull(dropdown.ensureAndroidView(context))
+        val view = (dropdown.ensureAndroidView(context)).also { expect(it).toBeNotNull() }!!
         dropdown.setLabel("Save")
         dropdown.setItems(listOf("as" to "Save As", "all" to "Save All"))
 
@@ -61,29 +56,31 @@ class AndroidBackdropAndSplitDropdownTest {
         dropdown.setOnPrimaryAction { primaryClicks++ }
         shadowOf(context.mainLooper).idle()
 
-        assertEquals("true", dropdown.nativeWidget.attributes["splitDropdown"])
+        expect(dropdown.nativeWidget.attributes["splitDropdown"]).toEqual("true")
         view.layout(0, 0, 200, 48)
         view.performClick()
-        assertEquals(1, primaryClicks)
-        assertTrue(dropdown.triggerPrimaryAction())
-        assertEquals(2, primaryClicks)
+        expect(primaryClicks).toEqual(1)
+        expect(dropdown.triggerPrimaryAction()).toBe(true)
+        expect(primaryClicks).toEqual(2)
 
         // Dispatching touch inside trailing caret opens popup rather than calling primary listener
         val caretDown = MotionEvent.obtain(0L, 0L, MotionEvent.ACTION_DOWN, 190f, 24f, 0)
         view.dispatchTouchEvent(caretDown)
         caretDown.recycle()
         view.performClick()
-        assertEquals(2, primaryClicks)
+        expect(primaryClicks).toEqual(2)
 
         dropdown.setOnPrimaryAction(null)
         shadowOf(context.mainLooper).idle()
-        assertEquals("false", dropdown.nativeWidget.attributes["splitDropdown"])
-        assertFalse(dropdown.triggerPrimaryAction())
+        expect(dropdown.nativeWidget.attributes["splitDropdown"]).toEqual("false")
+        expect(dropdown.triggerPrimaryAction()).toBe(false)
+
     }
 
-    @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun androidBackdropControllerRendersFullTenFunctionFilterWithDropShadow() {
+
+    it("androidBackdropControllerRendersFullTenFunctionFilterWithDropShadow") {
+
         val root = FrameLayout(context)
         val underlay = View(context).apply {
             setBackgroundColor(Color.rgb(210, 40, 60))
@@ -108,15 +105,24 @@ class AndroidBackdropAndSplitDropdownTest {
             )
             backdropCornerRadiusPx = 6f
         }
-        assertTrue(controller.hasActiveBackdrop())
+        expect(controller.hasActiveBackdrop()).toBe(true)
 
         val targetBitmap = Bitmap.createBitmap(80, 50, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(targetBitmap)
         controller.drawBackdropIfActive(canvas)
 
         val centerPixel = targetBitmap.getPixel(40, 25)
-        assertTrue(Color.alpha(centerPixel) > 0)
+        expect(Color.alpha(centerPixel) > 0).toBe(true)
         controller.release()
         targetBitmap.recycle()
+
+    }
     }
 }
+
+@JestSuite
+val androidBackdropAndSplitDropdownSuite: JestSuiteNode = MobileRobolectricJestSandbox.suite(
+    name = "AndroidBackdropAndSplitDropdownTest",
+    providerClassName = AndroidBackdropAndSplitDropdownTestProvider::class.java.name,
+    sdk = 35
+)

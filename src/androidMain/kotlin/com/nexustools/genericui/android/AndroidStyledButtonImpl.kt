@@ -88,8 +88,8 @@ class AndroidStyledButtonImpl(
         current.borderColor?.let { nativeWidget.attributes["borderColor"] = it.toCssRgbaString() }
         current.borderWidthPx?.let { nativeWidget.attributes["borderWidthPx"] = it.toString() }
         current.borderRadiusPx?.let { nativeWidget.attributes["borderRadiusPx"] = it.toString() }
-        current.opacity?.let { if (nativeWidget.alpha != it) setOpacity(it) }
-        current.padding?.let { if (nativeWidget.padding != it) setPadding(it) }
+        current.opacity?.let { if (nativeWidget.alpha != it) applyOpacityInternal(it) }
+        current.padding?.let { if (nativeWidget.padding != it) applyPaddingInternal(it) }
 
         val rawBlurPx = current.backdropBlurPx ?: current.backdropFilter?.blur?.resolvePx()
         if (rawBlurPx != null && rawBlurPx > 0f) {
@@ -100,7 +100,7 @@ class AndroidStyledButtonImpl(
             nativeWidget.attributes.remove("androidRenderEffect")
         }
         if (current.backdropFilter != null) {
-            nativeWidget.attributes["backdropFilter"] = current.backdropFilter.toCssString()
+            nativeWidget.attributes["backdropFilter"] = AndroidStyledVisualUtil.formatCssFilter(current.backdropFilter!!)
         } else {
             nativeWidget.attributes.remove("backdropFilter")
         }
@@ -132,8 +132,8 @@ class AndroidStyledButtonImpl(
 
         val effectiveFgArgb = (current.textColor ?: RgbaColor.WHITE).toArgbInt()
         AndroidViewHandle.runOnMainThread {
-            runCatching {
-                val tv = nativeWidget.androidView as? TextView ?: return@runCatching
+            try {
+                val tv = nativeWidget.androidView as? TextView ?: return@runOnMainThread
                 if (Build.VERSION.SDK_INT >= 31) {
                     tv.setRenderEffect(null)
                 }
@@ -214,6 +214,7 @@ class AndroidStyledButtonImpl(
                 }
                 tv.invalidate()
                 nativeWidget.onViewMutated?.invoke()
+            } catch (_: Throwable) {
             }
         }
     }

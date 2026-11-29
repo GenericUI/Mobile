@@ -30,32 +30,32 @@ import com.nexustools.genericui.style.css.CssLength
 import com.nexustools.genericui.style.css.StyledVisualSpec
 import com.nexustools.genericui.style.theme.ThemeColorSet
 import com.nexustools.genericui.style.theme.ThemeConfig
-import kotlin.test.AfterTest
-import kotlin.test.Test
-import kotlin.test.assertContentEquals
-import kotlin.test.assertEquals
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
 
-class AndroidSystemThemeAndControlTintTest {
+@JestSuite
+val androidSystemThemeAndControlTintSuite: JestSuiteNode = jestSuite("AndroidSystemThemeAndControlTintTest") {
+    afterEach {
 
-    @AfterTest
-    fun resetThemeConfig() {
         com.nexustools.genericui.component.shell.Application.current?.setThemeConfig(ThemeConfig.DEFAULT)
         GenericUI.defaultThemeConfig = ThemeConfig.DEFAULT
+
     }
 
-    @Test
-    fun buttonUsesSystemDefaultWhenNoneAndNativeTintAttributesWhenTyped() {
+
+    it("buttonUsesSystemDefaultWhenNoneAndNativeTintAttributesWhenTyped") {
+
         com.nexustools.genericui.component.shell.Application.current?.dispose()
         val btn = AndroidButtonImpl()
         btn.setText("Confirm")
-        btn.setType(BootstrapType.NONE)
-        assertEquals("systemDefault", btn.nativeWidget.attributes["materialButtonStyle"])
-        assertEquals("true", btn.nativeWidget.attributes["useSystemControlAppearance"])
-        assertNull(btn.nativeWidget.attributes["nativeButtonTinted"])
-        assertNull(btn.nativeWidget.attributes["offscreenSpriteTinted"])
-        assertNull(btn.nativeWidget.attributes["bootstrapTintColor"])
+        val bs = ComponentBootstrap().apply { type = BootstrapType.NONE }
+        btn.applyComponentBootstrap(bs)
+        expect(btn.nativeWidget.attributes["materialButtonStyle"]).toEqual("systemDefault")
+        expect(btn.nativeWidget.attributes["useSystemControlAppearance"]).toEqual("true")
+        expect(btn.nativeWidget.attributes["nativeButtonTinted"]).toBeNull()
+        expect(btn.nativeWidget.attributes["offscreenSpriteTinted"]).toBeNull()
+        expect(btn.nativeWidget.attributes["bootstrapTintColor"]).toBeNull()
 
         val customPrimary = RgbaColor(200, 40, 90, 255)
         val app = AndroidApplicationImpl()
@@ -64,105 +64,114 @@ class AndroidSystemThemeAndControlTintTest {
             darkColors = ThemeColorSet(primary = customPrimary)
         )
         app.setThemeConfig(customTheme)
-        assertEquals(customTheme, app.getThemeConfig())
-        assertEquals(customPrimary.toHex(), app.nativeApplication.attributes["themePrimaryColor"])
+        expect(app.getThemeConfig()).toEqual(customTheme)
+        expect(app.nativeApplication.attributes["themePrimaryColor"]).toEqual(customPrimary.toHex())
 
-        btn.setType(BootstrapType.PRIMARY)
-        assertEquals("filled-primary", btn.nativeWidget.attributes["materialButtonStyle"])
-        assertEquals("false", btn.nativeWidget.attributes["useSystemControlAppearance"])
-        assertEquals("true", btn.nativeWidget.attributes["nativeButtonTinted"])
-        assertNull(btn.nativeWidget.attributes["offscreenSpriteTinted"])
-        assertEquals(customPrimary.toHex(), btn.nativeWidget.attributes["bootstrapTintColor"])
+        bs.type = BootstrapType.PRIMARY
+        btn.applyComponentBootstrap(bs)
+        expect(btn.nativeWidget.attributes["materialButtonStyle"]).toEqual("filled-primary")
+        expect(btn.nativeWidget.attributes["useSystemControlAppearance"]).toEqual("false")
+        expect(btn.nativeWidget.attributes["nativeButtonTinted"]).toEqual("true")
+        expect(btn.nativeWidget.attributes["offscreenSpriteTinted"]).toBeNull()
+        expect(btn.nativeWidget.attributes["bootstrapTintColor"]).toEqual(customPrimary.toHex())
         val expectedFg = BootstrapColorPalette.resolveForegroundOn(
             BootstrapType.PRIMARY,
             AndroidViewHandle.isDarkTheme(),
             customTheme
         )
-        assertEquals(expectedFg.toHex(), btn.nativeWidget.attributes["bootstrapForegroundColor"])
+        expect(btn.nativeWidget.attributes["bootstrapForegroundColor"]).toEqual(expectedFg.toHex())
+
     }
 
-    @Test
-    fun standardControlsIgnoreAestheticAndTypographyComponentStyleOverridesWhileStyledHonorsThem() {
+
+    it("standardControlsIgnoreAestheticAndTypographyComponentStyleOverridesWhileStyledHonorsThem") {
+
         val style = ComponentStyle().apply {
-            setBackgroundColor(RgbaColor(255, 0, 0, 255))
-            setTextColor(RgbaColor(0, 255, 0, 255))
-            setBorderColor(RgbaColor(0, 0, 255, 255))
-            setBorderWidth(CssEdgeLengths.all(CssLength.px(4f)))
-            setBorderRadius(CssCornerRadii.px(12f))
-            setFontFamily(CssFontFamily.named("Monospace"))
-            setFontSizePx(22f)
-            setFontWeight(FontWeight.BOLD)
-            setFontStyle(CssFontStyle.ITALIC)
+            backgroundColor = RgbaColor(255, 0, 0, 255)
+            color = RgbaColor(0, 255, 0, 255)
+            borderColor = RgbaColor(0, 0, 255, 255)
+            borderWidth = CssEdgeLengths.all(CssLength.px(4f))
+            borderRadius = CssCornerRadii.px(12f)
+            fontFamily = CssFontFamily.named("Monospace")
+            fontSize = CssLength.px(22f)
+            fontWeight = FontWeight.BOLD
+            fontStyle = CssFontStyle.ITALIC
         }
 
         val stdBtn = AndroidButtonImpl()
         stdBtn.applyComponentStyle(style)
-        assertNull(stdBtn.nativeWidget.attributes["backgroundColor"])
-        assertNull(stdBtn.nativeWidget.attributes["borderRadiusPx"])
-        assertNull(stdBtn.nativeWidget.attributes["fontSizePx"])
+        expect(stdBtn.nativeWidget.attributes["backgroundColor"]).toBeNull()
+        expect(stdBtn.nativeWidget.attributes["borderRadiusPx"]).toBeNull()
+        expect(stdBtn.nativeWidget.attributes["fontSizePx"]).toBeNull()
 
         val stdContainer = AndroidContainerImpl()
         stdContainer.applyComponentStyle(style)
-        assertNull(stdContainer.nativeWidget.attributes["backgroundColor"])
-        assertNull(stdContainer.nativeWidget.attributes["borderRadiusPx"])
+        expect(stdContainer.nativeWidget.attributes["backgroundColor"]).toBeNull()
+        expect(stdContainer.nativeWidget.attributes["borderRadiusPx"]).toBeNull()
 
         val styledBtn = AndroidStyledButtonImpl()
         styledBtn.applyComponentStyle(style)
-        assertEquals(RgbaColor(255, 0, 0, 255).toCssRgbaString(), styledBtn.nativeWidget.attributes["backgroundColor"])
-        assertEquals("12.0", styledBtn.nativeWidget.attributes["borderRadiusPx"])
+        expect(styledBtn.nativeWidget.attributes["backgroundColor"]).toEqual(RgbaColor(255, 0, 0, 255).toCssRgbaString())
+        expect(styledBtn.nativeWidget.attributes["borderRadiusPx"]).toEqual("12.0")
 
         val styledContainer = AndroidStyledContainerImpl()
         styledContainer.applyComponentStyle(style)
-        assertEquals(RgbaColor(255, 0, 0, 255).toCssRgbaString(), styledContainer.nativeWidget.attributes["backgroundColor"])
-        assertEquals("12.0", styledContainer.nativeWidget.attributes["borderRadiusPx"])
+        expect(styledContainer.nativeWidget.attributes["backgroundColor"]).toEqual(RgbaColor(255, 0, 0, 255).toCssRgbaString())
+        expect(styledContainer.nativeWidget.attributes["borderRadiusPx"]).toEqual("12.0")
+
     }
 
-    @Test
-    fun textAndMarkdownViewHonorTypographyAndBootstrapStyles() {
+
+    it("textAndMarkdownViewHonorTypographyAndBootstrapStyles") {
+
         val text = AndroidTextImpl()
         text.setText("hello android")
         val typoStyle = ComponentStyle().apply {
-            setTextColor(RgbaColor(30, 140, 230, 255))
-            setFontFamily(CssFontFamily.named("Serif"))
-            setFontSizePx(18f)
-            setFontWeight(FontWeight.BOLD)
-            setFontStyle(CssFontStyle.ITALIC)
-            setTextAlign(TextAlignment.CENTER)
-            setTextDecoration(CssTextDecoration.UNDERLINE)
-            setTextTransform(TextTransform.UPPERCASE)
+            color = RgbaColor(30, 140, 230, 255)
+            fontFamily = CssFontFamily.named("Serif")
+            fontSize = CssLength.px(18f)
+            fontWeight = FontWeight.BOLD
+            fontStyle = CssFontStyle.ITALIC
+            textAlign = TextAlignment.CENTER
+            textDecoration = CssTextDecoration.UNDERLINE
+            textTransform = TextTransform.UPPERCASE
         }
         text.applyComponentStyle(typoStyle)
-        assertEquals("HELLO ANDROID", text.getText())
-        assertEquals("18.0", text.nativeWidget.attributes["fontSizePx"])
-        assertEquals("center", text.nativeWidget.attributes["textAlign"])
+        expect(text.getText()).toEqual("HELLO ANDROID")
+        expect(text.nativeWidget.attributes["fontSizePx"]).toEqual("18.0")
+        expect(text.nativeWidget.attributes["textAlign"]).toEqual("center")
 
         val md = AndroidMarkdownViewImpl()
         md.setMarkdown("markdown body")
         md.applyComponentStyle(typoStyle)
-        assertEquals("MARKDOWN BODY", md.nativeWidget.attributes["renderedText"])
-        assertEquals("18.0", md.nativeWidget.attributes["fontSizePx"])
+        expect(md.nativeWidget.attributes["renderedText"]).toEqual("MARKDOWN BODY")
+        expect(md.nativeWidget.attributes["fontSizePx"]).toEqual("18.0")
+
     }
 
-    @Test
-    fun tableColumnWeightsAndLazyGridMinColumnWidthAreHonored() {
+
+    it("tableColumnWeightsAndLazyGridMinColumnWidthAreHonored") {
+
         val table = AndroidTableImpl()
         table.setHeaders(listOf("ColA", "ColB", "ColC"))
         table.setColumnWeights(floatArrayOf(1f, 2f, 3f))
-        assertContentEquals(floatArrayOf(1f, 2f, 3f), table.getColumnWeights())
-        assertEquals("1.0,2.0,3.0", table.nativeWidget.attributes["columnWeights"])
+        expect(table.getColumnWeights()).toEqual(floatArrayOf(1f, 2f, 3f))
+        expect(table.nativeWidget.attributes["columnWeights"]).toEqual("1.0,2.0,3.0")
 
         val grid = AndroidLazyGridImpl()
         grid.setColumns(4)
         grid.setMinColumnWidthPx(160)
-        assertEquals(160, grid.getMinColumnWidthPx())
-        assertEquals(2, grid.resolveEffectiveColumns(availableWidthPx = 350))
-        assertEquals(4, grid.resolveEffectiveColumns(availableWidthPx = 700))
+        expect(grid.getMinColumnWidthPx()).toEqual(160)
+        expect(grid.resolveEffectiveColumns(availableWidthPx = 350)).toEqual(2)
+        expect(grid.resolveEffectiveColumns(availableWidthPx = 700)).toEqual(4)
+
     }
 
-    @Test
-    fun pillOutlinedButtonConfiguresNativeAttributesAndTextInputStoresLabel() {
+
+    it("pillOutlinedButtonConfiguresNativeAttributesAndTextInputStoresLabel") {
+
         val factory = AndroidNativeFactory()
-        assertTrue(factory.displayDensityScale > 0f)
+        expect(factory.displayDensityScale > 0f).toBe(true)
 
         val customPrimary = RgbaColor(200, 40, 90, 255)
         val app = AndroidApplicationImpl()
@@ -175,31 +184,37 @@ class AndroidSystemThemeAndControlTintTest {
 
         val pillOutlineBtn = AndroidButtonImpl()
         pillOutlineBtn.setText("Music")
-        pillOutlineBtn.setType(BootstrapType.PRIMARY)
-        pillOutlineBtn.setOutline(true)
-        pillOutlineBtn.setBorderRadius(BorderRadiusStyle.PILL)
+        pillOutlineBtn.applyComponentBootstrap(
+            ComponentBootstrap().apply {
+                type = BootstrapType.PRIMARY
+                outline = true
+                borderRadius = BorderRadiusStyle.PILL
+            }
+        )
 
-        assertEquals("outlined-primary", pillOutlineBtn.nativeWidget.attributes["materialButtonStyle"])
-        assertEquals("false", pillOutlineBtn.nativeWidget.attributes["useSystemControlAppearance"])
-        assertEquals("true", pillOutlineBtn.nativeWidget.attributes["nativeButtonTinted"])
-        assertNull(pillOutlineBtn.nativeWidget.attributes["offscreenSpriteTinted"])
-        assertEquals(customPrimary.toHex(), pillOutlineBtn.nativeWidget.attributes["bootstrapTintColor"])
-        assertEquals(customPrimary.toHex(), pillOutlineBtn.nativeWidget.attributes["bootstrapForegroundColor"])
-        assertEquals(BorderRadiusStyle.PILL, pillOutlineBtn.getBorderRadius())
-        assertTrue(pillOutlineBtn.nativeWidget.attributes["enumClasses"].orEmpty().contains("rounded-pill"))
+        expect(pillOutlineBtn.nativeWidget.attributes["materialButtonStyle"]).toEqual("outlined-primary")
+        expect(pillOutlineBtn.nativeWidget.attributes["useSystemControlAppearance"]).toEqual("false")
+        expect(pillOutlineBtn.nativeWidget.attributes["nativeButtonTinted"]).toEqual("true")
+        expect(pillOutlineBtn.nativeWidget.attributes["offscreenSpriteTinted"]).toBeNull()
+        expect(pillOutlineBtn.nativeWidget.attributes["bootstrapTintColor"]).toEqual(customPrimary.toHex())
+        expect(pillOutlineBtn.nativeWidget.attributes["bootstrapForegroundColor"]).toEqual(customPrimary.toHex())
+        expect(pillOutlineBtn.currentStyleSnapshot().borderRadius).toEqual(BorderRadiusStyle.PILL)
+        expect(pillOutlineBtn.nativeWidget.attributes["enumClasses"].orEmpty().contains("rounded-pill")).toBe(true)
 
         val input = AndroidTextInputImpl()
-        assertNull(input.getLabel())
+        expect(input.getLabel()).toBeNull()
         input.setLabel("Server Address")
-        assertEquals("Server Address", input.getLabel())
-        assertEquals("Server Address", input.nativeWidget.attributes["label"])
+        expect(input.getLabel()).toEqual("Server Address")
+        expect(input.nativeWidget.attributes["label"]).toEqual("Server Address")
         input.setLabel("   ")
-        assertNull(input.getLabel())
-        assertNull(input.nativeWidget.attributes["label"])
+        expect(input.getLabel()).toBeNull()
+        expect(input.nativeWidget.attributes["label"]).toBeNull()
+
     }
 
-    @Test
-    fun strictBootstrapTypePolicyPermitsButtonsAndNonControlsOnlyWhileStyledControlsIgnoreBootstrapType() {
+
+    it("strictBootstrapTypePolicyPermitsButtonsAndNonControlsOnlyWhileStyledControlsIgnoreBootstrapType") {
+
         com.nexustools.genericui.component.shell.Application.current?.dispose()
         val prevFactory = GenericUI.activeFactory
         val factory = AndroidNativeFactory()
@@ -217,60 +232,68 @@ class AndroidSystemThemeAndControlTintTest {
 
             // Button & StyledButton DO reflect BootstrapType
             val button = AndroidButtonImpl()
-            button.setType(BootstrapType.PRIMARY)
-            assertEquals("filled-primary", button.nativeWidget.attributes["materialButtonStyle"])
-            assertEquals("true", button.nativeWidget.attributes["nativeButtonTinted"])
-            assertEquals(customPrimary.toHex(), button.nativeWidget.attributes["bootstrapTintColor"])
+            button.applyComponentBootstrap(ComponentBootstrap().apply { type = BootstrapType.PRIMARY })
+            expect(button.nativeWidget.attributes["materialButtonStyle"]).toEqual("filled-primary")
+            expect(button.nativeWidget.attributes["nativeButtonTinted"]).toEqual("true")
+            expect(button.nativeWidget.attributes["bootstrapTintColor"]).toEqual(customPrimary.toHex())
 
             val styledBtn = AndroidStyledButtonImpl()
-            styledBtn.setType(BootstrapType.PRIMARY)
-            assertEquals(customPrimary.toHex(), styledBtn.nativeWidget.attributes["bootstrapTintColor"])
+            styledBtn.applyComponentBootstrap(ComponentBootstrap().apply { type = BootstrapType.PRIMARY })
+            expect(styledBtn.nativeWidget.attributes["bootstrapTintColor"]).toEqual(customPrimary.toHex())
 
             // Bootstrap non-controls (Badge, Alert, Card) DO reflect BootstrapType
             val badge = AndroidTextImpl("span", "badge").apply {
                 setText("New")
-                setType(BootstrapType.DANGER)
+                applyComponentBootstrap(ComponentBootstrap().apply { type = BootstrapType.DANGER })
             }
-            assertEquals("false", badge.nativeWidget.attributes["useSystemControlAppearance"])
+            expect(badge.nativeWidget.attributes["useSystemControlAppearance"]).toEqual("false")
 
             val card = AndroidStyledContainerImpl("card", "genericui:card").apply {
-                setType(BootstrapType.PRIMARY)
+                applyComponentBootstrap(ComponentBootstrap().apply { type = BootstrapType.PRIMARY })
             }
-            assertEquals(customPrimary, card.getStyledVisuals().backgroundColor)
+            expect(card.getStyledVisuals().backgroundColor).toEqual(customPrimary)
 
             val alert = AndroidContainerImpl("alert").apply {
                 setAttribute("data-genericui-tag", "genericui:alert")
-                setType(BootstrapType.WARNING)
+                applyComponentBootstrap(ComponentBootstrap().apply { type = BootstrapType.WARNING })
             }
-            assertEquals("false", alert.nativeWidget.attributes["useSystemControlAppearance"])
+            expect(alert.nativeWidget.attributes["useSystemControlAppearance"]).toEqual("false")
 
             // DropdownButton & SplitDropdownButton MUST ignore BootstrapType on Android
             val dropdown = AndroidDropdownImpl()
             dropdown.setLabel("Options")
-            dropdown.setType(BootstrapType.PRIMARY)
-            assertEquals("systemDefault", dropdown.nativeWidget.attributes["materialButtonStyle"])
-            assertEquals("true", dropdown.nativeWidget.attributes["useSystemControlAppearance"])
-            assertNull(dropdown.nativeWidget.attributes["nativeButtonTinted"])
-            assertNull(dropdown.nativeWidget.attributes["offscreenSpriteTinted"])
-            assertNull(dropdown.nativeWidget.attributes["bootstrapTintColor"])
+            dropdown.applyComponentBootstrap(ComponentBootstrap().apply { type = BootstrapType.PRIMARY })
+            expect(dropdown.nativeWidget.attributes["materialButtonStyle"]).toEqual("systemDefault")
+            expect(dropdown.nativeWidget.attributes["useSystemControlAppearance"]).toEqual("true")
+            expect(dropdown.nativeWidget.attributes["nativeButtonTinted"]).toBeNull()
+            expect(dropdown.nativeWidget.attributes["offscreenSpriteTinted"]).toBeNull()
+            expect(dropdown.nativeWidget.attributes["bootstrapTintColor"]).toBeNull()
 
             // StyledComponent / StyledContainer / Composite / StyledSlider MUST ignore BootstrapType on Android
             val styledComp = AndroidStyledComponentImpl().apply {
-                setType(BootstrapType.DANGER)
-                setBackgroundType(BootstrapType.SUCCESS)
+                applyComponentBootstrap(
+                    ComponentBootstrap().apply {
+                        type = BootstrapType.DANGER
+                        backgroundType = BootstrapType.SUCCESS
+                    }
+                )
             }
-            assertEquals("true", styledComp.nativeWidget.attributes["useSystemControlAppearance"])
-            assertNull(styledComp.resolveCurrentVisuals().backgroundColor)
+            expect(styledComp.nativeWidget.attributes["useSystemControlAppearance"]).toEqual("true")
+            expect(styledComp.resolveCurrentVisuals().backgroundColor).toBeNull()
 
             val styledContainer = AndroidStyledContainerImpl().apply {
-                setType(BootstrapType.DANGER)
-                setBackgroundType(BootstrapType.SUCCESS)
+                applyComponentBootstrap(
+                    ComponentBootstrap().apply {
+                        type = BootstrapType.DANGER
+                        backgroundType = BootstrapType.SUCCESS
+                    }
+                )
             }
-            assertEquals("true", styledContainer.nativeWidget.attributes["useSystemControlAppearance"])
-            assertNull(styledContainer.getStyledVisuals().backgroundColor)
+            expect(styledContainer.nativeWidget.attributes["useSystemControlAppearance"]).toEqual("true")
+            expect(styledContainer.getStyledVisuals().backgroundColor).toBeNull()
 
-            val composite = object : Composite() {}.apply { type = BootstrapType.DANGER }
-            val slider = StyledSlider().apply { type = BootstrapType.DANGER }
+            val composite = object : Composite() {}.apply { bootstrap.type = BootstrapType.DANGER }
+            val slider = StyledSlider().apply { bootstrap.type = BootstrapType.DANGER }
             val host = VStack().apply {
                 addChild(composite)
                 addChild(slider)
@@ -279,12 +302,12 @@ class AndroidSystemThemeAndControlTintTest {
             window.show(factory)
 
             val compositeImpl = composite.ensureNativeImpl() as AndroidStyledContainerImpl
-            assertEquals("true", compositeImpl.nativeWidget.attributes["useSystemControlAppearance"])
-            assertNull(compositeImpl.getStyledVisuals().backgroundColor)
+            expect(compositeImpl.nativeWidget.attributes["useSystemControlAppearance"]).toEqual("true")
+            expect(compositeImpl.getStyledVisuals().backgroundColor).toBeNull()
 
             val sliderImpl = slider.ensureNativeImpl() as AndroidStyledContainerImpl
-            assertEquals("true", sliderImpl.nativeWidget.attributes["useSystemControlAppearance"])
-            assertNull(sliderImpl.getStyledVisuals().backgroundColor)
+            expect(sliderImpl.nativeWidget.attributes["useSystemControlAppearance"]).toEqual("true")
+            expect(sliderImpl.getStyledVisuals().backgroundColor).toBeNull()
             window.dispose()
 
             val nonButtonControls = listOf<AndroidBaseNativeImpl>(
@@ -302,22 +325,15 @@ class AndroidSystemThemeAndControlTintTest {
                 AndroidStyledContainerImpl(),
                 AndroidStyledComponentImpl()
             )
+            val ctrlBs = ComponentBootstrap().apply {
+                type = BootstrapType.DANGER
+                backgroundType = BootstrapType.WARNING
+            }
             for (ctrl in nonButtonControls) {
-                ctrl.setType(BootstrapType.DANGER)
-                ctrl.setBackgroundType(BootstrapType.WARNING)
-                assertEquals(
-                    "true",
-                    ctrl.nativeWidget.attributes["useSystemControlAppearance"],
-                    "${ctrl::class.simpleName} must keep system control appearance"
-                )
-                assertNull(
-                    ctrl.nativeWidget.attributes["bootstrapTintColor"],
-                    "${ctrl::class.simpleName} must not receive bootstrapTintColor"
-                )
-                assertNull(
-                    ctrl.nativeWidget.attributes["bootstrapForegroundColor"],
-                    "${ctrl::class.simpleName} must not receive bootstrapForegroundColor"
-                )
+                ctrl.applyComponentBootstrap(ctrlBs)
+                expect(ctrl.nativeWidget.attributes["useSystemControlAppearance"]).toEqual("true")
+                expect(ctrl.nativeWidget.attributes["bootstrapTintColor"]).toBeNull()
+                expect(ctrl.nativeWidget.attributes["bootstrapForegroundColor"]).toBeNull()
             }
 
             // Verify StyledComponent state transitions work cleanly
@@ -326,16 +342,17 @@ class AndroidSystemThemeAndControlTintTest {
             interactiveSc.setHoverVisuals(StyledVisualSpec(backgroundColor = RgbaColor(20, 40, 60, 255)))
             interactiveSc.setActiveVisuals(StyledVisualSpec(backgroundColor = RgbaColor(5, 10, 15, 255)))
             interactiveSc.setDisabledVisuals(StyledVisualSpec(backgroundColor = RgbaColor(90, 90, 90, 255)))
-            assertEquals(RgbaColor(10, 20, 30, 255), interactiveSc.resolveCurrentVisuals().backgroundColor)
+            expect(interactiveSc.resolveCurrentVisuals().backgroundColor).toEqual(RgbaColor(10, 20, 30, 255))
             interactiveSc.setHoveredState(true)
-            assertEquals(RgbaColor(20, 40, 60, 255), interactiveSc.resolveCurrentVisuals().backgroundColor)
+            expect(interactiveSc.resolveCurrentVisuals().backgroundColor).toEqual(RgbaColor(20, 40, 60, 255))
             interactiveSc.setActivePressedState(true)
-            assertEquals(RgbaColor(5, 10, 15, 255), interactiveSc.resolveCurrentVisuals().backgroundColor)
+            expect(interactiveSc.resolveCurrentVisuals().backgroundColor).toEqual(RgbaColor(5, 10, 15, 255))
             interactiveSc.setEnabled(false)
-            assertEquals(RgbaColor(90, 90, 90, 255), interactiveSc.resolveCurrentVisuals().backgroundColor)
+            expect(interactiveSc.resolveCurrentVisuals().backgroundColor).toEqual(RgbaColor(90, 90, 90, 255))
         } finally {
             app.dispose()
             if (prevFactory != null) GenericUI.initialize(prevFactory)
         }
+
     }
 }

@@ -15,6 +15,7 @@ import com.nexustools.genericui.core.GenericUI
 import com.nexustools.genericui.enums.bootstrap.BorderRadiusStyle
 import com.nexustools.genericui.enums.bootstrap.BootstrapType
 import com.nexustools.genericui.enums.bootstrap.SpacingScale
+import com.nexustools.genericui.style.bootstrap.ComponentBootstrap
 import com.nexustools.genericui.style.color.RgbaColor
 import com.nexustools.genericui.style.theme.ThemeColorSet
 import com.nexustools.genericui.style.theme.ThemeConfig
@@ -22,47 +23,40 @@ import com.nexustools.genericui.threading.GenericUiThreading
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
-import kotlinx.coroutines.runBlocking
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.Config
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
+import com.nexustools.knode.jest.dsl.expect
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
-class AndroidCoreFixesTest {
+private class AndroidCoreFixesTestProvider : java.util.function.Supplier<Any> {
+    override fun get(): Any = jestSuite("AndroidCoreFixesTest") {
+    lateinit var context: Context
 
-    private lateinit var context: Context
+    beforeEach {
 
-    @BeforeTest
-    fun setUp() {
         Application.current?.dispose()
         GenericUI.activeFactory = null
         context = RuntimeEnvironment.getApplication()
         AndroidViewHandle.activeContext = context
         AndroidPreferenceStoreImpl.applicationContext = context
+
     }
 
-    @AfterTest
-    fun tearDown() {
+    afterEach {
+
         Application.current?.dispose()
         GenericUI.activeFactory = null
         GenericUI.defaultThemeConfig = ThemeConfig.DEFAULT
         AndroidViewHandle.activeContext = null
         AndroidPreferenceStoreImpl.applicationContext = null
+
     }
 
-    @Test
-    fun lazyListRapidItemCountUpdatesAndRemovalsLeaveZeroZombieViews() {
+
+    it("lazyListRapidItemCountUpdatesAndRemovalsLeaveZeroZombieViews") {
+
         val factory = AndroidNativeFactory(context)
         GenericUI.initialize(factory)
 
@@ -76,9 +70,9 @@ class AndroidCoreFixesTest {
         shadowOf(context.mainLooper).idle()
 
         val lazyImpl = lazyList.nativeImpl as? AndroidLazyListImpl
-        assertNotNull(lazyImpl)
+        expect(lazyImpl).toBeNotNull(); if (lazyImpl == null) throw AssertionError("Expected lazyImpl to be non-null")
         val itemsHost = lazyImpl.nativeWidget.childHostViewGroup as? AndroidFlexContainerView
-        assertNotNull(itemsHost)
+        expect(itemsHost).toBeNotNull(); if (itemsHost == null) throw AssertionError("Expected itemsHost to be non-null")
 
         // Rapidly replace items on the Android Logic thread before Main Looper drains
         GenericUiThreading.runOnLogic {
@@ -89,13 +83,13 @@ class AndroidCoreFixesTest {
         }
         shadowOf(context.mainLooper).idle()
 
-        assertEquals(4, lazyList.loadedItemCount)
-        assertEquals(4, lazyImpl.nativeWidget.children.size)
-        assertEquals(4, itemsHost.childCount)
+        expect(lazyList.loadedItemCount).toEqual(4)
+        expect(lazyImpl.nativeWidget.children.size).toEqual(4)
+        expect(itemsHost.childCount).toEqual(4)
         for (i in 0 until itemsHost.childCount) {
             val btn = itemsHost.getChildAt(i) as? android.widget.TextView
-            assertNotNull(btn)
-            assertEquals("Final-$i", btn.text?.toString())
+            expect(btn).toBeNotNull(); if (btn == null) throw AssertionError("Expected btn to be non-null")
+            expect(btn.text?.toString()).toEqual("Final-$i")
         }
 
         // Clearing back to 0 must sweep all rows cleanly with zero zombie views
@@ -104,15 +98,17 @@ class AndroidCoreFixesTest {
         }
         shadowOf(context.mainLooper).idle()
 
-        assertEquals(0, lazyList.loadedItemCount)
-        assertEquals(0, lazyImpl.nativeWidget.children.size)
-        assertEquals(0, itemsHost.childCount)
+        expect(lazyList.loadedItemCount).toEqual(0)
+        expect(lazyImpl.nativeWidget.children.size).toEqual(0)
+        expect(itemsHost.childCount).toEqual(0)
 
         window.dispose()
+
     }
 
-    @Test
-    fun hstackDefaultGapAndCustomGapsApplyToAndroidFlexContainerView() {
+
+    it("hstackDefaultGapAndCustomGapsApplyToAndroidFlexContainerView") {
+
         val factory = AndroidNativeFactory(context)
         GenericUI.initialize(factory)
 
@@ -137,21 +133,23 @@ class AndroidCoreFixesTest {
         val customView = (customHStack.nativeImpl as? AndroidBaseNativeImpl)?.nativeWidget?.androidView as? AndroidFlexContainerView
         val scaleView = (scaleHStack.nativeImpl as? AndroidBaseNativeImpl)?.nativeWidget?.androidView as? AndroidFlexContainerView
 
-        assertNotNull(defaultView)
-        assertNotNull(zeroView)
-        assertNotNull(customView)
-        assertNotNull(scaleView)
+        expect(defaultView).toBeNotNull(); if (defaultView == null) throw AssertionError("Expected defaultView to be non-null")
+        expect(zeroView).toBeNotNull(); if (zeroView == null) throw AssertionError("Expected zeroView to be non-null")
+        expect(customView).toBeNotNull(); if (customView == null) throw AssertionError("Expected customView to be non-null")
+        expect(scaleView).toBeNotNull(); if (scaleView == null) throw AssertionError("Expected scaleView to be non-null")
 
-        assertEquals(AndroidViewHandle.dpToPx(8), defaultView.gapPx)
-        assertEquals(0, zeroView.gapPx)
-        assertEquals(AndroidViewHandle.dpToPx(20), customView.gapPx)
-        assertEquals(AndroidViewHandle.dpToPx(16), scaleView.gapPx)
+        expect(defaultView.gapPx).toEqual(AndroidViewHandle.dpToPx(8))
+        expect(zeroView.gapPx).toEqual(0)
+        expect(customView.gapPx).toEqual(AndroidViewHandle.dpToPx(20))
+        expect(scaleView.gapPx).toEqual(AndroidViewHandle.dpToPx(16))
 
         window.dispose()
+
     }
 
-    @Test
-    fun dispatchToLogicFromBackgroundThreadPostsUiWorkToMainLooper() {
+
+    it("dispatchToLogicFromBackgroundThreadPostsUiWorkToMainLooper") {
+
         val dispatcher = AndroidUiThreadDispatcherNativeImpl()
         val mainLooperThread = context.mainLooper.thread
         val uiExecutedThread = AtomicReference<Thread?>(null)
@@ -172,7 +170,7 @@ class AndroidCoreFixesTest {
                     }
                 }
                 // Before Main Looper idles, UI callback must NOT have executed on the background thread
-                assertNull(uiExecutedThread.get())
+                expect(uiExecutedThread.get()).toBeNull()
             } catch (t: Throwable) {
                 bgFailure.set(t)
             } finally {
@@ -180,76 +178,40 @@ class AndroidCoreFixesTest {
             }
         }, "Test-Bg-Coroutine-Thread").start()
 
-        assertTrue(bgDoneLatch.await(5, TimeUnit.SECONDS))
-        assertNull(bgFailure.get(), "Background thread failed: ${bgFailure.get()}")
-        assertEquals(true, logicExecutedOnLogicThread.get())
-        assertEquals(true, logicReportedNotUiThread.get())
-        assertNull(uiExecutedThread.get(), "UI task must not drain inline on background thread")
+        expect(bgDoneLatch.await(5, TimeUnit.SECONDS)).toBe(true)
+        expect(bgFailure.get()).toBeNull()
+        expect(logicExecutedOnLogicThread.get()).toEqual(true)
+        expect(logicReportedNotUiThread.get()).toEqual(true)
+        expect(uiExecutedThread.get()).toBeNull()
 
         shadowOf(context.mainLooper).idle()
-        assertEquals(mainLooperThread, uiExecutedThread.get())
-        assertEquals(true, uiReportedUiThread.get())
+        expect(uiExecutedThread.get()).toEqual(mainLooperThread)
+        expect(uiReportedUiThread.get()).toEqual(true)
+
     }
 
-    @Test
-    fun androidUdpSocketMulticastLockLifecycleHandlesJoinLeaveDisposeAndNullContext(): Unit = runBlocking {
-        AndroidViewHandle.activeContext = context
-        val udp = AndroidUdpSocketNativeImpl()
-        assertTrue(udp.bind("0.0.0.0", 0))
-        assertFalse(udp.isMulticastLockHeld())
 
-        assertTrue(udp.joinMulticastGroup("239.255.255.250", null))
-        assertTrue(udp.isMulticastLockHeld())
+    it("genuineMaterialTabLayoutAndUntintedNativeProgressBarInRobolectric") {
 
-        // Joining a second group keeps the lock held
-        assertTrue(udp.joinMulticastGroup("239.255.255.251", null))
-        assertTrue(udp.isMulticastLockHeld())
-
-        // Leaving first group keeps the lock held because second group remains
-        assertTrue(udp.leaveMulticastGroup("239.255.255.250", null))
-        assertTrue(udp.isMulticastLockHeld())
-
-        // Leaving last group releases the lock
-        assertTrue(udp.leaveMulticastGroup("239.255.255.251", null))
-        assertFalse(udp.isMulticastLockHeld())
-
-        // Dispose while holding a group must release cleanly
-        assertTrue(udp.joinMulticastGroup("239.255.255.250", null))
-        assertTrue(udp.isMulticastLockHeld())
-        udp.dispose()
-        assertFalse(udp.isMulticastLockHeld())
-
-        // Null activeContext degrades safely without throwing
-        AndroidViewHandle.activeContext = null
-        val headlessUdp = AndroidUdpSocketNativeImpl()
-        assertTrue(headlessUdp.bind("0.0.0.0", 0))
-        assertTrue(headlessUdp.joinMulticastGroup("239.255.255.250", null))
-        assertFalse(headlessUdp.isMulticastLockHeld())
-        assertTrue(headlessUdp.leaveMulticastGroup("239.255.255.250", null))
-        headlessUdp.dispose()
-    }
-
-    @Test
-    fun genuineMaterialTabLayoutAndUntintedNativeProgressBarInRobolectric() {
         val pb = AndroidProgressBarImpl()
         pb.setProgress(0.5f)
-        pb.setType(BootstrapType.DANGER)
+        pb.applyComponentBootstrap(ComponentBootstrap().apply { type = BootstrapType.DANGER })
         val nativePb = pb.nativeWidget.androidView as android.widget.ProgressBar
-        assertEquals(500, nativePb.progress)
-        assertNull(nativePb.progressTintList, "Native Android ProgressBar must leave progressTintList null")
-        assertNull(nativePb.indeterminateTintList, "Native Android ProgressBar must leave indeterminateTintList null")
-        assertNull(nativePb.backgroundTintList)
+        expect(nativePb.progress).toEqual(500)
+        expect(nativePb.progressTintList).toBeNull()
+        expect(nativePb.indeterminateTintList).toBeNull()
+        expect(nativePb.backgroundTintList).toBeNull()
 
         val sp = AndroidSpinnerImpl()
-        sp.setType(BootstrapType.PRIMARY)
+        sp.applyComponentBootstrap(ComponentBootstrap().apply { type = BootstrapType.PRIMARY })
         val nativeSp = sp.nativeWidget.androidView as android.widget.ProgressBar
-        assertNull(nativeSp.indeterminateTintList)
+        expect(nativeSp.indeterminateTintList).toBeNull()
 
         val tc = AndroidTabContainerImpl()
-        tc.setType(BootstrapType.DANGER)
+        tc.applyComponentBootstrap(ComponentBootstrap().apply { type = BootstrapType.DANGER })
         val matTabLayout = tc.tabLayout
-        assertNotNull(matTabLayout, "AndroidTabContainerImpl must use genuine Material TabLayout")
-        assertNull(tc.nativeWidget.androidView?.backgroundTintList)
+        expect(matTabLayout).toBeNotNull(); if (matTabLayout == null) throw AssertionError("AndroidTabContainerImpl must use genuine Material TabLayout")
+        expect(tc.nativeWidget.androidView?.backgroundTintList).toBeNull()
 
         val tab0 = AndroidTabImpl().apply { setTitleNative("Overview") }
         val tab1 = AndroidTabImpl().apply { setTitleNative("Settings") }
@@ -259,36 +221,40 @@ class AndroidCoreFixesTest {
         tc.setOnTabSelected { idx -> selectedCallbackIdx = idx }
         tc.addTabNative(tab0, c0, -1)
         tc.addTabNative(tab1, c1, -1)
-        assertEquals(2, matTabLayout.tabCount)
-        assertEquals("Overview", matTabLayout.getTabAt(0)?.text?.toString())
-        assertEquals("Settings", matTabLayout.getTabAt(1)?.text?.toString())
+        expect(matTabLayout.tabCount).toEqual(2)
+        expect(matTabLayout.getTabAt(0)?.text?.toString()).toEqual("Overview")
+        expect(matTabLayout.getTabAt(1)?.text?.toString()).toEqual("Settings")
 
         matTabLayout.getTabAt(1)?.select()
-        assertEquals(1, tc.getSelectedTabIndex())
-        assertEquals(1, selectedCallbackIdx)
+        expect(tc.getSelectedTabIndex()).toEqual(1)
+        expect(selectedCallbackIdx).toEqual(1)
 
         tc.setTabPositionNative(TabPosition.BOTTOM)
         val root = tc.nativeWidget.androidView as android.widget.LinearLayout
-        assertEquals(matTabLayout, root.getChildAt(root.childCount - 1))
+        expect(root.getChildAt(root.childCount - 1)).toEqual(matTabLayout)
 
         val dropdown = AndroidDropdownImpl()
         dropdown.setLabel("Filter")
-        dropdown.setType(BootstrapType.NONE)
+        val dropdownBs = ComponentBootstrap().apply { type = BootstrapType.NONE }
+        dropdown.applyComponentBootstrap(dropdownBs)
         shadowOf(context.mainLooper).idle()
         val dropdownView = dropdown.nativeWidget.androidView as? androidx.appcompat.widget.AppCompatButton
-        assertNotNull(dropdownView)
-        assertNull(dropdownView.backgroundTintList)
-        dropdown.setType(BootstrapType.PRIMARY)
+        expect(dropdownView).toBeNotNull(); if (dropdownView == null) throw AssertionError("Expected dropdownView to be non-null")
+        expect(dropdownView.backgroundTintList).toBeNull()
+        dropdownBs.type = BootstrapType.PRIMARY
+        dropdown.applyComponentBootstrap(dropdownBs)
         shadowOf(context.mainLooper).idle()
-        assertEquals("true", dropdown.nativeWidget.attributes["useSystemControlAppearance"])
-        assertNull(dropdown.nativeWidget.attributes["nativeButtonTinted"])
-        assertNull(dropdown.nativeWidget.attributes["offscreenSpriteTinted"])
-        assertNull(dropdown.nativeWidget.attributes["bootstrapTintColor"])
-        assertNull(dropdownView.backgroundTintList)
+        expect(dropdown.nativeWidget.attributes["useSystemControlAppearance"]).toEqual("true")
+        expect(dropdown.nativeWidget.attributes["nativeButtonTinted"]).toBeNull()
+        expect(dropdown.nativeWidget.attributes["offscreenSpriteTinted"]).toBeNull()
+        expect(dropdown.nativeWidget.attributes["bootstrapTintColor"]).toBeNull()
+        expect(dropdownView.backgroundTintList).toBeNull()
+
     }
 
-    @Test
-    fun nativeAndroidButtonUsesBackgroundTintListAndRippleGradientDrawablesInRobolectric() {
+
+    it("nativeAndroidButtonUsesBackgroundTintListAndRippleGradientDrawablesInRobolectric") {
+
         val customPrimary = RgbaColor(200, 40, 90, 255)
         val app = AndroidApplicationImpl()
         try {
@@ -300,64 +266,81 @@ class AndroidCoreFixesTest {
             )
             val btn = AndroidButtonImpl()
             btn.setText("Confirm")
-            btn.setType(BootstrapType.NONE)
+            val bs = ComponentBootstrap().apply { type = BootstrapType.NONE }
+            btn.applyComponentBootstrap(bs)
             shadowOf(context.mainLooper).idle()
 
-            val btnView = assertNotNull(btn.nativeWidget.androidView as? androidx.appcompat.widget.AppCompatButton)
+            val btnView = (btn.nativeWidget.androidView as? androidx.appcompat.widget.AppCompatButton).also { expect(it).toBeNotNull() }!!
             val defaultBg = btnView.background
-            assertNull(btnView.backgroundTintList)
-            assertEquals("true", btn.nativeWidget.attributes["useSystemControlAppearance"])
-            assertNull(btn.nativeWidget.attributes["nativeButtonTinted"])
+            expect(btnView.backgroundTintList).toBeNull()
+            expect(btn.nativeWidget.attributes["useSystemControlAppearance"]).toEqual("true")
+            expect(btn.nativeWidget.attributes["nativeButtonTinted"]).toBeNull()
 
             // Standard filled semantic button uses native backgroundTintList
-            btn.setType(BootstrapType.PRIMARY)
+            bs.type = BootstrapType.PRIMARY
+            btn.applyComponentBootstrap(bs)
             shadowOf(context.mainLooper).idle()
-            assertEquals("false", btn.nativeWidget.attributes["useSystemControlAppearance"])
-            assertEquals("true", btn.nativeWidget.attributes["nativeButtonTinted"])
-            assertEquals(customPrimary.toArgbInt(), assertNotNull(btnView.backgroundTintList).defaultColor)
+            expect(btn.nativeWidget.attributes["useSystemControlAppearance"]).toEqual("false")
+            expect(btn.nativeWidget.attributes["nativeButtonTinted"]).toEqual("true")
+            val tintList = btnView.backgroundTintList
+            expect(tintList).toBeNotNull(); if (tintList == null) throw AssertionError("Expected backgroundTintList to be non-null")
+            expect(tintList.defaultColor).toEqual(customPrimary.toArgbInt())
 
             // Outlined pill button uses RippleDrawable wrapping GradientDrawable with transparent fill & rounded corners
-            btn.setOutline(true)
-            btn.setBorderRadius(BorderRadiusStyle.PILL)
+            bs.outline = true
+            bs.borderRadius = BorderRadiusStyle.PILL
+            btn.applyComponentBootstrap(bs)
             shadowOf(context.mainLooper).idle()
-            assertNull(btnView.backgroundTintList)
-            val outlineRipple = assertNotNull(btnView.background as? RippleDrawable)
-            val outlineShape = assertNotNull(outlineRipple.getDrawable(0) as? GradientDrawable)
-            assertEquals(Color.TRANSPARENT, outlineShape.color?.defaultColor)
-            assertTrue(outlineShape.cornerRadius > 0f)
-            assertEquals(customPrimary.toArgbInt(), btnView.currentTextColor)
+            expect(btnView.backgroundTintList).toBeNull()
+            val outlineRipple = (btnView.background as? RippleDrawable).also { expect(it).toBeNotNull() }!!
+            val outlineShape = (outlineRipple.getDrawable(0) as? GradientDrawable).also { expect(it).toBeNotNull() }!!
+            expect(outlineShape.color?.defaultColor).toEqual(Color.TRANSPARENT)
+            expect(outlineShape.cornerRadius > 0f).toBe(true)
+            expect(btnView.currentTextColor).toEqual(customPrimary.toArgbInt())
 
             // Filled pill button uses RippleDrawable wrapping filled rounded GradientDrawable
-            btn.setOutline(false)
+            bs.outline = false
+            btn.applyComponentBootstrap(bs)
             shadowOf(context.mainLooper).idle()
-            assertNull(btnView.backgroundTintList)
-            val filledRipple = assertNotNull(btnView.background as? RippleDrawable)
-            val filledShape = assertNotNull(filledRipple.getDrawable(0) as? GradientDrawable)
-            assertEquals(customPrimary.toArgbInt(), filledShape.color?.defaultColor)
-            assertTrue(filledShape.cornerRadius > 0f)
+            expect(btnView.backgroundTintList).toBeNull()
+            val filledRipple = (btnView.background as? RippleDrawable).also { expect(it).toBeNotNull() }!!
+            val filledShape = (filledRipple.getDrawable(0) as? GradientDrawable).also { expect(it).toBeNotNull() }!!
+            expect(filledShape.color?.defaultColor).toEqual(customPrimary.toArgbInt())
+            expect(filledShape.cornerRadius > 0f).toBe(true)
 
             // Link button uses transparent GradientDrawable inside RippleDrawable with primary text color
-            btn.setType(BootstrapType.LINK)
-            btn.setBorderRadius(null)
+            bs.type = BootstrapType.LINK
+            bs.borderRadius = null
+            btn.applyComponentBootstrap(bs)
             shadowOf(context.mainLooper).idle()
-            assertNull(btnView.backgroundTintList)
-            val linkRipple = assertNotNull(btnView.background as? RippleDrawable)
-            val linkShape = assertNotNull(linkRipple.getDrawable(0) as? GradientDrawable)
-            assertEquals(Color.TRANSPARENT, linkShape.color?.defaultColor)
-            assertEquals(customPrimary.toArgbInt(), btnView.currentTextColor)
+            expect(btnView.backgroundTintList).toBeNull()
+            val linkRipple = (btnView.background as? RippleDrawable).also { expect(it).toBeNotNull() }!!
+            val linkShape = (linkRipple.getDrawable(0) as? GradientDrawable).also { expect(it).toBeNotNull() }!!
+            expect(linkShape.color?.defaultColor).toEqual(Color.TRANSPARENT)
+            expect(btnView.currentTextColor).toEqual(customPrimary.toArgbInt())
 
             // Reverting to NONE restores system control background and clears backgroundTintList
-            btn.setType(BootstrapType.NONE)
+            bs.type = BootstrapType.NONE
+            btn.applyComponentBootstrap(bs)
             shadowOf(context.mainLooper).idle()
-            assertNull(btnView.backgroundTintList)
-            assertEquals("true", btn.nativeWidget.attributes["useSystemControlAppearance"])
-            assertNull(btn.nativeWidget.attributes["nativeButtonTinted"])
-            assertTrue(btnView.background !== linkRipple)
+            expect(btnView.backgroundTintList).toBeNull()
+            expect(btn.nativeWidget.attributes["useSystemControlAppearance"]).toEqual("true")
+            expect(btn.nativeWidget.attributes["nativeButtonTinted"]).toBeNull()
+            expect(btnView.background !== linkRipple).toBe(true)
             if (defaultBg != null) {
-                assertNotNull(btnView.background)
+                expect(btnView.background).toBeNotNull()
             }
         } finally {
             app.dispose()
         }
+
+    }
     }
 }
+
+@JestSuite
+val androidCoreFixesSuite: JestSuiteNode = MobileRobolectricJestSandbox.suite(
+    name = "AndroidCoreFixesTest",
+    providerClassName = AndroidCoreFixesTestProvider::class.java.name,
+    sdk = 35
+)

@@ -96,9 +96,11 @@ class AndroidBookContainerImpl(
             ?: AndroidViewHandle.activeContext
             ?: AndroidPreferenceStoreImpl.applicationContext
 
-        val printManager = runCatching {
+        val printManager = try {
             hostCtx?.getSystemService(Context.PRINT_SERVICE) as? PrintManager
-        }.getOrNull()
+        } catch (_: Throwable) {
+            null
+        }
 
         if (hostCtx != null && printManager != null) {
             val landscape = orientation == PrintPageOrientation.LANDSCAPE
@@ -118,9 +120,10 @@ class AndroidBookContainerImpl(
                 marginMm = marginMm,
                 bookRootView = hostContainer
             )
-            runCatching {
+            try {
                 printManager.print(resolvedTitle, adapter, attrs)
                 return true
+            } catch (_: Throwable) {
             }
         }
         return true
@@ -206,13 +209,19 @@ class AndroidBookContainerImpl(
             } catch (t: Throwable) {
                 callback.onWriteFailed(t.message ?: "Failed writing PDF pages")
             } finally {
-                runCatching { doc.close() }
+                try {
+                    doc.close()
+                } catch (_: Throwable) {
+                }
                 pdfDocument = null
             }
         }
 
         override fun onFinish() {
-            runCatching { pdfDocument?.close() }
+            try {
+                pdfDocument?.close()
+            } catch (_: Throwable) {
+            }
             pdfDocument = null
             super.onFinish()
         }

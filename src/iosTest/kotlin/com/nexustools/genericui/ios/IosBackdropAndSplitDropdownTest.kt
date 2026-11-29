@@ -17,17 +17,15 @@ import com.nexustools.genericui.style.gradient.Gradient.RadialGradient
 import com.nexustools.genericui.style.gradient.Gradient.RadialGradientShape
 import platform.CoreGraphics.CGRectMake
 import platform.UIKit.UIView
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
 
-class IosBackdropAndSplitDropdownTest {
+@JestSuite
+val iosBackdropAndSplitDropdownSuite: JestSuiteNode = jestSuite("IosBackdropAndSplitDropdownTest") {
 
-    @Test
-    fun uikitBackdropSwitchesBetweenNativeBlurAndCoreImageTenFunctionUnderlay() {
+    it("uikitBackdropSwitchesBetweenNativeBlurAndCoreImageTenFunctionUnderlay") {
+
         val parent = UIView(frame = CGRectMake(0.0, 0.0, 200.0, 140.0))
         parent.backgroundColor = platform.UIKit.UIColor.blueColor
         val container = IosStyledContainerImpl(
@@ -42,11 +40,8 @@ class IosBackdropAndSplitDropdownTest {
                 borderRadiusPx = 10f
             )
         )
-        assertTrue(container.backdropController.isActive)
-        assertTrue(
-            container.backdropController.isUsingCoreImageUnderlay,
-            "Pure blur() must render via CoreImage Metal GPU pipeline instead of UIVisualEffectView"
-        )
+        expect(container.backdropController.isActive).toBe(true)
+        expect(container.backdropController.isUsingCoreImageUnderlay).toBe(true)
 
         container.setStyledVisuals(
             StyledVisualSpec(
@@ -61,20 +56,22 @@ class IosBackdropAndSplitDropdownTest {
                 borderRadiusPx = 10f
             )
         )
-        assertTrue(container.backdropController.isActive)
-        assertTrue(container.backdropController.isUsingCoreImageUnderlay)
+        expect(container.backdropController.isActive).toBe(true)
+        expect(container.backdropController.isUsingCoreImageUnderlay).toBe(true)
 
         container.setStyledVisuals(StyledVisualSpec(backdropFilter = CssFilter.NONE))
-        assertFalse(container.backdropController.isActive)
-        assertFalse(container.backdropController.isUsingCoreImageUnderlay)
+        expect(container.backdropController.isActive).toBe(false)
+        expect(container.backdropController.isUsingCoreImageUnderlay).toBe(false)
         container.dispose()
+
     }
 
-    @Test
-    fun styledComponentAndButtonUseSharedVisualPolicyAndSurfaceChrome() {
+
+    it("styledComponentAndButtonUseSharedVisualPolicyAndSurfaceChrome") {
+
         val styledComp = IosStyledComponentImpl(frame = CGRectMake(0.0, 0.0, 120.0, 60.0))
-        styledComp.setType(BootstrapType.DANGER)
-        assertNull(styledComp.resolveCurrentVisuals().backgroundColor)
+        styledComp.applyComponentBootstrap(ComponentBootstrap().apply { type = BootstrapType.DANGER })
+        expect(styledComp.resolveCurrentVisuals().backgroundColor).toBeNull()
 
         val style = ComponentStyle().apply {
             borderRadius = CssCornerRadii.px(16, 4, 12, 8)
@@ -84,14 +81,14 @@ class IosBackdropAndSplitDropdownTest {
         }
         styledComp.applyComponentStyle(style)
         val compSpec = styledComp.resolveCurrentVisuals()
-        assertEquals(CssBorderStyle.DASHED, compSpec.borderStyle)
-        assertEquals(3f, compSpec.borderWidthPx)
-        assertNotNull(styledComp.nativeWidget.caLayer.sublayers?.firstOrNull())
+        expect(compSpec.borderStyle).toEqual(CssBorderStyle.DASHED)
+        expect(compSpec.borderWidthPx).toEqual(3f)
+        expect(styledComp.nativeWidget.caLayer.sublayers?.firstOrNull()).toBeNotNull()
         styledComp.dispose()
 
         val styledBtn = IosStyledButtonImpl()
-        styledBtn.setType(BootstrapType.PRIMARY)
-        assertNotNull(styledBtn.resolveCurrentVisuals().backgroundColor)
+        styledBtn.applyComponentBootstrap(ComponentBootstrap().apply { type = BootstrapType.PRIMARY })
+        expect(styledBtn.resolveCurrentVisuals().backgroundColor).toBeNotNull()
         styledBtn.setBaseVisuals(
             StyledVisualSpec(
                 backgroundGradient = RadialGradient(
@@ -103,25 +100,28 @@ class IosBackdropAndSplitDropdownTest {
                 )
             )
         )
-        assertNotNull(styledBtn.resolveCurrentVisuals().backgroundGradient)
+        expect(styledBtn.resolveCurrentVisuals().backgroundGradient).toBeNotNull()
         styledBtn.dispose()
+
     }
 
-    @Test
-    fun iosDropdownSupportsPrimaryActionForSplitDropdownButton() {
+
+    it("iosDropdownSupportsPrimaryActionForSplitDropdownButton") {
+
         val dropdown = IosDropdownImpl()
         dropdown.setLabel("Run")
         dropdown.setItems(listOf("debug" to "Debug", "release" to "Release"))
-        assertTrue(dropdown.button.showsMenuAsPrimaryAction)
+        expect(dropdown.button.showsMenuAsPrimaryAction).toBe(true)
 
         var primaryClicks = 0
         dropdown.setOnPrimaryAction { primaryClicks++ }
-        assertFalse(dropdown.button.showsMenuAsPrimaryAction)
-        assertTrue(dropdown.triggerPrimaryAction())
-        assertEquals(1, primaryClicks)
+        expect(dropdown.button.showsMenuAsPrimaryAction).toBe(false)
+        expect(dropdown.triggerPrimaryAction()).toBe(true)
+        expect(primaryClicks).toEqual(1)
 
         dropdown.setOnPrimaryAction(null)
-        assertTrue(dropdown.button.showsMenuAsPrimaryAction)
-        assertFalse(dropdown.triggerPrimaryAction())
+        expect(dropdown.button.showsMenuAsPrimaryAction).toBe(true)
+        expect(dropdown.triggerPrimaryAction()).toBe(false)
+
     }
 }

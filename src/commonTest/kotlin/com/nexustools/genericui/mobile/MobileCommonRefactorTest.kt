@@ -18,31 +18,34 @@ import com.nexustools.genericui.component.layout.SplitPaneLayout
 import com.nexustools.genericui.enums.dialog.FileBrowserMode
 import com.nexustools.genericui.mobile.layout.MobileLayoutFactory
 import com.nexustools.genericui.mobile.system.MobileDocumentPickerBridge
-import kotlin.test.Test
-import kotlin.test.assertNotNull
-import kotlin.test.assertTrue
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
 
-class MobileCommonRefactorTest {
+@JestSuite
+val mobileCommonRefactorSuite: JestSuiteNode = jestSuite("MobileCommonRefactorTest") {
 
-    @Test
-    fun mobileLayoutFactoryCreatesAllCommonLayoutImplementations() {
+    it("mobileLayoutFactoryCreatesAllCommonLayoutImplementations") {
+
         val sampleChild = Box()
-        assertNotNull(MobileLayoutFactory.createColumnLayout(ColumnLayout()))
-        assertNotNull(MobileLayoutFactory.createAdaptiveCardLayout(AdaptiveCardLayout()))
-        assertNotNull(MobileLayoutFactory.createHybridColumnLayout(HybridColumnLayout()))
-        assertNotNull(MobileLayoutFactory.createHybridSplitNavigationLayout(HybridSplitNavigationLayout()))
-        assertNotNull(MobileLayoutFactory.createCollapsibleBottomDockLayout(CollapsibleBottomDockLayout()))
-        assertNotNull(MobileLayoutFactory.createResponsiveMasterDetailLayout(ResponsiveMasterDetailLayout()))
-        assertNotNull(MobileLayoutFactory.createResponsiveBentoGridLayout(ResponsiveBentoGridLayout()))
-        assertNotNull(MobileLayoutFactory.createAdaptiveNavigationScaffoldLayout(AdaptiveNavigationScaffoldLayout()))
-        assertNotNull(MobileLayoutFactory.createSplitPaneLayout(SplitPaneLayout().setPanes(sampleChild, Box())))
-        assertNotNull(MobileLayoutFactory.createCollapsiblePanelLayout(CollapsiblePanelLayout(title = "Panel")))
-        assertNotNull(MobileLayoutFactory.createAspectRatioLayout(AspectRatioLayout()))
-        assertNotNull(MobileLayoutFactory.createLayeredLayout(LayeredLayout()))
+        expect(MobileLayoutFactory.createColumnLayout(ColumnLayout())).toBeNotNull()
+        expect(MobileLayoutFactory.createAdaptiveCardLayout(AdaptiveCardLayout())).toBeNotNull()
+        expect(MobileLayoutFactory.createHybridColumnLayout(HybridColumnLayout())).toBeNotNull()
+        expect(MobileLayoutFactory.createHybridSplitNavigationLayout(HybridSplitNavigationLayout())).toBeNotNull()
+        expect(MobileLayoutFactory.createCollapsibleBottomDockLayout(CollapsibleBottomDockLayout())).toBeNotNull()
+        expect(MobileLayoutFactory.createResponsiveMasterDetailLayout(ResponsiveMasterDetailLayout())).toBeNotNull()
+        expect(MobileLayoutFactory.createResponsiveBentoGridLayout(ResponsiveBentoGridLayout())).toBeNotNull()
+        expect(MobileLayoutFactory.createAdaptiveNavigationScaffoldLayout(AdaptiveNavigationScaffoldLayout())).toBeNotNull()
+        expect(MobileLayoutFactory.createSplitPaneLayout(SplitPaneLayout().setPanes(sampleChild, Box()))).toBeNotNull()
+        expect(MobileLayoutFactory.createCollapsiblePanelLayout(CollapsiblePanelLayout(title = "Panel"))).toBeNotNull()
+        expect(MobileLayoutFactory.createAspectRatioLayout(AspectRatioLayout())).toBeNotNull()
+        expect(MobileLayoutFactory.createLayeredLayout(LayeredLayout())).toBeNotNull()
+
     }
 
-    @Test
-    fun mobileDocumentPickerBridgeMapsWildcardAndExtendedFormatsToUtis() {
+
+    it("mobileDocumentPickerBridgeMapsWildcardAndExtendedFormatsToUtis") {
+
         val bridge = MobileDocumentPickerBridge()
         val request = FileBrowserRequest(
             mode = FileBrowserMode.OPEN_SINGLE_FILE,
@@ -55,17 +58,18 @@ class MobileCommonRefactorTest {
             )
         )
         val utis = bridge.resolveIosUniformTypeIdentifiers(request)
-        assertTrue("public.heic" in utis)
-        assertTrue("public.comma-separated-values-text" in utis)
-        assertTrue("org.xiph.flac" in utis)
-        assertTrue("public.truetype-ttf-font" in utis)
-        assertTrue("com.microsoft.bmp" in utis)
-        assertTrue("public.html" in utis)
-        assertTrue("public.item" in utis)
+        expect("public.heic" in utis).toBe(true)
+        expect("public.comma-separated-values-text" in utis).toBe(true)
+        expect("org.xiph.flac" in utis).toBe(true)
+        expect("public.truetype-ttf-font" in utis).toBe(true)
+        expect("com.microsoft.bmp" in utis).toBe(true)
+        expect("public.html" in utis).toBe(true)
+        expect("public.item" in utis).toBe(true)
 
         val folderUtis = bridge.resolveIosUniformTypeIdentifiers(
             FileBrowserRequest(mode = FileBrowserMode.SELECT_FOLDER)
         )
-        assertTrue(folderUtis == listOf("public.folder"))
+        expect(folderUtis == listOf("public.folder")).toBe(true)
+
     }
 }

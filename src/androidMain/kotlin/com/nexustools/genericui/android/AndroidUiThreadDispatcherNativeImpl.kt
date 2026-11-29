@@ -19,7 +19,11 @@ class AndroidUiThreadDispatcherNativeImpl : JvmUiThreadDispatcherBase(
     }
 
     private fun mainLooperThread(): Thread? =
-        runCatching { Looper.getMainLooper()?.thread }.getOrNull()
+        try {
+            Looper.getMainLooper()?.thread
+        } catch (_: Throwable) {
+            null
+        }
 
     override fun isOnToolkitMainThread(): Boolean {
         val mainThread = mainLooperThread() ?: return true

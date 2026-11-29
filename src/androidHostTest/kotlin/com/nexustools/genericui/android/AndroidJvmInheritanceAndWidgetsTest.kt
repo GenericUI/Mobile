@@ -10,80 +10,88 @@ import com.nexustools.genericui.enums.ui.Orientation
 import com.nexustools.genericui.image.ImageBuffer
 import com.nexustools.genericui.image.ImageFrame
 import com.nexustools.genericui.jvm.JvmDatabaseBase
-import com.nexustools.genericui.jvm.JvmFileSystemBase
-import com.nexustools.genericui.jvm.JvmHttpUrlConnectionClient
 import com.nexustools.genericui.jvm.JvmImageCodecBase
 import com.nexustools.genericui.jvm.JvmResourceResolverBase
-import com.nexustools.genericui.jvm.JvmRfc6455WebSocketNativeImpl
-import com.nexustools.genericui.jvm.JvmStreamFileReadableNativeImpl
-import com.nexustools.genericui.jvm.JvmStreamFileWritableNativeImpl
-import com.nexustools.genericui.jvm.JvmTcpSocketNativeImpl
-import com.nexustools.genericui.jvm.JvmUdpSocketNativeImpl
 import com.nexustools.genericui.jvm.JvmUiThreadDispatcherBase
 import com.nexustools.genericui.nativeimpl.system.PreferenceStoreNativeImpl
 import com.nexustools.genericui.style.color.RgbaColor
 import com.nexustools.genericui.style.css.CssFilter
 import com.nexustools.genericui.window.TitleBar
-import java.io.File
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
 
-class AndroidJvmInheritanceAndWidgetsTest {
+@JestSuite
+val androidJvmInheritanceAndWidgetsSuite: JestSuiteNode = jestSuite("AndroidJvmInheritanceAndWidgetsTest") {
 
-    @Test
-    fun androidSystemServicesExtendSharedJvmBases() {
+    it("androidSystemServicesExtendSharedJvmBases") {
+
         val codec = AndroidBitmapImageCodecImpl()
-        val tcp = AndroidTcpSocketNativeImpl()
-        val udp = AndroidUdpSocketNativeImpl()
-        val http = AndroidHttpClientNativeImpl()
-        val ws = AndroidWebSocketNativeImpl()
         val dispatcher = AndroidUiThreadDispatcherNativeImpl()
-        val fs = AndroidFileSystemNativeImpl()
-        val readable = AndroidFileReadableNativeImpl()
-        val writable = AndroidFileWritableNativeImpl()
         val prefs = AndroidPreferenceStoreImpl(appName = "TestApp")
         val db = AndroidDatabaseNativeImpl(filePath = ":memory:")
         val res = AndroidResourceResolverImpl()
 
-        assertTrue(codec is JvmImageCodecBase)
-        assertTrue(tcp is JvmTcpSocketNativeImpl)
-        assertTrue(udp is JvmUdpSocketNativeImpl)
-        assertTrue(http is JvmHttpUrlConnectionClient)
-        assertTrue(ws is JvmRfc6455WebSocketNativeImpl)
-        assertTrue(dispatcher is JvmUiThreadDispatcherBase)
-        assertTrue(fs is JvmFileSystemBase)
-        assertTrue(readable is JvmStreamFileReadableNativeImpl)
-        assertTrue(writable is JvmStreamFileWritableNativeImpl)
-        assertTrue(prefs is AndroidPreferenceStoreImpl)
-        assertTrue(prefs is PreferenceStoreNativeImpl)
-        assertTrue(db is JvmDatabaseBase)
-        assertTrue(res is JvmResourceResolverBase)
+        expect(codec is JvmImageCodecBase).toBe(true)
+        expect(dispatcher is JvmUiThreadDispatcherBase).toBe(true)
+        expect(prefs is AndroidPreferenceStoreImpl).toBe(true)
+        expect(prefs is PreferenceStoreNativeImpl).toBe(true)
+        expect(db is JvmDatabaseBase).toBe(true)
+        expect(res is JvmResourceResolverBase).toBe(true)
 
         codec.dispose()
-        tcp.dispose()
-        udp.dispose()
-        http.dispose()
-        ws.dispose()
-        fs.dispose()
-        readable.dispose()
-        writable.dispose()
         prefs.dispose()
         db.dispose()
+
     }
 
-    @Test
-    fun systemTrayThrowsUnsupportedAndOsServicesDegradeCleanlyInHostTests() {
+
+    it("systemTrayThrowsUnsupportedAndOsServicesDegradeCleanlyInHostTests") {
+
         val tray = AndroidSystemTrayImpl()
-        assertFalse(tray.isSupported)
-        assertFailsWith<UnsupportedOperationException> { tray.setIcon("icon.png") }
-        assertFailsWith<UnsupportedOperationException> { tray.setTooltip("Tip") }
-        assertFailsWith<UnsupportedOperationException> { tray.setBadgeText("3") }
-        assertFailsWith<UnsupportedOperationException> { tray.setContextMenu(null) }
-        assertFailsWith<UnsupportedOperationException> { tray.show() }
-        assertFailsWith<UnsupportedOperationException> { tray.hide() }
+        expect(tray.isSupported).toBe(false)
+        var caughtFailure1: Throwable? = null
+        try {
+            tray.setIcon("icon.png")
+        } catch (t: Throwable) {
+            caughtFailure1 = t
+        }
+        expect(caughtFailure1 is UnsupportedOperationException).toBe(true)
+        var caughtFailure2: Throwable? = null
+        try {
+            tray.setTooltip("Tip")
+        } catch (t: Throwable) {
+            caughtFailure2 = t
+        }
+        expect(caughtFailure2 is UnsupportedOperationException).toBe(true)
+        var caughtFailure3: Throwable? = null
+        try {
+            tray.setBadgeText("3")
+        } catch (t: Throwable) {
+            caughtFailure3 = t
+        }
+        expect(caughtFailure3 is UnsupportedOperationException).toBe(true)
+        var caughtFailure4: Throwable? = null
+        try {
+            tray.setContextMenu(null)
+        } catch (t: Throwable) {
+            caughtFailure4 = t
+        }
+        expect(caughtFailure4 is UnsupportedOperationException).toBe(true)
+        var caughtFailure5: Throwable? = null
+        try {
+            tray.show()
+        } catch (t: Throwable) {
+            caughtFailure5 = t
+        }
+        expect(caughtFailure5 is UnsupportedOperationException).toBe(true)
+        var caughtFailure6: Throwable? = null
+        try {
+            tray.hide()
+        } catch (t: Throwable) {
+            caughtFailure6 = t
+        }
+        expect(caughtFailure6 is UnsupportedOperationException).toBe(true)
         tray.dispose()
 
         val monitor = AndroidNetworkMonitorImpl()
@@ -92,22 +100,24 @@ class AndroidJvmInheritanceAndWidgetsTest {
         monitor.dispose()
 
         val perms = AndroidPermissionManagerImpl()
-        assertEquals(PermissionStatus.NOT_APPLICABLE, perms.checkPermission(PermissionType.SYSTEM_TRAY))
+        expect(perms.checkPermission(PermissionType.SYSTEM_TRAY)).toEqual(PermissionStatus.NOT_APPLICABLE)
         perms.dispose()
 
         val book = AndroidBookContainerImpl()
         book.setDocumentTitle("Host Test Book")
-        assertTrue(book.printBook("Host Test Book", PrintPageSize.A4, PrintPageOrientation.PORTRAIT, 12f))
-        assertEquals("Host Test Book", book.nativeWidget.attributes["data-last-printed-title"])
+        expect(book.printBook("Host Test Book", PrintPageSize.A4, PrintPageOrientation.PORTRAIT, 12f)).toBe(true)
+        expect(book.nativeWidget.attributes["data-last-printed-title"]).toEqual("Host Test Book")
 
         var chosenColor: RgbaColor? = null
         val initial = RgbaColor(12, 34, 56, 200)
         AndroidStandardDialogsImpl().showColorChooser(null, "Pick Color", initial) { chosenColor = it }
-        assertEquals(initial, chosenColor)
+        expect(chosenColor).toEqual(initial)
+
     }
 
-    @Test
-    fun tabLazyListImageTreeViewAndToolPaletteStateWiringWorks() {
+
+    it("tabLazyListImageTreeViewAndToolPaletteStateWiringWorks") {
+
         val tab = AndroidTabImpl(initialClosable = true)
         var closeCount = 0
         var editedTitle = ""
@@ -120,16 +130,16 @@ class AndroidJvmInheritanceAndWidgetsTest {
         tab.setOnTitleEdited { editedTitle = it }
         tab.dispatchCloseClicked()
         tab.dispatchTitleEdited("Renamed")
-        assertEquals(1, closeCount)
-        assertEquals("Renamed", editedTitle)
-        assertEquals("4", tab.badgeTextVal)
+        expect(closeCount).toEqual(1)
+        expect(editedTitle).toEqual("Renamed")
+        expect(tab.badgeTextVal).toEqual("4")
 
         val img = AndroidImageImpl()
         val filter = CssFilter(grayscale = 0.5f, contrast = 1.2f)
         img.setCssFilter(filter)
-        assertEquals(filter, img.getCssFilter())
+        expect(img.getCssFilter()).toEqual(filter)
         img.setPlaceholderUrl("res://drawable/loading_custom")
-        assertEquals("res://drawable/loading_custom", img.getPlaceholderUrl())
+        expect(img.getPlaceholderUrl()).toEqual("res://drawable/loading_custom")
 
         val lazy = AndroidLazyListImpl()
         var scrolled = false
@@ -138,7 +148,7 @@ class AndroidJvmInheritanceAndWidgetsTest {
         lazy.setOnViewportScrollChanged { _, _ -> scrolled = true }
         lazy.setItemCount(10) { idx -> AndroidTextImpl().apply { setText("Row $idx") } }
         lazy.scrollToIndex(3)
-        assertTrue(scrolled)
+        expect(scrolled).toBe(true)
 
         val tree = AndroidTreeViewImpl()
         var doubleClickedNode: TreeNode<*>? = null
@@ -147,7 +157,7 @@ class AndroidJvmInheritanceAndWidgetsTest {
         tree.setOnNodeDoubleClicked { doubleClickedNode = it }
         tree.setOnNodeContextMenu { node, _, _ -> contextNode = node }
         tree.setRootNodes(listOf(root))
-        assertTrue(tree.mountedRowIndices.contains(0))
+        expect(tree.mountedRowIndices.contains(0)).toBe(true)
 
         val palette = AndroidToolPaletteImpl()
         var selectedTool = ""
@@ -159,37 +169,27 @@ class AndroidJvmInheritanceAndWidgetsTest {
             activeToolId = null
         )
         palette.setActiveToolId("brush")
-        assertEquals("brush", selectedTool)
-        assertEquals("brush", palette.nativeWidget.attributes["activeToolId"])
-        assertEquals(null, doubleClickedNode)
-        assertEquals(null, contextNode)
-        assertEquals(null, swappedPair)
+        expect(selectedTool).toEqual("brush")
+        expect(palette.nativeWidget.attributes["activeToolId"]).toEqual("brush")
+        expect(doubleClickedNode).toEqual(null)
+        expect(contextNode).toEqual(null)
+        expect(swappedPair).toEqual(null)
 
         val panel = AndroidDockPanelImpl()
         panel.setTitle("Layers")
         val titleBar = TitleBar(showWindowTitle = false, heightPx = 36, iconPath = "res://drawable/layers")
         panel.applyTitleBarInstructions(titleBar)
-        assertEquals(titleBar, panel.getTitleBarInstructions())
-        assertEquals("Layers", panel.getTitle())
+        expect(panel.getTitleBarInstructions()).toEqual(titleBar)
+        expect(panel.getTitle()).toEqual("Layers")
 
         val tabContainer = AndroidTabContainerImpl()
         val tabContent = AndroidContainerImpl()
         tabContainer.addTabNative(tab, tabContent, -1)
-        assertEquals(0, tabContainer.getSelectedTabIndex())
+        expect(tabContainer.getSelectedTabIndex()).toEqual(0)
         tabContainer.removeTabNative(0)
 
-        val tempFile = File.createTempFile("genericui_writable_test", ".bin")
-        try {
-            val fileWritable = AndroidFileWritableNativeImpl(tempFile)
-            val payload = byteArrayOf(1, 2, 3, 4, 5)
-            fileWritable.write(payload, 0, payload.size)
-            assertEquals(5L, fileWritable.bytesWritten)
-            fileWritable.dispose()
-        } finally {
-            tempFile.delete()
-        }
-
         val frame = ImageFrame(frameIndex = 0, buffer = ImageBuffer(2, 2), durationMs = 100)
-        assertEquals(0, frame.frameIndex)
+        expect(frame.frameIndex).toEqual(0)
+
     }
 }

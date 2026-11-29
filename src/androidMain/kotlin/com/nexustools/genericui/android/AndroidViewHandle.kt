@@ -15,8 +15,9 @@ import com.nexustools.genericui.enums.ui.ThemeMode
 import com.nexustools.genericui.geometry.EdgeInsets
 import com.nexustools.genericui.geometry.Rect
 import com.nexustools.genericui.style.css.CssLength
+import com.nexustools.genericui.style.css.CssResolveContext
+import com.nexustools.genericui.style.css.CssTransform
 import com.nexustools.genericui.style.theme.SystemThemeDetector
-import com.nexustools.genericui.style.transition.CssTransform2D
 import kotlin.math.roundToInt
 
 /**
@@ -76,9 +77,12 @@ class AndroidViewHandle(
     var cssRight: CssLength? = null
     var cssBottom: CssLength? = null
     var cssLeft: CssLength? = null
-    var cssTransform2D: CssTransform2D = CssTransform2D.IDENTITY
+    var cssTransform: CssTransform = CssTransform.IDENTITY
     var isWindowRootHost: Boolean = false
     var overflowBehavior: OverflowBehavior? = null
+    var overflowX: OverflowBehavior = OverflowBehavior.VISIBLE
+    var overflowY: OverflowBehavior = OverflowBehavior.VISIBLE
+    var onScrollListener: ((Int, Int) -> Unit)? = null
     var onViewMutated: (() -> Unit)? = null
 
     /**
@@ -175,8 +179,9 @@ class AndroidViewHandle(
             }
         }
         runOnMainThread {
-            runCatching {
+            try {
                 attachChildViewOnMainThread(child)
+            } catch (_: Throwable) {
             }
         }
         onViewMutated?.invoke()
@@ -195,7 +200,7 @@ class AndroidViewHandle(
         }
         if (removed) {
             runOnMainThread {
-                runCatching {
+                try {
                     if (child.parentHandle !== this) {
                         val vg = childHostViewGroup ?: (androidView as? ViewGroup)
                         val cv = child.androidView
@@ -203,6 +208,7 @@ class AndroidViewHandle(
                             vg.removeView(cv)
                         }
                     }
+                } catch (_: Throwable) {
                 }
             }
             onViewMutated?.invoke()
@@ -228,7 +234,7 @@ class AndroidViewHandle(
             _children.clear()
         }
         runOnMainThread {
-            runCatching {
+            try {
                 val vg = childHostViewGroup ?: (androidView as? ViewGroup)
                 if (vg != null) {
                     vg.removeAllViews()
@@ -237,6 +243,7 @@ class AndroidViewHandle(
                         attachChildViewOnMainThread(c)
                     }
                 }
+            } catch (_: Throwable) {
             }
         }
         onViewMutated?.invoke()
@@ -251,23 +258,50 @@ class AndroidViewHandle(
 
         private fun obtainMainHandler(looper: android.os.Looper): android.os.Handler? {
             val existing = cachedMainHandler
-            if (existing != null && runCatching { existing.looper === looper }.getOrDefault(false)) {
+            val sameLooper = if (existing != null) {
+                try {
+                    existing.looper === looper
+                } catch (_: Throwable) {
+                    false
+                }
+            } else {
+                false
+            }
+            if (sameLooper) {
                 return existing
             }
-            return runCatching {
+            return try {
                 android.os.Handler(looper).also { cachedMainHandler = it }
-            }.getOrNull()
+            } catch (_: Throwable) {
+                null
+            }
         }
 
         fun isOnMainThread(): Boolean {
-            val looper = runCatching { android.os.Looper.getMainLooper() }.getOrNull()
-            val looperThread: Thread? = runCatching { looper?.thread }.getOrNull()
+            val looper = try {
+                android.os.Looper.getMainLooper()
+            } catch (_: Throwable) {
+                null
+            }
+            val looperThread: Thread? = try {
+                looper?.thread
+            } catch (_: Throwable) {
+                null
+            }
             return looper == null || looperThread == null || looperThread === Thread.currentThread()
         }
 
         fun runOnMainThread(block: () -> Unit) {
-            val looper = runCatching { android.os.Looper.getMainLooper() }.getOrNull()
-            val looperThread: Thread? = runCatching { looper?.thread }.getOrNull()
+            val looper = try {
+                android.os.Looper.getMainLooper()
+            } catch (_: Throwable) {
+                null
+            }
+            val looperThread: Thread? = try {
+                looper?.thread
+            } catch (_: Throwable) {
+                null
+            }
             if (looper == null || looperThread == null || looperThread === Thread.currentThread()) {
                 block()
             } else {
@@ -291,20 +325,54 @@ class AndroidViewHandle(
             }
         }
 
-        fun density(): Float = runCatching {
+        fun density(): Float = try {
             activeContext?.resources?.displayMetrics?.density?.takeIf { it > 0f }
-        }.getOrNull() ?: 1f
+        } catch (_: Throwable) {
+            null
+        } ?: 1f
+
+        fun fontScale(): Float = try {
+            val metrics = activeContext?.resources?.displayMetrics
+            val d = metrics?.density?.takeIf { it > 0f } ?: 1f
+            val sd = metrics?.scaledDensity?.takeIf { it > 0f } ?: d
+            (sd / d).coerceAtLeast(0.5f)
+        } catch (_: Throwable) {
+            1f
+        }
+
+        fun resolveContext(referenceBasisPx: Float = 0f, context: Context? = activeContext): CssResolveContext {
+            val metrics = try {
+                (context ?: activeContext)?.resources?.displayMetrics
+            } catch (_: Throwable) {
+                null
+            }
+            val density = metrics?.density?.takeIf { it > 0f } ?: 1f
+            val scaledDensity = metrics?.scaledDensity?.takeIf { it > 0f } ?: density
+            val vw = metrics?.widthPixels?.takeIf { it > 0 }?.toFloat() ?: 1280f
+            val vh = metrics?.heightPixels?.takeIf { it > 0 }?.toFloat() ?: 800f
+            return CssResolveContext(
+                referenceBasisPx = referenceBasisPx,
+                viewportWidthPx = vw,
+                viewportHeightPx = vh,
+                densityScale = density,
+                fontScale = (scaledDensity / density).coerceAtLeast(0.5f)
+            )
+        }
 
         fun dpToPx(dp: Int): Int = (dp * density()).roundToInt()
 
         fun dpToPx(dp: Float): Int = (dp * density()).roundToInt()
 
+        fun pxToDp(px: Int): Int = (px / density().coerceAtLeast(1f)).roundToInt()
+
         fun dpToPxFloat(dp: Float): Float = dp * density()
 
-        fun spToPxFloat(sp: Float): Float = runCatching {
+        fun spToPxFloat(sp: Float): Float = try {
             val scaled = activeContext?.resources?.displayMetrics?.scaledDensity?.takeIf { it > 0f } ?: density()
             sp * scaled
-        }.getOrDefault(sp)
+        } catch (_: Throwable) {
+            sp
+        }
 
         fun isDarkTheme(): Boolean {
             val appResolved = Application.current?.getResolvedTheme()

@@ -45,15 +45,18 @@ class AndroidBitmapImageCodecImpl(
 
     override val codecBackendName: String = "android-bitmap-factory"
 
-    override fun resourceClassLoader(): ClassLoader? =
-        runCatching { contextProvider()?.classLoader }.getOrNull() ?: this::class.java.classLoader
+    override fun resourceClassLoader(): ClassLoader? = try {
+        contextProvider()?.classLoader
+    } catch (_: Throwable) {
+        null
+    } ?: this::class.java.classLoader
 
     override fun readPlatformResourceBytes(uriOrPath: String): ByteArray? {
         val ctx = contextProvider() ?: return null
         val trimmed = uriOrPath.trim()
         if (trimmed.isEmpty()) return null
 
-        return runCatching {
+        val bytes = try {
             when {
                 trimmed.startsWith("content://") -> {
                     ctx.contentResolver?.openInputStream(Uri.parse(trimmed))?.use { it.readBytes() }
@@ -70,12 +73,15 @@ class AndroidBitmapImageCodecImpl(
                 trimmed.startsWith("gui/") || trimmed.startsWith("app/") -> readAndroidResourceBytes(ctx, trimmed)
                 else -> null
             }
-        }.getOrNull()?.takeIf { it.isNotEmpty() }
+        } catch (_: Throwable) {
+            null
+        }
+        return bytes?.takeIf { it.isNotEmpty() }
     }
 
     override fun probeMetadataPlatform(bytes: ByteArray, detectedFormat: ImageFormat): ImageMetadata? {
         if (bytes.isEmpty()) return null
-        return runCatching {
+        return try {
             val opts = BitmapFactory.Options().apply {
                 inJustDecodeBounds = true
             }
@@ -94,7 +100,9 @@ class AndroidBitmapImageCodecImpl(
             } else {
                 null
             }
-        }.getOrNull()
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     override fun decodePlatform(
@@ -105,7 +113,7 @@ class AndroidBitmapImageCodecImpl(
         if (bytes.isEmpty()) return null
 
         if (Build.VERSION.SDK_INT >= 28) {
-            runCatching {
+            try {
                 val src = ImageDecoder.createSource(ByteBuffer.wrap(bytes))
                 val bitmap = ImageDecoder.decodeBitmap(src) { decoder, info, _ ->
                     decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
@@ -125,10 +133,11 @@ class AndroidBitmapImageCodecImpl(
                 val converted = bitmapToImageBuffer(bitmap, premultiplyOutput = options.premultiplyAlpha)
                 if (!bitmap.isRecycled) bitmap.recycle()
                 if (converted != null) return converted
+            } catch (_: Throwable) {
             }
         }
 
-        return runCatching {
+        return try {
             val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, boundsOpts)
             val sampleSize = computeInSampleSize(
@@ -154,7 +163,7 @@ class AndroidBitmapImageCodecImpl(
                 // and Bitmap.getPixels() always returns straight unpremultiplied ARGB values anyway.
                 inPremultiplied = options.premultiplyAlpha || needsScaleOrSample
             }
-            val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts) ?: return@runCatching null
+            val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts) ?: return null
             val (scaledW, scaledH) = computeTargetDimensions(decoded.width, decoded.height, options)
             val finalBitmap = if (
                 scaledW != null &&
@@ -170,7 +179,9 @@ class AndroidBitmapImageCodecImpl(
             val buffer = bitmapToImageBuffer(finalBitmap, premultiplyOutput = options.premultiplyAlpha)
             if (!finalBitmap.isRecycled) finalBitmap.recycle()
             buffer
-        }.getOrNull() ?: run {
+        } catch (_: Throwable) {
+            null
+        } ?: run {
             if (isIcoHeader(bytes, detectedFormat)) decodeIcoFallback(bytes, options) else null
         }
     }
@@ -295,13 +306,13 @@ class AndroidBitmapImageCodecImpl(
             return null
         }
 
-        return runCatching {
+        return try {
             val src = ImageDecoder.createSource(ByteBuffer.wrap(bytes))
             val drawable = ImageDecoder.decodeDrawable(src)
             if (drawable is AnimatedImageDrawable) {
                 val w = drawable.intrinsicWidth.takeIf { it > 0 } ?: 1
                 val h = drawable.intrinsicHeight.takeIf { it > 0 } ?: 1
-                val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888) ?: return@runCatching null
+                val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888) ?: return null
                 val canvas = Canvas(bmp)
                 drawable.setBounds(0, 0, w, h)
                 drawable.draw(canvas)
@@ -325,7 +336,9 @@ class AndroidBitmapImageCodecImpl(
             } else {
                 null
             }
-        }.getOrNull()
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     override fun encodePlatform(buffer: ImageBuffer, options: ImageEncodeOptions): ByteArray? {
@@ -341,11 +354,11 @@ class AndroidBitmapImageCodecImpl(
             else -> return null
         }
 
-        return runCatching {
+        return try {
             val rgba = buffer.asRgba8888()
             val w = rgba.width
             val h = rgba.height
-            if (w <= 0 || h <= 0) return@runCatching null
+            if (w <= 0 || h <= 0) return null
             val argb = IntArray(w * h)
             val raw = rgba.bytes
             var bi = 0
@@ -358,13 +371,15 @@ class AndroidBitmapImageCodecImpl(
                 argb[i] = (a shl 24) or (r shl 16) or (g shl 8) or b
                 bi += 4
             }
-            val bitmap = Bitmap.createBitmap(argb, w, h, Bitmap.Config.ARGB_8888) ?: return@runCatching null
+            val bitmap = Bitmap.createBitmap(argb, w, h, Bitmap.Config.ARGB_8888) ?: return null
             val out = ByteArrayOutputStream()
             val quality = if (options.format == ImageFormat.PNG) 100 else options.quality.coerceIn(0, 100)
             val compressed = bitmap.compress(compressFormat, quality, out)
             if (!bitmap.isRecycled) bitmap.recycle()
             if (compressed) out.toByteArray().takeIf { it.isNotEmpty() } else null
-        }.getOrNull()
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     private fun readAndroidResourceBytes(ctx: Context, resPath: String): ByteArray? {

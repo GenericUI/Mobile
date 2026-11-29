@@ -48,8 +48,11 @@ class AndroidLazyGridImpl : AndroidBaseContainerNativeImpl("androidx.recyclervie
         get() = synchronized(viewportLock) { viewportPool.mountedIndices }
 
     init {
-        setFlexDirection(FlexDirection.ROW)
-        setFlexWrap(FlexWrap.WRAP)
+        styleSnapshot = styleSnapshot.copy(
+            flexDirection = FlexDirection.ROW,
+            flexWrap = FlexWrap.WRAP
+        )
+        syncNativeBootstrapAppearance()
     }
 
     override fun createDefaultAndroidView(context: Context): View? {
@@ -131,9 +134,11 @@ class AndroidLazyGridImpl : AndroidBaseContainerNativeImpl("androidx.recyclervie
 
     private fun onNativeScrolled(rawScrollY: Int, rawViewportH: Int) {
         if (isUpdatingFromMetrics) return
-        val density = runCatching {
+        val density = try {
             nativeWidget.androidView?.resources?.displayMetrics?.density?.takeIf { it > 0f }
-        }.getOrNull() ?: 1f
+        } catch (_: Throwable) {
+            null
+        } ?: 1f
         val logicalScroll = (rawScrollY / density).coerceAtLeast(0f)
         val logicalExtent = (rawViewportH / density).coerceAtLeast(estimatedRowHeightPx.toFloat())
         nativeWidget.scrollY = logicalScroll.roundToInt()
@@ -187,7 +192,7 @@ class AndroidLazyGridImpl : AndroidBaseContainerNativeImpl("androidx.recyclervie
         nativeWidget.attributes["totalContentExtentPx"] = totalContentExtentPx.toString()
         nativeWidget.scrollY = scrollOffsetPx.roundToInt().coerceAtLeast(0)
         AndroidViewHandle.runOnMainThread {
-            runCatching {
+            try {
                 isUpdatingFromMetrics = true
                 try {
                     val leadPx = AndroidViewHandle.dpToPxFloat(leadingSpacerPx).roundToInt().coerceAtLeast(0)
@@ -203,6 +208,7 @@ class AndroidLazyGridImpl : AndroidBaseContainerNativeImpl("androidx.recyclervie
                 } finally {
                     isUpdatingFromMetrics = false
                 }
+            } catch (_: Throwable) {
             }
         }
     }
@@ -226,10 +232,13 @@ class AndroidLazyGridImpl : AndroidBaseContainerNativeImpl("androidx.recyclervie
         val targetOffset = targetRow * estimatedRowHeightPx
         nativeWidget.scrollY = targetOffset
         (nativeWidget.androidView as? ScrollView)?.post {
-            runCatching {
+            try {
                 isUpdatingFromMetrics = true
                 (nativeWidget.androidView as? ScrollView)?.scrollTo(0, AndroidViewHandle.dpToPx(targetOffset))
-            }.also { isUpdatingFromMetrics = false }
+            } catch (_: Throwable) {
+            } finally {
+                isUpdatingFromMetrics = false
+            }
         }
         recomputeVisibleWindow()
         val extent = nativeWidget.bounds.height.coerceAtLeast(estimatedRowHeightPx).toFloat()

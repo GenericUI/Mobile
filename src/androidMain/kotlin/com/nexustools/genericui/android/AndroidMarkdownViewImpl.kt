@@ -44,7 +44,7 @@ class AndroidMarkdownViewImpl : AndroidBaseNativeImpl("com.google.android.materi
         val safeRawMarkdown = (rawMarkdown as String?) ?: ""
         val compStyle = baseComponentStyle
         val computed = baseComputedStyle
-        val cssTransform = compStyle?.getTextTransform() ?: computed?.textTransform
+        val cssTransform = compStyle?.textTransform ?: computed?.textTransform
         val bootTransform = styleSnapshot.textTransform
         val displayMarkdown = when {
             cssTransform == TextTransform.UPPERCASE || bootTransform == TextTransform.UPPERCASE -> safeRawMarkdown.uppercase()
@@ -56,8 +56,8 @@ class AndroidMarkdownViewImpl : AndroidBaseNativeImpl("com.google.android.materi
         nativeWidget.text = displayMarkdown
         nativeWidget.attributes["renderedText"] = displayMarkdown
         super.syncAndroidView()
-        runCatching {
-            val tv = nativeWidget.androidView as? TextView ?: return@runCatching
+        try {
+            val tv = nativeWidget.androidView as? TextView ?: return
             if (tv.text?.toString() != displayMarkdown) {
                 tv.text = displayMarkdown
             }
@@ -68,18 +68,18 @@ class AndroidMarkdownViewImpl : AndroidBaseNativeImpl("com.google.android.materi
             val numericWeight = customStyleFontWeightNumeric
             val isBold = fw == FontWeight.BOLD || fw == FontWeight.SEMIBOLD || fw == FontWeight.BOLDER ||
                 (numericWeight != null && numericWeight >= 600)
-            val isItalic = (compStyle?.getFontStyle() ?: computed?.fontStyle) == CssFontStyle.ITALIC
+            val isItalic = (compStyle?.fontStyle ?: computed?.fontStyle) == CssFontStyle.ITALIC
             val tfStyle = when {
                 isBold && isItalic -> Typeface.BOLD_ITALIC
                 isBold -> Typeface.BOLD
                 isItalic -> Typeface.ITALIC
                 else -> Typeface.NORMAL
             }
-            val familyName = compStyle?.getFontFamily()?.resolvedPrimaryName() ?: computed?.fontFamily
+            val familyName = (compStyle?.fontFamily ?: computed?.fontFamily)?.resolvedPrimaryName()
             val baseTf = if (!familyName.isNullOrBlank()) Typeface.create(familyName, tfStyle) else null
             tv.setTypeface(baseTf, tfStyle)
 
-            val textDecoration = compStyle?.getTextDecoration() ?: computed?.textDecoration
+            val textDecoration = compStyle?.textDecoration ?: computed?.textDecoration
             var flags = tv.paintFlags and (Paint.UNDERLINE_TEXT_FLAG or Paint.STRIKE_THRU_TEXT_FLAG).inv()
             if (textDecoration == CssTextDecoration.UNDERLINE) {
                 flags = flags or Paint.UNDERLINE_TEXT_FLAG
@@ -88,12 +88,10 @@ class AndroidMarkdownViewImpl : AndroidBaseNativeImpl("com.google.android.materi
             }
             tv.paintFlags = flags
 
-            val compAlign = compStyle?.getTextAlign()
-            val computedAlign = computed?.textAlign
-            val bootAlign = styleSnapshot.textAlignment
-            tv.gravity = when {
-                compAlign == TextAlignment.CENTER || computedAlign == "center" || bootAlign == TextAlignment.CENTER -> Gravity.CENTER_HORIZONTAL
-                compAlign == TextAlignment.END || computedAlign == "right" || computedAlign == "end" || bootAlign == TextAlignment.END -> Gravity.END
+            val effAlign = compStyle?.textAlign ?: computed?.textAlign ?: styleSnapshot.textAlignment
+            tv.gravity = when (effAlign) {
+                TextAlignment.CENTER -> Gravity.CENTER_HORIZONTAL
+                TextAlignment.END -> Gravity.END
                 else -> Gravity.START
             }
 
@@ -107,6 +105,7 @@ class AndroidMarkdownViewImpl : AndroidBaseNativeImpl("com.google.android.materi
                 }
                 ?: defaultTextColor.toArgbInt()
             tv.setTextColor(textArgb)
+        } catch (_: Throwable) {
         }
     }
 }

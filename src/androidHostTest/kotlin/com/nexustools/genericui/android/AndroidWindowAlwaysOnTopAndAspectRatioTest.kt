@@ -11,85 +11,86 @@ import com.nexustools.genericui.core.NativeFactory
 import com.nexustools.genericui.enums.window.WindowState
 import com.nexustools.genericui.geometry.Size
 import com.nexustools.genericui.window.WindowAspectRatioHelper
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
 
-class AndroidWindowAlwaysOnTopAndAspectRatioTest {
+@JestSuite
+val androidWindowAlwaysOnTopAndAspectRatioSuite: JestSuiteNode = jestSuite("AndroidWindowAlwaysOnTopAndAspectRatioTest") {
+    var savedActiveFactory: NativeFactory? = null
 
-    private var savedActiveFactory: NativeFactory? = null
+    beforeEach {
 
-    @BeforeTest
-    fun saveState() {
         savedActiveFactory = GenericUI.activeFactory
         Application.current?.dispose()
+
     }
 
-    @AfterTest
-    fun restoreState() {
+    afterEach {
+
         Application.current?.dispose()
         GenericUI.activeFactory = savedActiveFactory
+
     }
 
-    @Test
-    fun nativeImplTracksAlwaysOnTopAndClamps16By9WhileUnconstrainedInMaximizeAndFullscreen() {
+
+    it("nativeImplTracksAlwaysOnTopAndClamps16By9WhileUnconstrainedInMaximizeAndFullscreen") {
+
         val impl = AndroidWindowImpl()
 
-        assertFalse(impl.isAlwaysOnTop())
-        assertEquals("false", impl.nativeWidget.attributes["always-on-top"])
+        expect(impl.isAlwaysOnTop()).toBe(false)
+        expect(impl.nativeWidget.attributes["always-on-top"]).toEqual("false")
         impl.setAlwaysOnTop(true)
-        assertTrue(impl.isAlwaysOnTop())
-        assertEquals("true", impl.nativeWidget.attributes["always-on-top"])
+        expect(impl.isAlwaysOnTop()).toBe(true)
+        expect(impl.nativeWidget.attributes["always-on-top"]).toEqual("true")
         impl.setAlwaysOnTop(false)
-        assertFalse(impl.isAlwaysOnTop())
-        assertEquals("false", impl.nativeWidget.attributes["always-on-top"])
+        expect(impl.isAlwaysOnTop()).toBe(false)
+        expect(impl.nativeWidget.attributes["always-on-top"]).toEqual("false")
 
         impl.setWindowSize(Size(1280, 800))
         impl.setAspectRatio(16.0 / 9.0)
-        assertEquals(16.0 / 9.0, impl.getAspectRatio() ?: 0.0, 1e-6)
-        assertEquals((16.0 / 9.0).toString(), impl.nativeWidget.attributes["aspect-ratio"])
-        assertEquals(Size(1280, 720), impl.getWindowSize())
+        expect(kotlin.math.abs((impl.getAspectRatio() ?: 0.0) - (16.0 / 9.0)) <= (1e-6)).toBe(true)
+        expect(impl.nativeWidget.attributes["aspect-ratio"]).toEqual((16.0 / 9.0).toString())
+        expect(impl.getWindowSize()).toEqual(Size(1280, 720))
 
         impl.setMinWindowSize(Size(640, 360))
         impl.setWindowSize(Size(960, 900))
-        assertEquals(Size(960, 540), impl.getWindowSize())
+        expect(impl.getWindowSize()).toEqual(Size(960, 540))
 
         impl.setWindowSize(Size(320, 100))
-        assertEquals(Size(640, 360), impl.getWindowSize())
+        expect(impl.getWindowSize()).toEqual(Size(640, 360))
 
         impl.setWindowState(WindowState.MAXIMIZED)
-        assertNull(impl.nativeWidget.attributes["aspect-ratio"])
+        expect(impl.nativeWidget.attributes["aspect-ratio"]).toBeNull()
         impl.setWindowSize(Size(1920, 1200))
-        assertEquals(Size(1920, 1200), impl.getWindowSize())
+        expect(impl.getWindowSize()).toEqual(Size(1920, 1200))
 
         impl.setWindowState(WindowState.NORMAL)
-        assertEquals((16.0 / 9.0).toString(), impl.nativeWidget.attributes["aspect-ratio"])
-        assertTrue(WindowAspectRatioHelper.matchesAspectRatio(impl.getWindowSize(), 16.0 / 9.0))
+        expect(impl.nativeWidget.attributes["aspect-ratio"]).toEqual((16.0 / 9.0).toString())
+        expect(WindowAspectRatioHelper.matchesAspectRatio(impl.getWindowSize(), 16.0 / 9.0)).toBe(true)
 
         impl.setFullscreen(true)
-        assertTrue(impl.isFullscreen())
-        assertNull(impl.nativeWidget.attributes["aspect-ratio"])
+        expect(impl.isFullscreen()).toBe(true)
+        expect(impl.nativeWidget.attributes["aspect-ratio"]).toBeNull()
         impl.setWindowSize(Size(2560, 1600))
-        assertEquals(Size(2560, 1600), impl.getWindowSize())
+        expect(impl.getWindowSize()).toEqual(Size(2560, 1600))
 
         impl.setFullscreen(false)
-        assertFalse(impl.isFullscreen())
-        assertEquals(WindowState.NORMAL, impl.getWindowState())
-        assertEquals((16.0 / 9.0).toString(), impl.nativeWidget.attributes["aspect-ratio"])
-        assertTrue(WindowAspectRatioHelper.matchesAspectRatio(impl.getWindowSize(), 16.0 / 9.0))
+        expect(impl.isFullscreen()).toBe(false)
+        expect(impl.getWindowState()).toEqual(WindowState.NORMAL)
+        expect(impl.nativeWidget.attributes["aspect-ratio"]).toEqual((16.0 / 9.0).toString())
+        expect(WindowAspectRatioHelper.matchesAspectRatio(impl.getWindowSize(), 16.0 / 9.0)).toBe(true)
 
         impl.setAspectRatio(null)
-        assertNull(impl.getAspectRatio())
-        assertNull(impl.nativeWidget.attributes["aspect-ratio"])
+        expect(impl.getAspectRatio()).toBeNull()
+        expect(impl.nativeWidget.attributes["aspect-ratio"]).toBeNull()
         impl.dispose()
+
     }
 
-    @Test
-    fun windowAndLaunchSequencePropagateAlwaysOnTopAnd16By9ToAndroidBackend() {
+
+    it("windowAndLaunchSequencePropagateAlwaysOnTopAnd16By9ToAndroidBackend") {
+
         val factory = AndroidNativeFactory()
         GenericUI.initialize(factory)
 
@@ -99,37 +100,37 @@ class AndroidWindowAlwaysOnTopAndAspectRatioTest {
 
         val impl = window.nativeImpl as AndroidWindowImpl
         window.setAlwaysOnTop(true)
-        assertTrue(window.isAlwaysOnTop)
-        assertTrue(impl.isAlwaysOnTop())
-        assertEquals("true", impl.nativeWidget.attributes["always-on-top"])
+        expect(window.isAlwaysOnTop).toBe(true)
+        expect(impl.isAlwaysOnTop()).toBe(true)
+        expect(impl.nativeWidget.attributes["always-on-top"]).toEqual("true")
 
         window.setAspectRatio(16, 9)
-        assertEquals(Size(1280, 720), window.getWindowSize())
+        expect(window.getWindowSize()).toEqual(Size(1280, 720))
         window.setMinWindowSize(Size(640, 360))
         window.setWindowSize(Size(960, 900))
-        assertEquals(Size(960, 540), window.getWindowSize())
+        expect(window.getWindowSize()).toEqual(Size(960, 540))
 
         window.setWindowState(WindowState.MAXIMIZED)
-        assertNull(impl.nativeWidget.attributes["aspect-ratio"])
+        expect(impl.nativeWidget.attributes["aspect-ratio"]).toBeNull()
         window.setWindowSize(Size(1920, 1200))
-        assertEquals(Size(1920, 1200), window.getWindowSize())
+        expect(window.getWindowSize()).toEqual(Size(1920, 1200))
 
         window.restore()
-        assertEquals(WindowState.NORMAL, window.getWindowState())
-        assertEquals(Size(960, 540), window.getWindowSize())
-        assertEquals((16.0 / 9.0).toString(), impl.nativeWidget.attributes["aspect-ratio"])
+        expect(window.getWindowState()).toEqual(WindowState.NORMAL)
+        expect(window.getWindowSize()).toEqual(Size(960, 540))
+        expect(impl.nativeWidget.attributes["aspect-ratio"]).toEqual((16.0 / 9.0).toString())
 
         window.setFullscreen(true)
-        assertTrue(window.isFullscreen())
-        assertNull(impl.nativeWidget.attributes["aspect-ratio"])
+        expect(window.isFullscreen()).toBe(true)
+        expect(impl.nativeWidget.attributes["aspect-ratio"]).toBeNull()
         window.setWindowSize(Size(2560, 1600))
-        assertEquals(Size(2560, 1600), window.getWindowSize())
+        expect(window.getWindowSize()).toEqual(Size(2560, 1600))
 
         window.setFullscreen(false)
-        assertFalse(window.isFullscreen())
-        assertEquals(WindowState.NORMAL, window.getWindowState())
-        assertEquals(Size(960, 540), window.getWindowSize())
-        assertEquals((16.0 / 9.0).toString(), impl.nativeWidget.attributes["aspect-ratio"])
+        expect(window.isFullscreen()).toBe(false)
+        expect(window.getWindowState()).toEqual(WindowState.NORMAL)
+        expect(window.getWindowSize()).toEqual(Size(960, 540))
+        expect(impl.nativeWidget.attributes["aspect-ratio"]).toEqual((16.0 / 9.0).toString())
 
         window.dispose()
 
@@ -151,10 +152,11 @@ class AndroidWindowAlwaysOnTopAndAspectRatioTest {
             isSystemTarget = true
         )
         val mainImpl = (app.mainWindow as Window).nativeImpl as AndroidWindowImpl
-        assertTrue(mainImpl.isAlwaysOnTop())
-        assertEquals("true", mainImpl.nativeWidget.attributes["always-on-top"])
-        assertEquals(16.0 / 9.0, mainImpl.getAspectRatio() ?: 0.0, 1e-6)
-        assertEquals(Size(1280, 720), app.mainWindow.getWindowSize())
+        expect(mainImpl.isAlwaysOnTop()).toBe(true)
+        expect(mainImpl.nativeWidget.attributes["always-on-top"]).toEqual("true")
+        expect(kotlin.math.abs((mainImpl.getAspectRatio() ?: 0.0) - (16.0 / 9.0)) <= (1e-6)).toBe(true)
+        expect(app.mainWindow.getWindowSize()).toEqual(Size(1280, 720))
         app.dispose()
+
     }
 }

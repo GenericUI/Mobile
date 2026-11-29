@@ -66,8 +66,8 @@ class AndroidSelectImpl : AndroidBaseNativeImpl("androidx.appcompat.widget.AppCo
     override fun syncAndroidView() {
         super.syncAndroidView()
         AndroidViewHandle.runOnMainThread {
-            runCatching {
-                val spinner = nativeWidget.androidView as? Spinner ?: return@runCatching
+            try {
+                val spinner = nativeWidget.androidView as? Spinner ?: return@runOnMainThread
                 val isDark = AndroidViewHandle.isDarkTheme()
                 val bgArgb = customStyleBackgroundColor?.toArgbInt()
                     ?: if (isDark) 0xFF161920.toInt() else 0xFFFFFFFF.toInt()
@@ -110,6 +110,7 @@ class AndroidSelectImpl : AndroidBaseNativeImpl("androidx.appcompat.widget.AppCo
                 } finally {
                     suppressSelectionListener = false
                 }
+            } catch (_: Throwable) {
             }
         }
     }

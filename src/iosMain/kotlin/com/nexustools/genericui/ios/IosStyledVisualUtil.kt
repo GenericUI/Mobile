@@ -48,7 +48,7 @@ internal object IosStyledVisualUtil {
 
         val boundsW = view.bounds.useContents { size.width }
         val boundsH = view.bounds.useContents { size.height }
-        val cornerRadii = componentStyle?.getBorderRadius()
+        val cornerRadii = componentStyle?.borderRadius
         val fallbackRadius = spec.borderRadiusPx ?: 0f
         val clipsHint = if (cornerRadii != null || spec.borderRadiusPx != null) {
             val resolvedRadii = AppleStyledSurfaceHelper.resolveCornerRadiiPx(
@@ -75,10 +75,11 @@ internal object IosStyledVisualUtil {
                 topLeftIsMinY = true
             )
         } else if (cornerRadii != null || spec.borderRadiusPx != null) {
-            val tl = (cornerRadii?.topLeft?.resolvePx(referencePx = 0f) ?: fallbackRadius).coerceAtLeast(0f).toDouble()
-            val tr = (cornerRadii?.topRight?.resolvePx(referencePx = 0f) ?: fallbackRadius).coerceAtLeast(0f).toDouble()
-            val br = (cornerRadii?.bottomRight?.resolvePx(referencePx = 0f) ?: fallbackRadius).coerceAtLeast(0f).toDouble()
-            val bl = (cornerRadii?.bottomLeft?.resolvePx(referencePx = 0f) ?: fallbackRadius).coerceAtLeast(0f).toDouble()
+            val resolveCtx = UikitEnvironment.resolveContext(referenceBasisPx = boundsW.toFloat())
+            val tl = (cornerRadii?.topLeft?.resolvePx(resolveCtx) ?: fallbackRadius).coerceAtLeast(0f).toDouble()
+            val tr = (cornerRadii?.topRight?.resolvePx(resolveCtx) ?: fallbackRadius).coerceAtLeast(0f).toDouble()
+            val br = (cornerRadii?.bottomRight?.resolvePx(resolveCtx) ?: fallbackRadius).coerceAtLeast(0f).toDouble()
+            val bl = (cornerRadii?.bottomLeft?.resolvePx(resolveCtx) ?: fallbackRadius).coerceAtLeast(0f).toDouble()
             val preRadius = maxOf(tl, maxOf(tr, maxOf(br, bl)))
             view.layer.cornerRadius = preRadius
             if (preRadius > 0.0) {
@@ -133,7 +134,7 @@ internal object IosStyledVisualUtil {
             )
         }
 
-        val firstShadow = componentStyle?.getBoxShadow()?.shadows?.firstOrNull()
+        val firstShadow = componentStyle?.boxShadow?.shadows?.firstOrNull()
         AppleStyledSurfaceHelper.applyLayerShadow(
             layer = view.layer,
             shadow = firstShadow,

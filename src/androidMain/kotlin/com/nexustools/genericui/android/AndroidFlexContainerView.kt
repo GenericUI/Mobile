@@ -7,9 +7,14 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.drawable.Drawable
+import android.view.InputDevice
 import android.view.MotionEvent
+import android.view.VelocityTracker
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
+import android.widget.EdgeEffect
+import android.widget.OverScroller
 import android.widget.TextView
 import com.nexustools.genericui.component.layout.LayerAlignment
 import com.nexustools.genericui.enums.bootstrap.AlignItems
@@ -17,11 +22,15 @@ import com.nexustools.genericui.enums.bootstrap.AlignSelf
 import com.nexustools.genericui.enums.bootstrap.FlexDirection
 import com.nexustools.genericui.enums.bootstrap.FlexWrap
 import com.nexustools.genericui.enums.bootstrap.JustifyContent
+import com.nexustools.genericui.enums.bootstrap.OverflowBehavior
 import com.nexustools.genericui.enums.css.CssPosition
 import com.nexustools.genericui.enums.css.CssUnit
 import com.nexustools.genericui.style.css.CssFilter
 import com.nexustools.genericui.style.css.CssLength
-import com.nexustools.genericui.style.transition.CssTransform2D
+import com.nexustools.genericui.style.css.CssResolveContext
+import com.nexustools.genericui.style.css.CssTransform
+import com.nexustools.genericui.style.css.CssTransformOp
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -113,8 +122,115 @@ class AndroidFlexContainerView(context: Context) : ViewGroup(context) {
     var pointerEventsNone: Boolean = false
     var cssPointerEventsNone: Boolean = false
 
+    var overflowX: OverflowBehavior = OverflowBehavior.VISIBLE
+        private set
+    var overflowY: OverflowBehavior = OverflowBehavior.VISIBLE
+        private set
+
+    var onScrollListener: ((scrollXPx: Int, scrollYPx: Int) -> Unit)? = null
+
+    internal var contentWidthPx: Int = 0
+        private set
+    internal var contentHeightPx: Int = 0
+        private set
+
+    private val scroller = OverScroller(context)
+    private val viewConfig = ViewConfiguration.get(context)
+    private val touchSlop: Int = viewConfig.scaledTouchSlop
+    private val minimumFlingVelocity: Int = viewConfig.scaledMinimumFlingVelocity
+    private val maximumFlingVelocity: Int = viewConfig.scaledMaximumFlingVelocity
+    private var velocityTracker: VelocityTracker? = null
+    private var isBeingDragged: Boolean = false
+    private var lastTouchX: Float = 0f
+    private var lastTouchY: Float = 0f
+    private var activePointerId: Int = MotionEvent.INVALID_POINTER_ID
+    private val scrollConsumed = IntArray(2)
+    private val scrollOffsetInWindow = IntArray(2)
+    private var edgeLeft: EdgeEffect? = null
+    private var edgeTop: EdgeEffect? = null
+    private var edgeRight: EdgeEffect? = null
+    private var edgeBottom: EdgeEffect? = null
+
     init {
         isChildrenDrawingOrderEnabled = true
+        applyOverflowPolicy()
+    }
+
+    fun setOverflowPolicy(overflowX: OverflowBehavior, overflowY: OverflowBehavior) {
+        if (this.overflowX == overflowX && this.overflowY == overflowY) {
+            return
+        }
+        this.overflowX = overflowX
+        this.overflowY = overflowY
+        applyOverflowPolicy()
+        requestLayout()
+    }
+
+    fun canUserScrollX(): Boolean =
+        overflowX == OverflowBehavior.AUTO || overflowX == OverflowBehavior.SCROLL
+
+    fun canUserScrollY(): Boolean =
+        overflowY == OverflowBehavior.AUTO || overflowY == OverflowBehavior.SCROLL
+
+    private fun allowsProgrammaticScrollX(): Boolean =
+        overflowX == OverflowBehavior.AUTO || overflowX == OverflowBehavior.SCROLL || overflowX == OverflowBehavior.HIDDEN
+
+    private fun allowsProgrammaticScrollY(): Boolean =
+        overflowY == OverflowBehavior.AUTO || overflowY == OverflowBehavior.SCROLL || overflowY == OverflowBehavior.HIDDEN
+
+    private fun maxScrollX(): Int =
+        if (allowsProgrammaticScrollX()) (contentWidthPx - width).coerceAtLeast(0) else 0
+
+    private fun maxScrollY(): Int =
+        if (allowsProgrammaticScrollY()) (contentHeightPx - height).coerceAtLeast(0) else 0
+
+    private fun applyOverflowPolicy() {
+        val shouldClip = overflowX != OverflowBehavior.VISIBLE || overflowY != OverflowBehavior.VISIBLE
+        clipChildren = shouldClip
+        clipToPadding = shouldClip
+
+        val canScrollH = canUserScrollX()
+        val canScrollV = canUserScrollY()
+        isHorizontalScrollBarEnabled = canScrollH
+        isVerticalScrollBarEnabled = canScrollV
+        isScrollbarFadingEnabled =
+            overflowX != OverflowBehavior.SCROLL && overflowY != OverflowBehavior.SCROLL
+        setWillNotDraw(!(canScrollH || canScrollV))
+        isNestedScrollingEnabled = canScrollH || canScrollV
+
+        if (!scroller.isFinished && !canScrollH && !canScrollV) {
+            scroller.abortAnimation()
+        }
+        val clampedX = if (allowsProgrammaticScrollX()) scrollX.coerceIn(0, maxScrollX()) else 0
+        val clampedY = if (allowsProgrammaticScrollY()) scrollY.coerceIn(0, maxScrollY()) else 0
+        if (clampedX != scrollX || clampedY != scrollY) {
+            scrollTo(clampedX, clampedY)
+        }
+        if (canScrollH || canScrollV) {
+            try {
+                awakenScrollBars()
+            } catch (_: Throwable) {
+            }
+        }
+        invalidate()
+    }
+
+    fun setScrollPosition(xPx: Int, yPx: Int, smooth: Boolean = false) {
+        val targetX = if (allowsProgrammaticScrollX()) xPx.coerceIn(0, maxScrollX()) else 0
+        val targetY = if (allowsProgrammaticScrollY()) yPx.coerceIn(0, maxScrollY()) else 0
+        if (!scroller.isFinished) {
+            scroller.abortAnimation()
+        }
+        if (smooth && (targetX != scrollX || targetY != scrollY)) {
+            scroller.startScroll(scrollX, scrollY, targetX - scrollX, targetY - scrollY)
+            postInvalidateOnAnimation()
+        } else {
+            scrollTo(targetX, targetY)
+            try {
+                awakenScrollBars()
+            } catch (_: Throwable) {
+            }
+        }
     }
 
     internal val backdropController = AndroidHardwareBackdropBlurController(this)
@@ -168,8 +284,8 @@ class AndroidFlexContainerView(context: Context) : ViewGroup(context) {
         var cssRight: CssLength? = null
         var cssBottom: CssLength? = null
         var cssLeft: CssLength? = null
-        var cssTransform2D: CssTransform2D = CssTransform2D.IDENTITY
-        internal var lastAppliedTransform: CssTransform2D? = null
+        var cssTransform: CssTransform = CssTransform.IDENTITY
+        internal var lastAppliedTransform: CssTransform? = null
         internal var lastTransformWidth: Int = -1
         internal var lastTransformHeight: Int = -1
 
@@ -219,7 +335,7 @@ class AndroidFlexContainerView(context: Context) : ViewGroup(context) {
                 it.cssRight = p.cssRight
                 it.cssBottom = p.cssBottom
                 it.cssLeft = p.cssLeft
-                it.cssTransform2D = p.cssTransform2D
+                it.cssTransform = p.cssTransform
             }
             is MarginLayoutParams -> LayoutParams(p)
             else -> LayoutParams(p)
@@ -248,19 +364,425 @@ class AndroidFlexContainerView(context: Context) : ViewGroup(context) {
         return ordered.getOrElse(drawingPosition) { drawingPosition }
     }
 
+    public override fun computeHorizontalScrollRange(): Int =
+        maxOf(computeHorizontalScrollExtent(), contentWidthPx)
+
+    public override fun computeHorizontalScrollExtent(): Int =
+        width.coerceAtLeast(0)
+
+    public override fun computeHorizontalScrollOffset(): Int =
+        scrollX.coerceIn(0, maxScrollX())
+
+    public override fun computeVerticalScrollRange(): Int =
+        maxOf(computeVerticalScrollExtent(), contentHeightPx)
+
+    public override fun computeVerticalScrollExtent(): Int =
+        height.coerceAtLeast(0)
+
+    public override fun computeVerticalScrollOffset(): Int =
+        scrollY.coerceIn(0, maxScrollY())
+
+    override fun canScrollHorizontally(direction: Int): Boolean {
+        if (!canUserScrollX()) return false
+        val maxX = maxScrollX()
+        if (maxX <= 0) return false
+        return if (direction < 0) scrollX > 0 else scrollX < maxX
+    }
+
+    override fun canScrollVertically(direction: Int): Boolean {
+        if (!canUserScrollY()) return false
+        val maxY = maxScrollY()
+        if (maxY <= 0) return false
+        return if (direction < 0) scrollY > 0 else scrollY < maxY
+    }
+
+    override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
+        super.onScrollChanged(l, t, oldl, oldt)
+        onScrollListener?.invoke(l, t)
+    }
+
+    override fun computeScroll() {
+        if (scroller.computeScrollOffset()) {
+            val oldX = scrollX
+            val oldY = scrollY
+            val maxX = maxScrollX()
+            val maxY = maxScrollY()
+            val nextX = if (allowsProgrammaticScrollX()) scroller.currX.coerceIn(0, maxX) else 0
+            val nextY = if (allowsProgrammaticScrollY()) scroller.currY.coerceIn(0, maxY) else 0
+            if (oldX != nextX || oldY != nextY) {
+                scrollTo(nextX, nextY)
+            }
+            if (overScrollMode != OVER_SCROLL_NEVER) {
+                val velocity = try {
+                    scroller.currVelocity.roundToInt()
+                } catch (_: Throwable) {
+                    0
+                }
+                if (canUserScrollX()) {
+                    if (scroller.currX < 0 && oldX > 0) {
+                        ensureEdgeLeft().onAbsorb(velocity)
+                    } else if (scroller.currX > maxX && oldX < maxX) {
+                        ensureEdgeRight().onAbsorb(velocity)
+                    }
+                }
+                if (canUserScrollY()) {
+                    if (scroller.currY < 0 && oldY > 0) {
+                        ensureEdgeTop().onAbsorb(velocity)
+                    } else if (scroller.currY > maxY && oldY < maxY) {
+                        ensureEdgeBottom().onAbsorb(velocity)
+                    }
+                }
+            }
+            if (!awakenScrollBars()) {
+                postInvalidateOnAnimation()
+            }
+        }
+    }
+
+    private fun ensureEdgeLeft(): EdgeEffect =
+        edgeLeft ?: EdgeEffect(context).also { edgeLeft = it }
+
+    private fun ensureEdgeTop(): EdgeEffect =
+        edgeTop ?: EdgeEffect(context).also { edgeTop = it }
+
+    private fun ensureEdgeRight(): EdgeEffect =
+        edgeRight ?: EdgeEffect(context).also { edgeRight = it }
+
+    private fun ensureEdgeBottom(): EdgeEffect =
+        edgeBottom ?: EdgeEffect(context).also { edgeBottom = it }
+
+    private fun nestedScrollAxes(): Int {
+        var axes = 0
+        if (canUserScrollX()) axes = axes or SCROLL_AXIS_HORIZONTAL
+        if (canUserScrollY()) axes = axes or SCROLL_AXIS_VERTICAL
+        return axes
+    }
+
+    private fun obtainVelocityTracker(): VelocityTracker =
+        velocityTracker ?: VelocityTracker.obtain().also { velocityTracker = it }
+
+    private fun recycleVelocityTracker() {
+        velocityTracker?.recycle()
+        velocityTracker = null
+    }
+
+    private fun releaseEdgeEffects() {
+        edgeLeft?.onRelease()
+        edgeTop?.onRelease()
+        edgeRight?.onRelease()
+        edgeBottom?.onRelease()
+    }
+
+    private fun applyDeltaScroll(dx: Int, dy: Int): Pair<Int, Int> {
+        val oldX = scrollX
+        val oldY = scrollY
+        val targetX = if (canUserScrollX()) (oldX + dx).coerceIn(0, maxScrollX()) else oldX
+        val targetY = if (canUserScrollY()) (oldY + dy).coerceIn(0, maxScrollY()) else oldY
+        if (targetX != oldX || targetY != oldY) {
+            scrollTo(targetX, targetY)
+            try {
+                awakenScrollBars()
+            } catch (_: Throwable) {
+            }
+        }
+        return (targetX - oldX) to (targetY - oldY)
+    }
+
+    private fun pullEdgeEffects(unconsumedX: Int, unconsumedY: Int, widthPx: Int, heightPx: Int): Boolean {
+        if (overScrollMode == OVER_SCROLL_NEVER) return false
+        var invalidated = false
+        if (canUserScrollX() && unconsumedX != 0 && widthPx > 0) {
+            val deltaDist = abs(unconsumedX).toFloat() / widthPx.toFloat()
+            if (unconsumedX < 0) {
+                ensureEdgeLeft().onPull(deltaDist)
+                invalidated = true
+            } else if (scrollX >= maxScrollX()) {
+                ensureEdgeRight().onPull(deltaDist)
+                invalidated = true
+            }
+        }
+        if (canUserScrollY() && unconsumedY != 0 && heightPx > 0) {
+            val deltaDist = abs(unconsumedY).toFloat() / heightPx.toFloat()
+            if (unconsumedY < 0) {
+                ensureEdgeTop().onPull(deltaDist)
+                invalidated = true
+            } else if (scrollY >= maxScrollY()) {
+                ensureEdgeBottom().onPull(deltaDist)
+                invalidated = true
+            }
+        }
+        return invalidated
+    }
+
     override fun onInterceptTouchEvent(ev: MotionEvent?): Boolean {
-        if (pointerEventsNone) return false
-        return super.onInterceptTouchEvent(ev)
+        if (pointerEventsNone || ev == null) return false
+        if (!canUserScrollX() && !canUserScrollY()) {
+            return super.onInterceptTouchEvent(ev)
+        }
+        val action = ev.actionMasked
+        if (action == MotionEvent.ACTION_MOVE && isBeingDragged) {
+            return true
+        }
+        when (action) {
+            MotionEvent.ACTION_DOWN -> {
+                activePointerId = ev.getPointerId(0)
+                lastTouchX = ev.x
+                lastTouchY = ev.y
+                val tracker = obtainVelocityTracker()
+                tracker.clear()
+                tracker.addMovement(ev)
+                isBeingDragged = !scroller.isFinished
+                if (isBeingDragged) {
+                    scroller.abortAnimation()
+                }
+                startNestedScroll(nestedScrollAxes())
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val ptrIndex = if (activePointerId != MotionEvent.INVALID_POINTER_ID) {
+                    ev.findPointerIndex(activePointerId)
+                } else {
+                    0
+                }
+                if (ptrIndex < 0) return false
+                val x = ev.getX(ptrIndex)
+                val y = ev.getY(ptrIndex)
+                val dx = abs(x - lastTouchX)
+                val dy = abs(y - lastTouchY)
+                val crossedH = canUserScrollX() && maxScrollX() > 0 && dx > touchSlop
+                val crossedV = canUserScrollY() && maxScrollY() > 0 && dy > touchSlop
+                if (crossedH || crossedV) {
+                    isBeingDragged = true
+                    lastTouchX = x
+                    lastTouchY = y
+                    obtainVelocityTracker().addMovement(ev)
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                isBeingDragged = false
+                activePointerId = MotionEvent.INVALID_POINTER_ID
+                recycleVelocityTracker()
+                stopNestedScroll()
+            }
+        }
+        return isBeingDragged
     }
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
+        recycleVelocityTracker()
         backdropController.release()
     }
 
     override fun onTouchEvent(event: MotionEvent?): Boolean {
-        if (pointerEventsNone) return false
-        return super.onTouchEvent(event)
+        if (pointerEventsNone || event == null) return false
+        if (!canUserScrollX() && !canUserScrollY()) {
+            return super.onTouchEvent(event)
+        }
+        val tracker = obtainVelocityTracker()
+        val vtev = MotionEvent.obtain(event)
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                activePointerId = event.getPointerId(0)
+                lastTouchX = event.x
+                lastTouchY = event.y
+                if (!scroller.isFinished) {
+                    scroller.abortAnimation()
+                }
+                startNestedScroll(nestedScrollAxes())
+                tracker.addMovement(vtev)
+                vtev.recycle()
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val ptrIndex = if (activePointerId != MotionEvent.INVALID_POINTER_ID) {
+                    event.findPointerIndex(activePointerId)
+                } else {
+                    0
+                }
+                if (ptrIndex < 0) {
+                    vtev.recycle()
+                    return false
+                }
+                val x = event.getX(ptrIndex)
+                val y = event.getY(ptrIndex)
+                var dx = if (canUserScrollX()) (lastTouchX - x).roundToInt() else 0
+                var dy = if (canUserScrollY()) (lastTouchY - y).roundToInt() else 0
+                if (!isBeingDragged && (abs(dx) > touchSlop || abs(dy) > touchSlop)) {
+                    isBeingDragged = true
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    if (dx > 0) dx -= touchSlop else if (dx < 0) dx += touchSlop
+                    if (dy > 0) dy -= touchSlop else if (dy < 0) dy += touchSlop
+                }
+                if (isBeingDragged) {
+                    scrollConsumed[0] = 0
+                    scrollConsumed[1] = 0
+                    scrollOffsetInWindow[0] = 0
+                    scrollOffsetInWindow[1] = 0
+                    if (dispatchNestedPreScroll(dx, dy, scrollConsumed, scrollOffsetInWindow)) {
+                        dx -= scrollConsumed[0]
+                        dy -= scrollConsumed[1]
+                        vtev.offsetLocation(scrollOffsetInWindow[0].toFloat(), scrollOffsetInWindow[1].toFloat())
+                    }
+                    lastTouchX = x - scrollOffsetInWindow[0]
+                    lastTouchY = y - scrollOffsetInWindow[1]
+                    val (consumedDx, consumedDy) = applyDeltaScroll(dx, dy)
+                    val unconsumedX = dx - consumedDx
+                    val unconsumedY = dy - consumedDy
+                    val nestedHandled = dispatchNestedScroll(
+                        consumedDx,
+                        consumedDy,
+                        unconsumedX,
+                        unconsumedY,
+                        scrollOffsetInWindow
+                    )
+                    if (nestedHandled) {
+                        lastTouchX -= scrollOffsetInWindow[0]
+                        lastTouchY -= scrollOffsetInWindow[1]
+                    } else if (pullEdgeEffects(unconsumedX, unconsumedY, width, height)) {
+                        postInvalidateOnAnimation()
+                    }
+                }
+                tracker.addMovement(vtev)
+                vtev.recycle()
+                return true
+            }
+            MotionEvent.ACTION_UP -> {
+                tracker.addMovement(vtev)
+                vtev.recycle()
+                if (isBeingDragged) {
+                    tracker.computeCurrentVelocity(1000, maximumFlingVelocity.toFloat())
+                    val vx = if (canUserScrollX()) -tracker.getXVelocity(activePointerId).roundToInt() else 0
+                    val vy = if (canUserScrollY()) -tracker.getYVelocity(activePointerId).roundToInt() else 0
+                    if (abs(vx) > minimumFlingVelocity || abs(vy) > minimumFlingVelocity) {
+                        if (!dispatchNestedPreFling(vx.toFloat(), vy.toFloat())) {
+                            val canFling = (canUserScrollX() && maxScrollX() > 0) ||
+                                (canUserScrollY() && maxScrollY() > 0)
+                            dispatchNestedFling(vx.toFloat(), vy.toFloat(), canFling)
+                            if (canFling) {
+                                scroller.fling(
+                                    scrollX,
+                                    scrollY,
+                                    vx,
+                                    vy,
+                                    0,
+                                    maxScrollX(),
+                                    0,
+                                    maxScrollY(),
+                                    0,
+                                    0
+                                )
+                                postInvalidateOnAnimation()
+                            }
+                        }
+                    }
+                }
+                isBeingDragged = false
+                activePointerId = MotionEvent.INVALID_POINTER_ID
+                releaseEdgeEffects()
+                recycleVelocityTracker()
+                stopNestedScroll()
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                vtev.recycle()
+                isBeingDragged = false
+                activePointerId = MotionEvent.INVALID_POINTER_ID
+                releaseEdgeEffects()
+                recycleVelocityTracker()
+                stopNestedScroll()
+                return true
+            }
+            else -> {
+                vtev.recycle()
+                return super.onTouchEvent(event)
+            }
+        }
+    }
+
+    override fun onGenericMotionEvent(event: MotionEvent?): Boolean {
+        if (event != null &&
+            event.action == MotionEvent.ACTION_SCROLL &&
+            event.isFromSource(InputDevice.SOURCE_CLASS_POINTER) &&
+            (canUserScrollX() || canUserScrollY())
+        ) {
+            val stepPx = AndroidViewHandle.dpToPxFloat(48f)
+            val vAxis = if (canUserScrollY()) -event.getAxisValue(MotionEvent.AXIS_VSCROLL) else 0f
+            val hAxis = if (canUserScrollX()) event.getAxisValue(MotionEvent.AXIS_HSCROLL) else 0f
+            var dx = (hAxis * stepPx).roundToInt()
+            var dy = (vAxis * stepPx).roundToInt()
+            if (dx != 0 || dy != 0) {
+                startNestedScroll(nestedScrollAxes())
+                scrollConsumed[0] = 0
+                scrollConsumed[1] = 0
+                if (dispatchNestedPreScroll(dx, dy, scrollConsumed, null)) {
+                    dx -= scrollConsumed[0]
+                    dy -= scrollConsumed[1]
+                }
+                val (consumedDx, consumedDy) = applyDeltaScroll(dx, dy)
+                val nestedHandled = dispatchNestedScroll(
+                    consumedDx,
+                    consumedDy,
+                    dx - consumedDx,
+                    dy - consumedDy,
+                    null
+                )
+                stopNestedScroll()
+                if (consumedDx != 0 || consumedDy != 0 || nestedHandled) {
+                    return true
+                }
+            }
+        }
+        return super.onGenericMotionEvent(event)
+    }
+
+    override fun draw(canvas: Canvas) {
+        super.draw(canvas)
+        var needsInvalidate = false
+        val w = width
+        val h = height
+        edgeTop?.let { effect ->
+            if (!effect.isFinished) {
+                val save = canvas.save()
+                canvas.translate(scrollX.toFloat(), scrollY.toFloat())
+                effect.setSize(w, h)
+                if (effect.draw(canvas)) needsInvalidate = true
+                canvas.restoreToCount(save)
+            }
+        }
+        edgeBottom?.let { effect ->
+            if (!effect.isFinished) {
+                val save = canvas.save()
+                canvas.translate((scrollX + w).toFloat(), (scrollY + h).toFloat())
+                canvas.rotate(180f)
+                effect.setSize(w, h)
+                if (effect.draw(canvas)) needsInvalidate = true
+                canvas.restoreToCount(save)
+            }
+        }
+        edgeLeft?.let { effect ->
+            if (!effect.isFinished) {
+                val save = canvas.save()
+                canvas.translate(scrollX.toFloat(), (scrollY + h).toFloat())
+                canvas.rotate(270f)
+                effect.setSize(h, w)
+                if (effect.draw(canvas)) needsInvalidate = true
+                canvas.restoreToCount(save)
+            }
+        }
+        edgeRight?.let { effect ->
+            if (!effect.isFinished) {
+                val save = canvas.save()
+                canvas.translate((scrollX + w).toFloat(), scrollY.toFloat())
+                canvas.rotate(90f)
+                effect.setSize(h, w)
+                if (effect.draw(canvas)) needsInvalidate = true
+                canvas.restoreToCount(save)
+            }
+        }
+        if (needsInvalidate) {
+            postInvalidateOnAnimation()
+        }
     }
 
     override fun dispatchDraw(canvas: Canvas) {
@@ -519,6 +1041,7 @@ class AndroidFlexContainerView(context: Context) : ViewGroup(context) {
                 lp.width > 0 -> MeasureSpec.makeMeasureSpec(lp.width, MeasureSpec.EXACTLY)
                 stretchH && widthMode != MeasureSpec.UNSPECIFIED && parentFillsWidth ->
                     MeasureSpec.makeMeasureSpec((availWidth - cMarginH).coerceAtLeast(0), MeasureSpec.EXACTLY)
+                canUserScrollX() -> MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
                 widthMode != MeasureSpec.UNSPECIFIED ->
                     MeasureSpec.makeMeasureSpec((availWidth - cMarginH).coerceAtLeast(0), MeasureSpec.AT_MOST)
                 else -> MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
@@ -532,6 +1055,7 @@ class AndroidFlexContainerView(context: Context) : ViewGroup(context) {
                     lp.height > 0 -> MeasureSpec.makeMeasureSpec(lp.height, MeasureSpec.EXACTLY)
                     childFillsHeight && selfFillsHeight ->
                         MeasureSpec.makeMeasureSpec((availHeight - totalFixedHeight - cMarginV).coerceAtLeast(0), MeasureSpec.EXACTLY)
+                    canUserScrollY() -> MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
                     heightMode != MeasureSpec.UNSPECIFIED && lp.weight <= 0f ->
                         MeasureSpec.makeMeasureSpec((availHeight - totalFixedHeight - cMarginV).coerceAtLeast(0), MeasureSpec.AT_MOST)
                     else -> MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
@@ -563,7 +1087,9 @@ class AndroidFlexContainerView(context: Context) : ViewGroup(context) {
                     else -> MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
                 }
                 val share = ((remainingHeight * (lp.weight / totalWeight)).roundToInt() - cMarginV).coerceAtLeast(0)
-                val specMode = if (selfFillsHeight || lp.fillHeight || lp.height == ViewGroup.LayoutParams.MATCH_PARENT || child is android.widget.ScrollView) {
+                val childScrollsVertically = child is android.widget.ScrollView ||
+                    (child as? AndroidFlexContainerView)?.canUserScrollY() == true
+                val specMode = if (selfFillsHeight || lp.fillHeight || lp.height == ViewGroup.LayoutParams.MATCH_PARENT || childScrollsVertically) {
                     MeasureSpec.EXACTLY
                 } else {
                     MeasureSpec.AT_MOST
@@ -640,12 +1166,14 @@ class AndroidFlexContainerView(context: Context) : ViewGroup(context) {
             val cMarginV = lp.topMargin + lp.bottomMargin
             val childWidthSpec = when {
                 lp.width > 0 -> MeasureSpec.makeMeasureSpec(lp.width, MeasureSpec.EXACTLY)
+                canUserScrollX() && lp.weight <= 0f -> MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
                 widthMode != MeasureSpec.UNSPECIFIED && lp.weight <= 0f ->
                     MeasureSpec.makeMeasureSpec((availWidth - cMarginH).coerceAtLeast(0), MeasureSpec.AT_MOST)
                 else -> MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
             }
             val childHeightSpec = when {
                 lp.height > 0 -> MeasureSpec.makeMeasureSpec(lp.height, MeasureSpec.EXACTLY)
+                canUserScrollY() -> MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
                 heightMode != MeasureSpec.UNSPECIFIED ->
                     MeasureSpec.makeMeasureSpec((availHeight - cMarginV).coerceAtLeast(0), MeasureSpec.AT_MOST)
                 else -> MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
@@ -655,8 +1183,9 @@ class AndroidFlexContainerView(context: Context) : ViewGroup(context) {
             maxChildHeight = max(maxChildHeight, child.measuredHeight + cMarginV)
         }
 
-        // Prevent horizontal overflow in non-weighted rows (so trailing badges/buttons are never pushed off-screen)
-        if (widthMode != MeasureSpec.UNSPECIFIED &&
+        // Prevent horizontal overflow in non-weighted rows unless horizontally scrollable
+        if (!canUserScrollX() &&
+            widthMode != MeasureSpec.UNSPECIFIED &&
             usedNonWeightedWidth + totalGaps > availWidth &&
             visibleChildren.size > 1
         ) {
@@ -817,6 +1346,26 @@ class AndroidFlexContainerView(context: Context) : ViewGroup(context) {
             layoutOutOfFlowPositionedChildren(cw, ch)
         }
         applyZOrderAndTransformsAfterLayout()
+        updateContentExtentsAfterLayout(cw, ch)
+    }
+
+    private fun updateContentExtentsAfterLayout(containerW: Int, containerH: Int) {
+        var maxChildRight = paddingLeft
+        var maxChildBottom = paddingTop
+        for (i in 0 until childCount) {
+            val child = getChildAt(i) ?: continue
+            if (child.visibility == View.GONE) continue
+            val lp = lpOf(child)
+            maxChildRight = max(maxChildRight, child.right + lp.rightMargin)
+            maxChildBottom = max(maxChildBottom, child.bottom + lp.bottomMargin)
+        }
+        contentWidthPx = max(containerW, maxChildRight + paddingRight)
+        contentHeightPx = max(containerH, maxChildBottom + paddingBottom)
+        val clampedX = if (allowsProgrammaticScrollX()) scrollX.coerceIn(0, (contentWidthPx - containerW).coerceAtLeast(0)) else 0
+        val clampedY = if (allowsProgrammaticScrollY()) scrollY.coerceIn(0, (contentHeightPx - containerH).coerceAtLeast(0)) else 0
+        if (clampedX != scrollX || clampedY != scrollY) {
+            scrollTo(clampedX, clampedY)
+        }
     }
 
     private fun measureOutOfFlowChildren(
@@ -881,11 +1430,11 @@ class AndroidFlexContainerView(context: Context) : ViewGroup(context) {
         return Triple(this, 0, 0)
     }
 
+    private fun buildResolveContext(referenceBasisPx: Float): CssResolveContext =
+        AndroidViewHandle.resolveContext(referenceBasisPx = referenceBasisPx, context = context)
+
     private fun resolveCssLengthPx(length: CssLength, refPx: Int): Int =
-        when (length.unit) {
-            CssUnit.PERCENT -> ((length.value / 100f) * refPx).roundToInt()
-            else -> AndroidViewHandle.dpToPx(length.resolvePx(refPx.toFloat()) ?: 0f)
-        }
+        length.resolvePx(buildResolveContext(refPx.toFloat()))?.roundToInt() ?: 0
 
     private fun layoutOutOfFlowPositionedChildren(containerW: Int, containerH: Int) {
         for (i in 0 until childCount) {
@@ -943,23 +1492,28 @@ class AndroidFlexContainerView(context: Context) : ViewGroup(context) {
     }
 
     private fun applyZOrderAndTransformsAfterLayout() {
-        val density = resources?.displayMetrics?.density?.takeIf { it > 0f } ?: AndroidViewHandle.density()
         for (i in 0 until childCount) {
             val child = getChildAt(i) ?: continue
             val lp = lpOf(child)
             if (lp.layerZIndex != 0 || child.translationZ != 0f) {
                 child.translationZ = lp.layerZIndex.toFloat()
             }
-            val tf = lp.cssTransform2D
+            val tf = lp.cssTransform
             val w = child.width
             val h = child.height
             if (tf != lp.lastAppliedTransform || w != lp.lastTransformWidth || h != lp.lastTransformHeight) {
-                val (rawDx, rawDy) = tf.resolveTranslationPx(w, h)
-                child.translationX = if (tf.translateXIsPercent) rawDx else rawDx * density
-                child.translationY = if (tf.translateYIsPercent) rawDy else rawDy * density
-                child.scaleX = tf.scaleX
-                child.scaleY = tf.scaleY
-                child.rotation = tf.rotateDeg
+                val ctx = buildResolveContext(w.toFloat())
+                val matrix = tf.toAffineMatrix2D(w.toFloat(), h.toFloat(), ctx)
+                child.translationX = matrix.tx
+                child.translationY = matrix.ty
+                val (sx, sy) = tf.resolveScale()
+                child.scaleX = sx
+                child.scaleY = sy
+                val rotDeg = tf.operations
+                    .filterIsInstance<CssTransformOp.Rotate>()
+                    .sumOf { (it.angle.resolveDegrees() ?: 0f).toDouble() }
+                    .toFloat()
+                child.rotation = rotDeg
                 lp.lastAppliedTransform = tf
                 lp.lastTransformWidth = w
                 lp.lastTransformHeight = h
@@ -1262,7 +1816,7 @@ class AndroidFlexContainerView(context: Context) : ViewGroup(context) {
             lp.cssRight = handle.cssRight
             lp.cssBottom = handle.cssBottom
             lp.cssLeft = handle.cssLeft
-            lp.cssTransform2D = handle.cssTransform2D
+            lp.cssTransform = handle.cssTransform
             lp.width = when {
                 lp.fillWidth -> ViewGroup.LayoutParams.MATCH_PARENT
                 handle.hasExplicitPreferredWidth && handle.bounds.width > 0 ->

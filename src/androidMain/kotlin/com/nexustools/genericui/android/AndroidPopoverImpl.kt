@@ -26,9 +26,9 @@ class AndroidPopoverImpl : AndroidBaseContainerNativeImpl("android.widget.PopupW
         nativeWidget.bounds = nativeWidget.bounds.copy(x = x, y = y)
         setVisible(true)
         AndroidViewHandle.runOnMainThread {
-            runCatching {
-                val anchorView = (anchor?.nativeWidget as? AndroidViewHandle)?.androidView ?: return@runCatching
-                val contentView = ensureAndroidView(anchorView.context) ?: return@runCatching
+            try {
+                val anchorView = (anchor?.nativeWidget as? AndroidViewHandle)?.androidView ?: return@runOnMainThread
+                val contentView = ensureAndroidView(anchorView.context) ?: return@runOnMainThread
                 (contentView.parent as? ViewGroup)?.removeView(contentView)
                 val popup = PopupWindow(
                     contentView,
@@ -42,6 +42,7 @@ class AndroidPopoverImpl : AndroidBaseContainerNativeImpl("android.widget.PopupW
                 activePopupWindow?.dismiss()
                 activePopupWindow = popup
                 popup.showAsDropDown(anchorView, AndroidViewHandle.dpToPx(x), AndroidViewHandle.dpToPx(y))
+            } catch (_: Throwable) {
             }
         }
     }
@@ -49,9 +50,10 @@ class AndroidPopoverImpl : AndroidBaseContainerNativeImpl("android.widget.PopupW
     override fun hide() {
         setVisible(false)
         AndroidViewHandle.runOnMainThread {
-            runCatching {
+            try {
                 activePopupWindow?.dismiss()
                 activePopupWindow = null
+            } catch (_: Throwable) {
             }
         }
     }

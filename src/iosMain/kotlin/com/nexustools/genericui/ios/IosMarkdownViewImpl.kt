@@ -53,12 +53,13 @@ class IosMarkdownViewImpl(
     override fun getMarkdown(): String = rawMarkdown
 
     override fun applyTypographyFromStyle(style: ComputedStyle) {
-        style.fontSizePx?.let { baseFontSizePt = it.toDouble() }
-        style.fontFamily?.let { baseFontFamily = it }
+        val ctx = UikitEnvironment.resolveContext()
+        style.fontSize?.resolvePx(ctx)?.let { baseFontSizePt = it.toDouble() }
+        style.fontFamily?.resolvedPrimaryName()?.let { baseFontFamily = it }
         style.textColor?.let { baseTextColor = it.toUiColor() }
         style.textTransform?.let { textTransformValue = it }
         style.textAlign?.let {
-            textView.textAlignment = UikitGeometryAndColorUtil.resolveTextAlignmentFromCss(it)
+            textView.textAlignment = UikitGeometryAndColorUtil.resolveTextAlignment(it)
         }
         renderAttributedMarkdown()
     }

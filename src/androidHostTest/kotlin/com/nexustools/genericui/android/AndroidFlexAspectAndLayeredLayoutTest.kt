@@ -21,46 +21,43 @@ import com.nexustools.genericui.style.bootstrap.ComponentBootstrap
 import com.nexustools.genericui.style.css.ComponentStyle
 import com.nexustools.genericui.style.css.CssEdgeLengths
 import com.nexustools.genericui.style.css.CssLength
-import com.nexustools.genericui.style.transition.CssTransform2D
+import com.nexustools.genericui.style.css.CssTransform
+import com.nexustools.genericui.style.css.CssTransformOp
 import com.nexustools.genericui.enums.css.CssPosition
-import org.junit.runner.RunWith
 import org.robolectric.Robolectric
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.Config
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
-import kotlin.test.assertTrue
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
+import com.nexustools.knode.jest.dsl.expect
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
-class AndroidFlexAspectAndLayeredLayoutTest {
+private class AndroidFlexAspectAndLayeredLayoutTestProvider : java.util.function.Supplier<Any> {
+    override fun get(): Any = jestSuite("AndroidFlexAspectAndLayeredLayoutTest") {
+    lateinit var context: Context
 
-    private lateinit var context: Context
+    beforeEach {
 
-    @BeforeTest
-    fun setUp() {
         Application.current?.dispose()
         GenericUI.activeFactory = null
         context = RuntimeEnvironment.getApplication()
         AndroidViewHandle.activeContext = context
         AndroidPreferenceStoreImpl.applicationContext = context
+
     }
 
-    @AfterTest
-    fun tearDown() {
+    afterEach {
+
         Application.current?.dispose()
         GenericUI.activeFactory = null
         AndroidViewHandle.activeContext = null
         AndroidPreferenceStoreImpl.applicationContext = null
+
     }
 
-    @Test
-    fun aspectRatio16By9Measures810HeightFor1440WidthAndStacksChildrenInBounds() {
+
+    it("aspectRatio16By9Measures810HeightFor1440WidthAndStacksChildrenInBounds") {
+
         val factory = AndroidNativeFactory(context)
         GenericUI.initialize(factory)
 
@@ -78,40 +75,42 @@ class AndroidFlexAspectAndLayeredLayoutTest {
         val aspectView = (aspectBox.nativeImpl as? AndroidBaseNativeImpl)?.ensureAndroidView(context)
         val firstView = (firstLayer.nativeImpl as? AndroidBaseNativeImpl)?.ensureAndroidView(context)
         val secondView = (secondLayer.nativeImpl as? AndroidBaseNativeImpl)?.ensureAndroidView(context)
-        assertNotNull(aspectView)
-        assertNotNull(firstView)
-        assertNotNull(secondView)
+        expect(aspectView).toBeNotNull(); if (aspectView == null) throw AssertionError("Expected aspectView to be non-null")
+        expect(firstView).toBeNotNull(); if (firstView == null) throw AssertionError("Expected firstView to be non-null")
+        expect(secondView).toBeNotNull(); if (secondView == null) throw AssertionError("Expected secondView to be non-null")
 
         aspectView.measure(
             MeasureSpec.makeMeasureSpec(1440, MeasureSpec.EXACTLY),
             MeasureSpec.makeMeasureSpec(2560, MeasureSpec.AT_MOST)
         )
-        assertEquals(1440, aspectView.measuredWidth)
-        assertEquals(810, aspectView.measuredHeight)
+        expect(aspectView.measuredWidth).toEqual(1440)
+        expect(aspectView.measuredHeight).toEqual(810)
 
         aspectView.layout(0, 0, 1440, 810)
-        assertEquals(0, firstView.left)
-        assertEquals(0, firstView.top)
-        assertEquals(1440, firstView.right)
-        assertEquals(810, firstView.bottom)
-        assertEquals(0, secondView.left)
-        assertEquals(0, secondView.top)
-        assertEquals(1440, secondView.right)
-        assertEquals(810, secondView.bottom)
+        expect(firstView.left).toEqual(0)
+        expect(firstView.top).toEqual(0)
+        expect(firstView.right).toEqual(1440)
+        expect(firstView.bottom).toEqual(810)
+        expect(secondView.left).toEqual(0)
+        expect(secondView.top).toEqual(0)
+        expect(secondView.right).toEqual(1440)
+        expect(secondView.bottom).toEqual(810)
 
         // Also check UNSPECIFIED height spec
         aspectView.measure(
             MeasureSpec.makeMeasureSpec(1440, MeasureSpec.AT_MOST),
             MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
         )
-        assertEquals(1440, aspectView.measuredWidth)
-        assertEquals(810, aspectView.measuredHeight)
+        expect(aspectView.measuredWidth).toEqual(1440)
+        expect(aspectView.measuredHeight).toEqual(810)
 
         window.dispose()
+
     }
 
-    @Test
-    fun layeredContainerStacksFillAndFloatChildrenWithTranslationZAndPassThroughTouches() {
+
+    it("layeredContainerStacksFillAndFloatChildrenWithTranslationZAndPassThroughTouches") {
+
         val activityController = Robolectric.buildActivity(Activity::class.java).setup()
         val activity = activityController.get()
         AndroidViewHandle.activeContext = activity
@@ -126,17 +125,17 @@ class AndroidFlexAspectAndLayeredLayoutTest {
             setOnClick { baseClicks++ }
         }
         val floatBadge = Button("FloatBadge").apply {
-            widthPx = 120
-            heightPx = 48
+            style.width = CssLength.px(120)
+            style.height = CssLength.px(48)
         }
         val centerBadge = Button("CenterBadge").apply {
-            widthPx = 100
-            heightPx = 40
+            style.width = CssLength.px(100)
+            style.height = CssLength.px(40)
         }
         val hudOverlay = LayeredContainer().apply {
             val hudBtn = Button("HudAction").apply {
-                widthPx = 120
-                heightPx = 48
+                style.width = CssLength.px(120)
+                style.height = CssLength.px(48)
                 setOnClick { hudButtonClicks++ }
             }
             addFloatingLayer(
@@ -173,11 +172,11 @@ class AndroidFlexAspectAndLayeredLayoutTest {
         val floatView = (floatBadge.nativeImpl as? AndroidBaseNativeImpl)?.ensureAndroidView(activity)
         val centerView = (centerBadge.nativeImpl as? AndroidBaseNativeImpl)?.ensureAndroidView(activity)
         val hudView = (hudOverlay.nativeImpl as? AndroidBaseNativeImpl)?.ensureAndroidView(activity)
-        assertNotNull(layeredView)
-        assertNotNull(baseView)
-        assertNotNull(floatView)
-        assertNotNull(centerView)
-        assertNotNull(hudView)
+        expect(layeredView).toBeNotNull(); if (layeredView == null) throw AssertionError("Expected layeredView to be non-null")
+        expect(baseView).toBeNotNull(); if (baseView == null) throw AssertionError("Expected baseView to be non-null")
+        expect(floatView).toBeNotNull(); if (floatView == null) throw AssertionError("Expected floatView to be non-null")
+        expect(centerView).toBeNotNull(); if (centerView == null) throw AssertionError("Expected centerView to be non-null")
+        expect(hudView).toBeNotNull(); if (hudView == null) throw AssertionError("Expected hudView to be non-null")
 
         val hostFrame = FrameLayout(activity)
         (layeredView.parent as? android.view.ViewGroup)?.removeView(layeredView)
@@ -192,71 +191,73 @@ class AndroidFlexAspectAndLayeredLayoutTest {
         layeredView.layout(0, 0, 800, 600)
 
         // FILL child covers (0, 0, 800, 600) with translationZ = 1
-        assertEquals(0, baseView.left)
-        assertEquals(0, baseView.top)
-        assertEquals(800, baseView.right)
-        assertEquals(600, baseView.bottom)
-        assertEquals(1f, baseView.translationZ)
+        expect(baseView.left).toEqual(0)
+        expect(baseView.top).toEqual(0)
+        expect(baseView.right).toEqual(800)
+        expect(baseView.bottom).toEqual(600)
+        expect(baseView.translationZ).toEqual(1f)
 
         // FLOAT child overlays at BOTTOM_END (-16, -20), NOT stacked vertically below baseView
-        assertEquals(800 - 120 - 16, floatView.left)
-        assertEquals(600 - 48 - 20, floatView.top)
-        assertEquals(800 - 16, floatView.right)
-        assertEquals(600 - 20, floatView.bottom)
-        assertEquals(10f, floatView.translationZ)
-        assertTrue(floatView.top < baseView.bottom, "FLOAT child must overlay inside container, not stack below FILL child")
+        expect(floatView.left).toEqual(800 - 120 - 16)
+        expect(floatView.top).toEqual(600 - 48 - 20)
+        expect(floatView.right).toEqual(800 - 16)
+        expect(floatView.bottom).toEqual(600 - 20)
+        expect(floatView.translationZ).toEqual(10f)
+        expect(floatView.top < baseView.bottom).toBe(true)
 
         // CENTER FLOAT child overlays at center
-        assertEquals(350, centerView.left)
-        assertEquals(280, centerView.top)
-        assertEquals(450, centerView.right)
-        assertEquals(320, centerView.bottom)
-        assertEquals(20f, centerView.translationZ)
+        expect(centerView.left).toEqual(350)
+        expect(centerView.top).toEqual(280)
+        expect(centerView.right).toEqual(450)
+        expect(centerView.bottom).toEqual(320)
+        expect(centerView.translationZ).toEqual(20f)
 
         // Pass-through HUD overlay: tap on HUD button clicks hudBtn, tap on empty HUD area reaches baseBtn
         val downTime1 = SystemClock.uptimeMillis()
         val downOnHudBtn = MotionEvent.obtain(downTime1, downTime1, MotionEvent.ACTION_DOWN, 30f, 30f, 0)
         val upOnHudBtn = MotionEvent.obtain(downTime1, downTime1 + 20, MotionEvent.ACTION_UP, 30f, 30f, 0)
-        assertTrue(layeredView.dispatchTouchEvent(downOnHudBtn))
-        assertTrue(layeredView.dispatchTouchEvent(upOnHudBtn))
+        expect(layeredView.dispatchTouchEvent(downOnHudBtn)).toBe(true)
+        expect(layeredView.dispatchTouchEvent(upOnHudBtn)).toBe(true)
         shadowOf(activity.mainLooper).idle()
         downOnHudBtn.recycle()
         upOnHudBtn.recycle()
-        assertEquals(1, hudButtonClicks)
-        assertEquals(0, baseClicks)
+        expect(hudButtonClicks).toEqual(1)
+        expect(baseClicks).toEqual(0)
 
         val downTime2 = SystemClock.uptimeMillis()
         val downOnEmptyHud = MotionEvent.obtain(downTime2, downTime2, MotionEvent.ACTION_DOWN, 250f, 450f, 0)
         val upOnEmptyHud = MotionEvent.obtain(downTime2, downTime2 + 20, MotionEvent.ACTION_UP, 250f, 450f, 0)
-        assertTrue(layeredView.dispatchTouchEvent(downOnEmptyHud))
-        assertTrue(layeredView.dispatchTouchEvent(upOnEmptyHud))
+        expect(layeredView.dispatchTouchEvent(downOnEmptyHud)).toBe(true)
+        expect(layeredView.dispatchTouchEvent(upOnEmptyHud)).toBe(true)
         shadowOf(activity.mainLooper).idle()
         downOnEmptyHud.recycle()
         upOnEmptyHud.recycle()
-        assertEquals(1, baseClicks)
-        assertEquals(1, hudButtonClicks)
+        expect(baseClicks).toEqual(1)
+        expect(hudButtonClicks).toEqual(1)
 
         window.dispose()
         activityController.pause().stop().destroy()
+
     }
 
-    @Test
-    fun proximalRelativeAndWindowAbsoluteSignedTransformZIndexAndPointerEventsPassThroughInFlexContainers() {
+
+    it("proximalRelativeAndWindowAbsoluteSignedTransformZIndexAndPointerEventsPassThroughInFlexContainers") {
+
         val factory = AndroidNativeFactory(context)
         GenericUI.initialize(factory)
 
         val relRoot = AndroidContainerImpl().apply {
             applyComponentStyle(ComponentStyle().apply {
-                setPosition(CssPosition.RELATIVE)
-                setWidth(CssLength.px(400f))
-                setHeight(CssLength.px(300f))
+                position = CssPosition.RELATIVE
+                width = CssLength.px(400f)
+                height = CssLength.px(300f)
             })
         }
         val staticMiddle = AndroidContainerImpl().apply {
             applyComponentStyle(ComponentStyle().apply {
-                setMargin(CssEdgeLengths(top = CssLength.px(50f), left = CssLength.px(20f), right = CssLength.px(0f), bottom = CssLength.px(0f)))
-                setWidth(CssLength.px(300f))
-                setHeight(CssLength.px(200f))
+                margin = CssEdgeLengths(top = CssLength.px(50f), left = CssLength.px(20f), right = CssLength.px(0f), bottom = CssLength.px(0f))
+                width = CssLength.px(300f)
+                height = CssLength.px(200f)
             })
         }
 
@@ -264,26 +265,31 @@ class AndroidFlexAspectAndLayeredLayoutTest {
         val lowerBtn = AndroidStyledButtonImpl().apply {
             setOnClick { lowerClicks++ }
             applyComponentStyle(ComponentStyle().apply {
-                setPosition(CssPosition.ABSOLUTE)
-                setTop(CssLength.px(20f))
-                setRight(CssLength.px(10f))
-                setZIndex(5)
-                setWidth(CssLength.px(80f))
-                setHeight(CssLength.px(30f))
+                position = CssPosition.ABSOLUTE
+                top = CssLength.px(20f)
+                right = CssLength.px(10f)
+                zIndex = 5
+                width = CssLength.px(80f)
+                height = CssLength.px(30f)
             })
         }
 
         val upperPassThroughSc = AndroidStyledComponentImpl().apply {
             applyComponentStyle(ComponentStyle().apply {
-                setPosition(CssPosition.ABSOLUTE)
-                setTop(CssLength.px(20f))
-                setRight(CssLength.px(10f))
-                setZIndex(25)
-                setWidth(CssLength.px(80f))
-                setHeight(CssLength.px(30f))
-                setTransform(CssTransform2D(translateX = -10f, translateY = -5f, scaleX = 1.25f))
+                position = CssPosition.ABSOLUTE
+                top = CssLength.px(20f)
+                right = CssLength.px(10f)
+                zIndex = 25
+                width = CssLength.px(80f)
+                height = CssLength.px(30f)
+                transform = CssTransform(
+                    listOf(
+                        CssTransformOp.Translate(CssLength.px(-10f), CssLength.px(-5f)),
+                        CssTransformOp.Scale(1.25f, 1.25f)
+                    )
+                )
             })
-            applyComponentBootstrap(ComponentBootstrap().apply { setPointerEvents(BootstrapPointerEvents.NONE) })
+            applyComponentBootstrap(ComponentBootstrap().apply { pointerEvents = BootstrapPointerEvents.NONE })
         }
 
         staticMiddle.addChildNative(lowerBtn, -1)
@@ -307,15 +313,15 @@ class AndroidFlexAspectAndLayeredLayoutTest {
         relView.layout(0, 0, 400, 300)
 
         // staticMiddle at (20, 50); right=10 top=20 inside relRoot (400x300) => xInRel=310, yInRel=20 => local=(290, -30)
-        assertEquals(290, upperView.left)
-        assertEquals(-30, upperView.top)
-        assertEquals(80, upperView.width)
-        assertEquals(30, upperView.height)
-        assertEquals(-10f, upperView.translationX)
-        assertEquals(-5f, upperView.translationY)
-        assertEquals(1.25f, upperView.scaleX)
-        assertEquals(25f, upperView.translationZ)
-        assertEquals(5f, lowerView.translationZ)
+        expect(upperView.left).toEqual(290)
+        expect(upperView.top).toEqual(-30)
+        expect(upperView.width).toEqual(80)
+        expect(upperView.height).toEqual(30)
+        expect(upperView.translationX).toEqual(-10f)
+        expect(upperView.translationY).toEqual(-5f)
+        expect(upperView.scaleX).toEqual(1.25f)
+        expect(upperView.translationZ).toEqual(25f)
+        expect(lowerView.translationZ).toEqual(5f)
 
         // Touch in staticMiddle coordinates hitting lowerBtn (290+10, -30+10) passes through upperPassThroughSc?
         // Note: upperView is above lowerView in midView (z=25 > z=5), so pointer-events: none returns false and lets lowerView catch!
@@ -323,24 +329,24 @@ class AndroidFlexAspectAndLayeredLayoutTest {
         val down = MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, 295f, -20f, 0)
         val up = MotionEvent.obtain(t, t + 15, MotionEvent.ACTION_UP, 295f, -20f, 0)
         // Dispatch directly to midView? Note: Android standard ViewGroup checks child bounds! Notice lowerView is also at (290, -30)..(370, 0)!
-        assertTrue(midView.dispatchTouchEvent(down))
-        assertTrue(midView.dispatchTouchEvent(up))
+        expect(midView.dispatchTouchEvent(down)).toBe(true)
+        expect(midView.dispatchTouchEvent(up)).toBe(true)
         shadowOf(activity.mainLooper).idle()
         down.recycle()
         up.recycle()
-        assertEquals(1, lowerClicks, "pointer-events: none upper StyledComponent must pass clicks through to underlying lower-z Button")
+        expect(lowerClicks).toEqual(1)
 
         // Direct Window position: absolute + translateX(-50%)
         val win = AndroidWindowImpl()
         win.setWindowSize(Size(800, 600))
         val winAbs = AndroidStyledComponentImpl().apply {
             applyComponentStyle(ComponentStyle().apply {
-                setPosition(CssPosition.ABSOLUTE)
-                setTop(CssLength.px(20f))
-                setLeft(CssLength.percent(50f))
-                setWidth(CssLength.px(100f))
-                setHeight(CssLength.px(40f))
-                setTransform(CssTransform2D(translateX = -50f, translateXIsPercent = true))
+                position = CssPosition.ABSOLUTE
+                top = CssLength.px(20f)
+                left = CssLength.percent(50f)
+                width = CssLength.px(100f)
+                height = CssLength.px(40f)
+                transform = CssTransform(listOf(CssTransformOp.Translate(CssLength.percent(-50f), CssLength.ZERO)))
             })
         }
         win.addChildNative(winAbs, -1)
@@ -349,11 +355,20 @@ class AndroidFlexAspectAndLayeredLayoutTest {
         shadowOf(context.mainLooper).idle()
         winView.measure(MeasureSpec.makeMeasureSpec(800, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(600, MeasureSpec.EXACTLY))
         winView.layout(0, 0, 800, 600)
-        assertEquals(400, winAbsView.left)
-        assertEquals(20, winAbsView.top)
-        assertEquals(-50f, winAbsView.translationX)
+        expect(winAbsView.left).toEqual(400)
+        expect(winAbsView.top).toEqual(20)
+        expect(winAbsView.translationX).toEqual(-50f)
 
         win.dispose()
         activityController.pause().stop().destroy()
+
+    }
     }
 }
+
+@JestSuite
+val androidFlexAspectAndLayeredLayoutSuite: JestSuiteNode = MobileRobolectricJestSandbox.suite(
+    name = "AndroidFlexAspectAndLayeredLayoutTest",
+    providerClassName = AndroidFlexAspectAndLayeredLayoutTestProvider::class.java.name,
+    sdk = 35
+)

@@ -137,9 +137,11 @@ class AndroidTreeViewImpl : AndroidBaseNativeImpl("androidx.recyclerview.widget.
 
     private fun onNativeScrolled(rawScrollY: Int, rawViewportH: Int) {
         if (isUpdatingFromMetrics) return
-        val density = runCatching {
+        val density = try {
             nativeWidget.androidView?.resources?.displayMetrics?.density?.takeIf { it > 0f }
-        }.getOrNull() ?: 1f
+        } catch (_: Throwable) {
+            null
+        } ?: 1f
         val logicalScroll = (rawScrollY / density).coerceAtLeast(0f)
         val logicalExtent = (rawViewportH / density).coerceAtLeast(rowHeightPx.toFloat())
         nativeWidget.scrollY = logicalScroll.roundToInt()
@@ -202,7 +204,7 @@ class AndroidTreeViewImpl : AndroidBaseNativeImpl("androidx.recyclerview.widget.
         nativeWidget.attributes["totalContentExtentPx"] = totalContentExtentPx.toString()
         nativeWidget.scrollY = scrollOffsetPx.roundToInt().coerceAtLeast(0)
         AndroidViewHandle.runOnMainThread {
-            runCatching {
+            try {
                 isUpdatingFromMetrics = true
                 try {
                     val leadPx = AndroidViewHandle.dpToPxFloat(leadingSpacerPx).roundToInt().coerceAtLeast(0)
@@ -218,6 +220,7 @@ class AndroidTreeViewImpl : AndroidBaseNativeImpl("androidx.recyclerview.widget.
                 } finally {
                     isUpdatingFromMetrics = false
                 }
+            } catch (_: Throwable) {
             }
         }
     }
@@ -295,8 +298,8 @@ class AndroidTreeViewImpl : AndroidBaseNativeImpl("androidx.recyclerview.widget.
     }
 
     private fun attachRowGestureHandlers(rowView: View, node: TreeNode<*>) {
-        runCatching {
-            val ctx = rowView.context ?: return@runCatching
+        try {
+            val ctx = rowView.context ?: return
             var lastX = 0f
             var lastY = 0f
             val detector = GestureDetector(ctx, object : GestureDetector.SimpleOnGestureListener() {
@@ -326,6 +329,7 @@ class AndroidTreeViewImpl : AndroidBaseNativeImpl("androidx.recyclerview.widget.
                 onNodeContextMenuListener?.invoke(node, lastX, lastY)
                 true
             }
+        } catch (_: Throwable) {
         }
     }
 

@@ -133,7 +133,7 @@ class AndroidStyledTextInputImpl(
             ?: nativeWidget.attributes.remove("focusRingColor")
         current.focusRingWidthPx?.let { nativeWidget.attributes["focusRingWidthPx"] = it.toString() }
             ?: nativeWidget.attributes.remove("focusRingWidthPx")
-        current.opacity?.let { if (nativeWidget.alpha != it) setOpacity(it) }
+        current.opacity?.let { if (nativeWidget.alpha != it) applyOpacityInternal(it) }
         current.padding?.let { if (nativeWidget.padding != it) nativeWidget.padding = it }
 
         val rawBlurPx = current.backdropBlurPx ?: current.backdropFilter?.blur?.resolvePx()
@@ -145,7 +145,7 @@ class AndroidStyledTextInputImpl(
             nativeWidget.attributes.remove("androidRenderEffect")
         }
         if (current.backdropFilter != null) {
-            nativeWidget.attributes["backdropFilter"] = current.backdropFilter.toCssString()
+            nativeWidget.attributes["backdropFilter"] = AndroidStyledVisualUtil.formatCssFilter(current.backdropFilter!!)
         } else {
             nativeWidget.attributes.remove("backdropFilter")
         }
@@ -176,9 +176,9 @@ class AndroidStyledTextInputImpl(
         }
 
         AndroidViewHandle.runOnMainThread {
-            runCatching {
-                val container = nativeWidget.androidView as? FrameLayout ?: return@runCatching
-                val editText = activeEditText ?: return@runCatching
+            try {
+                val container = nativeWidget.androidView as? FrameLayout ?: return@runOnMainThread
+                val editText = activeEditText ?: return@runOnMainThread
                 val isDark = AndroidViewHandle.isDarkTheme()
                 applyStyledVisualsToViews(container, editText, current, isDark)
                 val parentVg = container.parent
@@ -191,6 +191,7 @@ class AndroidStyledTextInputImpl(
                 }
                 container.invalidate()
                 nativeWidget.onViewMutated?.invoke()
+            } catch (_: Throwable) {
             }
         }
     }
@@ -369,8 +370,7 @@ class AndroidStyledTextInputImpl(
             styleSnapshot.fontWeight == FontWeight.BOLDER
         val tfStyle = if (isBold) Typeface.BOLD else Typeface.NORMAL
         val family = current.fontFamily?.takeIf { it.isNotBlank() }
-            ?: baseComponentStyle?.getFontFamily()?.resolvedPrimaryName()
-            ?: baseComputedStyle?.fontFamily
+            ?: (baseComponentStyle?.fontFamily ?: baseComputedStyle?.fontFamily)?.resolvedPrimaryName()
         val tf = if (!family.isNullOrBlank()) Typeface.create(family, tfStyle) else null
         editText.setTypeface(tf, tfStyle)
     }

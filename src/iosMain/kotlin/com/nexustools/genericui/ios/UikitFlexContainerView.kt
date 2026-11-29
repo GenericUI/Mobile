@@ -5,11 +5,12 @@ package com.nexustools.genericui.ios
 import com.nexustools.genericui.enums.bootstrap.AlignItems
 import com.nexustools.genericui.enums.bootstrap.FlexDirection
 import com.nexustools.genericui.enums.bootstrap.JustifyContent
+import com.nexustools.genericui.enums.bootstrap.OverflowBehavior
 import com.nexustools.genericui.enums.css.CssPosition
-import com.nexustools.genericui.enums.css.CssUnit
 import com.nexustools.genericui.geometry.EdgeInsets
 import com.nexustools.genericui.style.css.CssLength
-import com.nexustools.genericui.style.transition.CssTransform2D
+import com.nexustools.genericui.style.css.CssTransform
+import com.nexustools.genericui.style.css.CssTransformOp
 import kotlinx.cinterop.CValue
 import kotlinx.cinterop.useContents
 import platform.CoreGraphics.CGAffineTransform
@@ -17,15 +18,18 @@ import platform.CoreGraphics.CGAffineTransformMakeTranslation
 import platform.CoreGraphics.CGAffineTransformRotate
 import platform.CoreGraphics.CGAffineTransformScale
 import platform.CoreGraphics.CGPoint
+import platform.CoreGraphics.CGPointMake
 import platform.CoreGraphics.CGRect
 import platform.CoreGraphics.CGRectMake
 import platform.CoreGraphics.CGSize
 import platform.CoreGraphics.CGSizeMake
 import platform.UIKit.UIEvent
 import platform.UIKit.UIFocusUpdateContext
+import platform.UIKit.UIScrollView
 import platform.UIKit.UIView
 import platform.UIKit.nextFocusedView
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -39,7 +43,7 @@ internal data class UikitNodeLayoutMetadata(
     val height: CssLength? = null,
     val margin: EdgeInsets = EdgeInsets.ZERO,
     val zIndex: Int = 0,
-    val transform2D: CssTransform2D = CssTransform2D.IDENTITY,
+    val transform: CssTransform = CssTransform.IDENTITY,
     val pointerEventsNone: Boolean = false,
     val customStyleEngine: Boolean = false
 ) {
@@ -62,29 +66,35 @@ internal object UikitViewLayoutRegistry {
         map.remove(view)
     }
 
-    fun buildCgAffineTransform(tf: CssTransform2D, widthPt: Double, heightPt: Double): CValue<CGAffineTransform> {
-        val dx = if (tf.translateXIsPercent) (tf.translateX / 100.0) * widthPt else tf.translateX.toDouble()
-        val dy = if (tf.translateYIsPercent) (tf.translateY / 100.0) * heightPt else tf.translateY.toDouble()
-        var result = CGAffineTransformMakeTranslation(dx, dy)
-        if (tf.rotateDeg != 0f) {
-            result = CGAffineTransformRotate(result, tf.rotateDeg.toDouble() * PI / 180.0)
+    fun buildCgAffineTransform(tf: CssTransform, widthPt: Double, heightPt: Double): CValue<CGAffineTransform> {
+        if (tf.isIdentity) return CGAffineTransformMakeTranslation(0.0, 0.0)
+        val ctx = UikitEnvironment.resolveContext(widthPt.toFloat())
+        val m = tf.toAffineMatrix2D(widthPt.toFloat(), heightPt.toFloat(), ctx)
+        var result = CGAffineTransformMakeTranslation(m.tx.toDouble(), m.ty.toDouble())
+        val rotDeg = tf.operations
+            .filterIsInstance<CssTransformOp.Rotate>()
+            .sumOf { (it.angle.resolveDegrees() ?: 0f).toDouble() }
+        if (rotDeg != 0.0) {
+            result = CGAffineTransformRotate(result, rotDeg * PI / 180.0)
         }
-        if (tf.scaleX != 1f || tf.scaleY != 1f) {
-            result = CGAffineTransformScale(result, tf.scaleX.toDouble(), tf.scaleY.toDouble())
+        val (sx, sy) = tf.resolveScale()
+        if (sx != 1f || sy != 1f) {
+            result = CGAffineTransformScale(result, sx.toDouble(), sy.toDouble())
         }
         return result
     }
 }
 
 /**
- * Genuine `platform.UIKit.UIView` container subclass performing real `layoutSubviews()`
- * flexbox-aligned geometry distribution, proximal `position: relative` / window-root `position: absolute`
+ * Genuine `platform.UIKit.UIScrollView` container subclass performing real `layoutSubviews()`
+ * flexbox-aligned geometry distribution, per-axis CSS `overflow` scrolling & clipping,
+ * `VISIBLE` overflow `hitTest` pass-through, proximal `position: relative` / window-root `position: absolute`
  * positioning, signed `CGAffineTransform` application, `zPosition` / subview z-order stacking,
  * and `sizeThatFits(...)` measurement for child `UIView`s.
  */
 class UikitFlexContainerView(
     frame: CValue<CGRect> = CGRectMake(0.0, 0.0, 0.0, 0.0)
-) : UIView(frame = frame) {
+) : UIScrollView(frame = frame) {
 
     var flexDirection: FlexDirection = FlexDirection.COLUMN
     var justifyContent: JustifyContent = JustifyContent.START
@@ -97,7 +107,114 @@ class UikitFlexContainerView(
     internal var backdropChromeView: UIView? = null
     internal var onLayoutSubviewsCallback: (() -> Unit)? = null
 
+    var overflowX: OverflowBehavior = OverflowBehavior.VISIBLE
+        private set
+    var overflowY: OverflowBehavior = OverflowBehavior.VISIBLE
+        private set
+    var onScrollListener: ((scrollX: Int, scrollY: Int) -> Unit)? = null
+
+    internal var contentWidthPt: Double = 0.0
+        private set
+    internal var contentHeightPt: Double = 0.0
+        private set
+
+    internal val scrollDelegate: UikitScrollViewDelegate = UikitScrollViewDelegate()
+
     private val preferredChildSizes = LinkedHashMap<UIView, Pair<Double, Double>>()
+
+    init {
+        delegate = scrollDelegate
+        scrollDelegate.onScrolled = { ox, oy, _, _ ->
+            if (!allowsProgrammaticScrollX() && abs(ox) > 0.5f) {
+                setContentOffset(CGPointMake(0.0, contentOffset.useContents { y }), animated = false)
+            } else if (!allowsProgrammaticScrollY() && abs(oy) > 0.5f) {
+                setContentOffset(CGPointMake(contentOffset.useContents { x }, 0.0), animated = false)
+            } else {
+                onScrollListener?.invoke(ox.roundToInt(), oy.roundToInt())
+            }
+        }
+        applyOverflowPolicy()
+    }
+
+    fun setOverflowPolicy(overflowX: OverflowBehavior, overflowY: OverflowBehavior) {
+        if (this.overflowX == overflowX && this.overflowY == overflowY) {
+            return
+        }
+        this.overflowX = overflowX
+        this.overflowY = overflowY
+        applyOverflowPolicy()
+        setNeedsLayout()
+    }
+
+    private fun canUserScrollX(): Boolean =
+        overflowX == OverflowBehavior.AUTO || overflowX == OverflowBehavior.SCROLL
+
+    private fun canUserScrollY(): Boolean =
+        overflowY == OverflowBehavior.AUTO || overflowY == OverflowBehavior.SCROLL
+
+    private fun allowsProgrammaticScrollX(): Boolean =
+        overflowX == OverflowBehavior.AUTO || overflowX == OverflowBehavior.SCROLL || overflowX == OverflowBehavior.HIDDEN
+
+    private fun allowsProgrammaticScrollY(): Boolean =
+        overflowY == OverflowBehavior.AUTO || overflowY == OverflowBehavior.SCROLL || overflowY == OverflowBehavior.HIDDEN
+
+    private fun applyOverflowPolicy() {
+        val shouldClip = overflowX != OverflowBehavior.VISIBLE || overflowY != OverflowBehavior.VISIBLE
+        clipsToBounds = shouldClip || layer.cornerRadius > 0.0
+        val canScrollH = canUserScrollX()
+        val canScrollV = canUserScrollY()
+        scrollEnabled = canScrollH || canScrollV
+        showsHorizontalScrollIndicator = canScrollH
+        showsVerticalScrollIndicator = canScrollV
+        alwaysBounceHorizontal = overflowX == OverflowBehavior.SCROLL
+        alwaysBounceVertical = overflowY == OverflowBehavior.SCROLL
+        syncScrollContentSizeAndClampOffset()
+    }
+
+    fun setScrollPosition(xPt: Double, yPt: Double, smooth: Boolean = false) {
+        val (bw, bh) = bounds.useContents { size.width to size.height }
+        val maxX = if (allowsProgrammaticScrollX()) max(0.0, contentWidthPt - bw) else 0.0
+        val maxY = if (allowsProgrammaticScrollY()) max(0.0, contentHeightPt - bh) else 0.0
+        val targetX = if (allowsProgrammaticScrollX()) xPt.coerceIn(0.0, maxX) else 0.0
+        val targetY = if (allowsProgrammaticScrollY()) yPt.coerceIn(0.0, maxY) else 0.0
+        setContentOffset(CGPointMake(targetX, targetY), animated = smooth)
+    }
+
+    private fun syncScrollContentSizeAndClampOffset() {
+        val (bw, bh) = bounds.useContents { size.width to size.height }
+        val targetW = if (allowsProgrammaticScrollX()) max(bw, contentWidthPt) else bw
+        val targetH = if (allowsProgrammaticScrollY()) max(bh, contentHeightPt) else bh
+        val (curCW, curCH) = contentSize.useContents { width to height }
+        if (abs(curCW - targetW) > 0.5 || abs(curCH - targetH) > 0.5) {
+            setContentSize(CGSizeMake(targetW, targetH))
+        }
+        val (ox, oy) = contentOffset.useContents { x to y }
+        val maxX = if (allowsProgrammaticScrollX()) max(0.0, targetW - bw) else 0.0
+        val maxY = if (allowsProgrammaticScrollY()) max(0.0, targetH - bh) else 0.0
+        val clampedX = if (allowsProgrammaticScrollX()) ox.coerceIn(0.0, maxX) else 0.0
+        val clampedY = if (allowsProgrammaticScrollY()) oy.coerceIn(0.0, maxY) else 0.0
+        if (abs(ox - clampedX) > 0.5 || abs(oy - clampedY) > 0.5) {
+            setContentOffset(CGPointMake(clampedX, clampedY), animated = false)
+        }
+    }
+
+    override fun hitTest(point: CValue<CGPoint>, withEvent: UIEvent?): UIView? {
+        if (hidden || !userInteractionEnabled || alpha <= 0.01) {
+            return null
+        }
+        if (overflowX == OverflowBehavior.VISIBLE || overflowY == OverflowBehavior.VISIBLE) {
+            val ordered = subviews.filterIsInstance<UIView>().asReversed()
+            for (sub in ordered) {
+                if (sub === backdropChromeView || sub.hidden || !sub.userInteractionEnabled) continue
+                if (UikitViewLayoutRegistry.get(sub).pointerEventsNone) continue
+                val localPoint = convertPoint(point, toView = sub)
+                val hit = sub.hitTest(localPoint, withEvent = withEvent)
+                if (hit != null) return hit
+            }
+            return if (pointInside(point, withEvent = withEvent)) this else null
+        }
+        return super.hitTest(point, withEvent = withEvent)
+    }
 
     fun setChildPreferredSize(child: UIView, widthPt: Double, heightPt: Double) {
         preferredChildSizes[child] = widthPt to heightPt
@@ -247,6 +364,22 @@ class UikitFlexContainerView(
 
         layoutOutOfFlowChildren(outOfFlowChildren, totalW, totalH)
         applyZOrderAndTransforms(visibleChildren)
+        updateScrollExtents(visibleChildren, totalW, totalH)
+    }
+
+    private fun updateScrollExtents(visibleChildren: List<UIView>, totalW: Double, totalH: Double) {
+        var maxRight = paddingInsets.left.toDouble()
+        var maxBottom = paddingInsets.top.toDouble()
+        for (child in visibleChildren) {
+            val m = UikitViewLayoutRegistry.get(child).margin
+            child.frame.useContents {
+                maxRight = max(maxRight, origin.x + size.width + m.right)
+                maxBottom = max(maxBottom, origin.y + size.height + m.bottom)
+            }
+        }
+        contentWidthPt = max(totalW, maxRight + paddingInsets.right)
+        contentHeightPt = max(totalH, maxBottom + paddingInsets.bottom)
+        syncScrollContentSizeAndClampOffset()
     }
 
     private fun resolveContainingBlock(childPosition: CssPosition): Triple<UIView, Double, Double> {
@@ -279,10 +412,7 @@ class UikitFlexContainerView(
     }
 
     private fun resolveCssLengthPt(len: CssLength, refPt: Double): Double =
-        when (len.unit) {
-            CssUnit.PERCENT -> (len.value.toDouble() / 100.0) * refPt
-            else -> (len.resolvePx(refPt.toFloat()) ?: 0f).toDouble()
-        }
+        (len.resolvePx(UikitEnvironment.resolveContext(refPt.toFloat())) ?: 0f).toDouble()
 
     private fun layoutOutOfFlowChildren(outOfFlow: List<UIView>, fallbackW: Double, fallbackH: Double) {
         if (outOfFlow.isEmpty()) return
@@ -348,8 +478,8 @@ class UikitFlexContainerView(
         for (child in visibleChildren) {
             val meta = UikitViewLayoutRegistry.get(child)
             child.layer.zPosition = meta.zIndex.toDouble()
-            val tf = meta.transform2D
-            if (tf != CssTransform2D.IDENTITY) {
+            val tf = meta.transform
+            if (!tf.isIdentity) {
                 val dims = child.bounds.useContents { size.width to size.height }
                 child.transform = UikitViewLayoutRegistry.buildCgAffineTransform(tf, dims.first, dims.second)
             }

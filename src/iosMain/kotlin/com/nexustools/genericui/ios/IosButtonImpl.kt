@@ -76,8 +76,8 @@ class IosButtonImpl(
 
     override fun isIconOnly(): Boolean = buttonText.isEmpty() && !buttonIcon.isNullOrEmpty()
 
-    override fun setBorderRadius(radius: BorderRadiusStyle?) {
-        super.setBorderRadius(radius)
+    override fun applyBorderRadiusInternal(radius: BorderRadiusStyle?) {
+        super.applyBorderRadiusInternal(radius)
         applyButtonAppearance()
     }
 
@@ -99,9 +99,9 @@ class IosButtonImpl(
     }
 
     private fun applyButtonAppearance() {
-        val type = getType() ?: BootstrapType.NONE
-        val outline = isOutline()
-        val borderRadius = getBorderRadius()
+        val type = getTypeInternal() ?: BootstrapType.NONE
+        val outline = isOutlineInternal()
+        val borderRadius = getBorderRadiusInternal()
         val iconImage = UikitGeometryAndColorUtil.systemIconImage(buttonIcon)
 
         if (type == BootstrapType.NONE &&
@@ -174,7 +174,7 @@ class IosButtonImpl(
             bg.cornerRadius = UikitGeometryAndColorUtil.resolveBorderRadiusPt(borderRadius)
             config.background = bg
         }
-        config.buttonSize = when (getSize()) {
+        config.buttonSize = when (getSizeInternal()) {
             BootstrapSize.EXTRA_SMALL -> UIButtonConfigurationSize.UIButtonConfigurationSizeMini
             BootstrapSize.SMALL -> UIButtonConfigurationSize.UIButtonConfigurationSizeSmall
             BootstrapSize.LARGE, BootstrapSize.EXTRA_LARGE, BootstrapSize.EXTRA_EXTRA_LARGE ->

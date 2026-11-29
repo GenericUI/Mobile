@@ -63,23 +63,23 @@ class IosTextImpl(
 
     override fun getMaxLines(): Int? = maxLinesValue
 
-    override fun setTextAlignment(alignment: TextAlignment?) {
-        super.setTextAlignment(alignment)
+    override fun applyTextAlignmentInternal(alignment: TextAlignment?) {
+        super.applyTextAlignmentInternal(alignment)
         label.textAlignment = UikitGeometryAndColorUtil.resolveTextAlignment(alignment)
     }
 
-    override fun setFontWeight(weight: FontWeight?) {
-        super.setFontWeight(weight)
+    override fun applyFontWeightInternal(weight: FontWeight?) {
+        super.applyFontWeightInternal(weight)
         refreshRenderedText()
     }
 
-    override fun setTextTransform(transform: TextTransform?) {
-        super.setTextTransform(transform)
+    override fun applyTextTransformInternal(transform: TextTransform?) {
+        super.applyTextTransformInternal(transform)
         refreshRenderedText()
     }
 
-    override fun setTextOverflow(overflow: TextOverflow?) {
-        super.setTextOverflow(overflow)
+    override fun applyTextOverflowInternal(overflow: TextOverflow?) {
+        super.applyTextOverflowInternal(overflow)
         label.lineBreakMode = when (overflow) {
             TextOverflow.ELLIPSIS -> NSLineBreakByTruncatingTail
             TextOverflow.NOWRAP -> NSLineBreakByClipping
@@ -95,14 +95,14 @@ class IosTextImpl(
     override fun applyTypographyFromStyle(style: ComputedStyle) {
         activeStyle = style
         style.textAlign?.let {
-            label.textAlignment = UikitGeometryAndColorUtil.resolveTextAlignmentFromCss(it)
+            label.textAlignment = UikitGeometryAndColorUtil.resolveTextAlignment(it)
         }
         refreshRenderedText()
     }
 
     private fun refreshRenderedText() {
         val style = activeStyle
-        val transform = style?.textTransform ?: getTextTransform()
+        val transform = style?.textTransform ?: getTextTransformInternal()
         val display = when (transform) {
             TextTransform.UPPERCASE -> rawText.uppercase()
             TextTransform.LOWERCASE -> rawText.lowercase()
@@ -111,23 +111,23 @@ class IosTextImpl(
             }
             else -> rawText
         }
-        val sizePt = style?.fontSizePx?.toDouble() ?: 15.0
+        val sizePt = style?.fontSize?.resolvePx(UikitEnvironment.resolveContext())?.toDouble() ?: 15.0
         val font = UikitGeometryAndColorUtil.resolveFont(
             sizePt = sizePt,
-            weight = getFontWeight(),
+            weight = getFontWeightInternal(),
             weightNumeric = style?.fontWeightNumeric,
-            fontFamily = style?.fontFamily,
+            fontFamily = style?.fontFamily?.resolvedPrimaryName(),
             italic = UikitGeometryAndColorUtil.fontWeightToCssItalic(style?.fontStyle)
         )
         val allowBsColor = allowsBootstrapColorForStyledSpec()
         val styledBadgeFg = if (allowBsColor) {
-            getType()?.takeIf { it != BootstrapType.NONE }?.let {
+            getTypeInternal()?.takeIf { it != BootstrapType.NONE }?.let {
                 BootstrapColorPalette.resolveForegroundOn(it, UikitGeometryAndColorUtil.isDarkActive()).toUiColor()
             }
         } else {
             null
         }
-        val color = (if (allowBsColor) UikitGeometryAndColorUtil.resolveBootstrapColor(getTextColorType())?.toUiColor() else null)
+        val color = (if (allowBsColor) UikitGeometryAndColorUtil.resolveBootstrapColor(getTextColorTypeInternal())?.toUiColor() else null)
             ?: style?.textColor?.toUiColor()
             ?: styledBadgeFg
             ?: defaultTextColor()

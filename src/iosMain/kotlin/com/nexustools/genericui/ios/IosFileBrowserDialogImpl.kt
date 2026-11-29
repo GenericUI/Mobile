@@ -2,8 +2,7 @@
 
 package com.nexustools.genericui.ios
 
-import com.nexustools.genericui.apple.AppleFileReadableNativeImpl
-import com.nexustools.genericui.apple.AppleFileWritableNativeImpl
+import com.nexustools.genericui.apple.AppleSecurityScopedStreams
 import com.nexustools.genericui.apple.AppleUniformTypeHelper
 import com.nexustools.genericui.component.dialog.FileBrowserCallback
 import com.nexustools.genericui.component.dialog.FileBrowserRequest
@@ -152,10 +151,10 @@ class IosFileBrowserDialogImpl : FileBrowserDialogNativeImpl {
                 }
             },
             readableOpener = {
-                if (path.isNotEmpty()) AppleFileReadableNativeImpl(path, securityScopedUrl = url) else null
+                if (path.isNotEmpty()) AppleSecurityScopedStreams.openReadable(url) else null
             },
             writableOpener = { append ->
-                AppleFileWritableNativeImpl(path, appendMode = append, securityScopedUrl = url)
+                AppleSecurityScopedStreams.openWritable(url, append)
             }
         )
     }

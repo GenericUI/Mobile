@@ -68,10 +68,11 @@ abstract class GenericUiFragmentActivity : AppCompatActivity() {
 
     val activityWindowImpl: AndroidWindowImpl =
         (activityWindow.ensureNativeImpl() as? AndroidWindowImpl) ?: AndroidWindowImpl().also { impl ->
-            runCatching {
+            try {
                 val field = AbstractComponent::class.java.getDeclaredField("nativeImpl")
                 field.isAccessible = true
                 field.set(activityWindow, impl)
+            } catch (_: Throwable) {
             }
         }
 
@@ -103,17 +104,21 @@ abstract class GenericUiFragmentActivity : AppCompatActivity() {
     private var previousHostActiveFragmentChanged: ((Fragment?) -> Unit)? = null
     private var installedHostActiveFragmentChanged: ((Fragment?) -> Unit)? = null
 
-    private val runtimePermissionLauncher: ActivityResultLauncher<Array<String>>? = runCatching {
+    private val runtimePermissionLauncher: ActivityResultLauncher<Array<String>>? = try {
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
             AndroidActivityRegistry.deliverLauncherPermissionResult(results)
         }
-    }.getOrNull()
+    } catch (_: Throwable) {
+        null
+    }
 
-    private val safDocumentLauncher: ActivityResultLauncher<Intent>? = runCatching {
+    private val safDocumentLauncher: ActivityResultLauncher<Intent>? = try {
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             AndroidActivityRegistry.deliverLauncherSafResult(result.resultCode, result.data)
         }
-    }.getOrNull()
+    } catch (_: Throwable) {
+        null
+    }
 
     /**
      * Subclasses override this method to provide the root GenericUI [Fragment] hosted by this Activity.
@@ -122,22 +127,26 @@ abstract class GenericUiFragmentActivity : AppCompatActivity() {
 
     internal fun launchRuntimePermissions(permissions: Array<String>): Boolean {
         val launcher = runtimePermissionLauncher ?: return false
-        return runCatching {
+        return try {
             launcher.launch(permissions)
             true
-        }.getOrDefault(false)
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     internal fun launchSafIntent(intent: Intent): Boolean {
         val launcher = safDocumentLauncher ?: return false
-        return runCatching {
+        return try {
             launcher.launch(intent)
             true
-        }.getOrDefault(false)
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     private fun ensureMaterialAppCompatTheme() {
-        runCatching {
+        try {
             val tv = android.util.TypedValue()
             val hasAppCompat = theme.resolveAttribute(androidx.appcompat.R.attr.colorPrimary, tv, true) &&
                 theme.resolveAttribute(androidx.appcompat.R.attr.windowActionBar, tv, true)
@@ -149,14 +158,17 @@ abstract class GenericUiFragmentActivity : AppCompatActivity() {
                 } else {
                     com.google.android.material.R.style.Theme_MaterialComponents_Light_NoActionBar
                 }
-                val originalThemeResId = runCatching {
+                val originalThemeResId = try {
                     packageManager.getActivityInfo(componentName, 0).themeResource
-                }.getOrDefault(0).takeIf { it != 0 } ?: applicationInfo.theme
+                } catch (_: Throwable) {
+                    0
+                }.takeIf { it != 0 } ?: applicationInfo.theme
                 setTheme(materialStyle)
                 if (originalThemeResId != 0 && originalThemeResId != materialStyle) {
                     theme.applyStyle(originalThemeResId, true)
                 }
             }
+        } catch (_: Throwable) {
         }
     }
 
@@ -186,7 +198,7 @@ abstract class GenericUiFragmentActivity : AppCompatActivity() {
         val primaryArgb = BootstrapColorPalette.resolveColor(BootstrapType.PRIMARY, isDark).toArgbInt()
         val inactiveNavArgb = if (isDark) 0xFF8892A6.toInt() else 0xFF6C757D.toInt()
 
-        runCatching {
+        try {
             val win = window
             if (win != null) {
                 win.statusBarColor = chromeBgArgb
@@ -195,6 +207,7 @@ abstract class GenericUiFragmentActivity : AppCompatActivity() {
                 ic.isAppearanceLightStatusBars = !isDark
                 ic.isAppearanceLightNavigationBars = !isDark
             }
+        } catch (_: Throwable) {
         }
 
         val root = LinearLayout(this).apply {
@@ -287,11 +300,12 @@ abstract class GenericUiFragmentActivity : AppCompatActivity() {
 
     private fun ensureInitialSoftInputModeCaptured() {
         if (!capturedInitialSoftInputMode) {
-            runCatching {
+            try {
                 window?.attributes?.softInputMode?.let { mode ->
                     initialSoftInputMode = mode
                     capturedInitialSoftInputMode = true
                 }
+            } catch (_: Throwable) {
             }
         }
     }
@@ -320,9 +334,10 @@ abstract class GenericUiFragmentActivity : AppCompatActivity() {
         @Suppress("DEPRECATION")
         currentSoftInputAdjustResize =
             (androidMode and WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST) == WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
-        runCatching {
+        try {
             window?.setSoftInputMode(androidMode)
             rootLayout?.let { ViewCompat.requestApplyInsets(it) }
+        } catch (_: Throwable) {
         }
     }
 
@@ -431,8 +446,9 @@ abstract class GenericUiFragmentActivity : AppCompatActivity() {
             fragment.arguments = resolvedLaunchArgs
         }
         bindFragmentToActivityWindow(fragment)
-        runCatching {
+        try {
             activityWindow.setContent(fragment)
+        } catch (_: Throwable) {
         }
 
         val effectiveBundle: FragmentBundle? = when {
@@ -467,8 +483,9 @@ abstract class GenericUiFragmentActivity : AppCompatActivity() {
                     AndroidViewHandle.runOnMainThread {
                         if (hostedFragment === fragment && !isDestroyed) {
                             if (activeChild != null && hs.precompiledStyleSheet == null && hs.themeStyleSheet == null) {
-                                runCatching {
+                                try {
                                     Application.current?.applyActiveStyleSheetsTo(activeChild)
+                                } catch (_: Throwable) {
                                 }
                             }
                             mountFragmentAndroidView(fragment)
@@ -489,22 +506,26 @@ abstract class GenericUiFragmentActivity : AppCompatActivity() {
 
         val initialWinConfig = buildWindowConfiguration()
         if (fragment is FragmentHostFragment) {
-            runCatching {
+            try {
                 fragment.hostSystem.onConfigurationChanged(initialWinConfig)
+            } catch (_: Throwable) {
             }
         }
         lifecycleBridge.attachFragment(fragment, effectiveBundle)
         applySoftInputMode(resolveEffectiveSoftInputMode(fragment))
-        runCatching {
+        try {
             fragment.onConfigurationChanged(initialWinConfig)
+        } catch (_: Throwable) {
         }
         if (!(fragment is FragmentHostFragment && fragment.hostSystem.precompiledStyleSheet != null)) {
-            runCatching {
+            try {
                 Application.current?.applyActiveStyleSheetsTo(fragment)
+            } catch (_: Throwable) {
             }
         }
-        runCatching {
+        try {
             activityWindow.show(GenericUI.activeFactory)
+        } catch (_: Throwable) {
         }
         mountFragmentAndroidView(fragment)
         syncFragmentChrome(fragment)
@@ -512,10 +533,10 @@ abstract class GenericUiFragmentActivity : AppCompatActivity() {
     }
 
     private fun mountFragmentAndroidView(fragment: Fragment) {
-        runCatching {
-            val container = contentContainer ?: return@runCatching
-            val fragmentImpl = fragment.ensureNativeImpl() as? AndroidBaseNativeImpl ?: return@runCatching
-            val fragmentView = fragmentImpl.ensureAndroidView(this) ?: return@runCatching
+        try {
+            val container = contentContainer ?: return
+            val fragmentImpl = fragment.ensureNativeImpl() as? AndroidBaseNativeImpl ?: return
+            val fragmentView = fragmentImpl.ensureAndroidView(this) ?: return
             if (fragmentView.parent !== container || container.childCount != 1) {
                 (fragmentView.parent as? ViewGroup)?.removeView(fragmentView)
                 container.removeAllViews()
@@ -528,6 +549,7 @@ abstract class GenericUiFragmentActivity : AppCompatActivity() {
                 )
             }
             attachHostedViewHierarchyObservers(fragmentView)
+        } catch (_: Throwable) {
         }
     }
 
@@ -739,7 +761,7 @@ abstract class GenericUiFragmentActivity : AppCompatActivity() {
             activityWindowImpl.setNavBarNative(if (suppressChrome) null else navBar?.ensureNativeImpl())
             activityWindowImpl.setBottomNavigationBarNative(if (suppressChrome) null else bottomNav?.ensureChromeNativeImpl())
 
-            runCatching {
+            try {
                 val win = window
                 if (win != null) {
                     val insetsController = WindowCompat.getInsetsController(win, win.decorView)
@@ -764,6 +786,7 @@ abstract class GenericUiFragmentActivity : AppCompatActivity() {
                     }
                     rootLayout?.let { ViewCompat.requestApplyInsets(it) }
                 }
+            } catch (_: Throwable) {
             }
 
             val showTopToolbar = !suppressChrome && (navBar != null || titleBar != null || menuBar != null)
@@ -780,7 +803,10 @@ abstract class GenericUiFragmentActivity : AppCompatActivity() {
                     val activeNavbarImpl = activityWindowImpl.activeNavbar
                         ?: (navBar?.ensureNativeImpl() as? AndroidNavbarImpl)
                     activeNavbarImpl?.onNavbarChanged = {
-                        runCatching { runOnUiThread { syncToolbarWithNavbar(tb, activeNavbarImpl, fragment, effectiveTitle) } }
+                        try {
+                            runOnUiThread { syncToolbarWithNavbar(tb, activeNavbarImpl, fragment, effectiveTitle) }
+                        } catch (_: Throwable) {
+                        }
                     }
                     syncToolbarWithNavbar(tb, activeNavbarImpl, fragment, effectiveTitle)
                 } else {
@@ -797,7 +823,10 @@ abstract class GenericUiFragmentActivity : AppCompatActivity() {
                     val bottomNavImpl = bottomNav.ensureChromeNativeImpl() as? AndroidBottomNavigationBarImpl
                     if (bottomNavImpl != null) {
                         bottomNavImpl.onBarChanged = {
-                            runCatching { runOnUiThread { syncBottomNavigationBar(bn, bottomNavImpl) } }
+                            try {
+                                runOnUiThread { syncBottomNavigationBar(bn, bottomNavImpl) }
+                            } catch (_: Throwable) {
+                            }
                         }
                         syncBottomNavigationBar(bn, bottomNavImpl)
                     }
@@ -816,11 +845,11 @@ abstract class GenericUiFragmentActivity : AppCompatActivity() {
         fragment: Fragment,
         fallbackTitle: String = fragment.pageTitle
     ) {
-        runCatching {
+        try {
             if (navbarImpl == null) {
                 removeStaleNavbarFlexViews(tb, null)
                 tb.title = fallbackTitle
-                return@runCatching
+                return
             }
             val brand = navbarImpl.getBrandTitle()
             if (navbarImpl.items.isNotEmpty()) {
@@ -842,6 +871,7 @@ abstract class GenericUiFragmentActivity : AppCompatActivity() {
                 removeStaleNavbarFlexViews(tb, null)
                 tb.title = brand.ifBlank { fallbackTitle }
             }
+        } catch (_: Throwable) {
         }
     }
 
@@ -858,7 +888,7 @@ abstract class GenericUiFragmentActivity : AppCompatActivity() {
         bn: BottomNavigationView,
         bottomNavImpl: AndroidBottomNavigationBarImpl
     ) {
-        runCatching {
+        try {
             val items = bottomNavImpl.itemsList
             val signature = items.joinToString("|") { "${it.first}:${it.second}:${it.third.orEmpty()}" }
             suppressBottomNavListener = true
@@ -899,17 +929,20 @@ abstract class GenericUiFragmentActivity : AppCompatActivity() {
                 }
                 true
             }
+        } catch (_: Throwable) {
         }
     }
 
     private fun requestPostNotificationsPermissionIfNeeded() {
-        runCatching {
-            val declared = runCatching {
+        try {
+            val declared = try {
                 packageManager.getPackageInfo(packageName, PackageManager.GET_PERMISSIONS)
                     .requestedPermissions
                     ?.toSet()
                     .orEmpty()
-            }.getOrDefault(emptySet())
+            } catch (_: Throwable) {
+                emptySet()
+            }
             val missing = mutableListOf<String>()
             if (Build.VERSION.SDK_INT >= 33) {
                 val postNotifications = "android.permission.POST_NOTIFICATIONS"
@@ -933,6 +966,7 @@ abstract class GenericUiFragmentActivity : AppCompatActivity() {
                     requestPermissions(array, 1001)
                 }
             }
+        } catch (_: Throwable) {
         }
     }
 
@@ -941,15 +975,17 @@ abstract class GenericUiFragmentActivity : AppCompatActivity() {
         var depth = 0
         while (current != null && depth < 16) {
             if (current.attachedWindow !== activityWindow || current.hostingWindow !== activityWindow) {
-                runCatching {
+                try {
                     val attachedWinField = Fragment::class.java.getDeclaredField("attachedWindow")
                     attachedWinField.isAccessible = true
                     attachedWinField.set(current, activityWindow)
+                } catch (_: Throwable) {
                 }
-                runCatching {
+                try {
                     val attachedIWinField = Fragment::class.java.getDeclaredField("attachedIWindow")
                     attachedIWinField.isAccessible = true
                     attachedIWinField.set(current, activityWindow)
+                } catch (_: Throwable) {
                 }
             }
             current = (current as? FragmentHostFragment)?.currentFragment

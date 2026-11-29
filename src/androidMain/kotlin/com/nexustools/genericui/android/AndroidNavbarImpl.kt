@@ -23,10 +23,12 @@ class AndroidNavbarImpl : AndroidBaseContainerNativeImpl("com.google.android.mat
     init {
         nativeWidget.attributes["titlePlacement"] = "left"
         nativeWidget.attributes["brandPlacement"] = "left"
-        setFlexDirection(FlexDirection.ROW)
-        setAlignItems(AlignItems.CENTER)
+        styleSnapshot = styleSnapshot.copy(
+            flexDirection = FlexDirection.ROW,
+            alignItems = AlignItems.CENTER
+        )
         explicitGapDp = 8
-        syncAndroidView()
+        syncNativeBootstrapAppearance()
     }
 
     private fun syncBrandAttributes() {

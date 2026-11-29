@@ -25,11 +25,12 @@ class AndroidBottomNavigationBarImpl : AndroidBaseNativeImpl("com.google.android
     override fun syncAndroidView() {
         super.syncAndroidView()
         AndroidViewHandle.runOnMainThread {
-            runCatching {
-                val view = nativeWidget.androidView ?: return@runCatching
+            try {
+                val view = nativeWidget.androidView ?: return@runOnMainThread
                 if (view.visibility != View.GONE) {
                     view.visibility = View.GONE
                 }
+            } catch (_: Throwable) {
             }
         }
     }

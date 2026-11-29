@@ -9,44 +9,29 @@ import com.nexustools.genericui.core.GenericUI
 import com.nexustools.genericui.core.NativeFactory
 import com.nexustools.genericui.style.color.RgbaColor
 import com.nexustools.genericui.style.css.ComputedStyle
+import com.nexustools.genericui.style.css.CssLength
+import com.nexustools.genericui.style.css.CssProperty
+import com.nexustools.genericui.style.css.CssTransitionProperty
 import com.nexustools.genericui.style.transition.CssTimingFunction
 import com.nexustools.genericui.style.transition.CssTransitionSpec
 import com.nexustools.genericui.threading.GenericUiThreading
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
-import kotlin.test.assertTrue
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowChoreographer
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
+import com.nexustools.knode.jest.dsl.expect
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
-class AndroidAnimationAndTransitionTest {
+private class AndroidAnimationAndTransitionTestProvider : java.util.function.Supplier<Any> {
+    override fun get(): Any = jestSuite("AndroidAnimationAndTransitionTest") {
+    lateinit var context: Context
 
-    private lateinit var context: Context
-    private var savedActiveFactory: NativeFactory? = null
+    var savedActiveFactory: NativeFactory? = null
 
-    @BeforeTest
-    fun setUp() {
-        savedActiveFactory = GenericUI.activeFactory
-        ShadowChoreographer.reset()
-        Animator.cancelAllAnimations()
-        Application.current?.dispose()
-        context = RuntimeEnvironment.getApplication()
-        AndroidViewHandle.activeContext = context
-        AndroidPreferenceStoreImpl.applicationContext = context
-    }
-
-    private fun drainLogicAndMainLooper() {
+    fun drainLogicAndMainLooper() {
         shadowOf(context.mainLooper).idle()
         if (GenericUiThreading.isSplitThreadingEnabled) {
             val latch = CountDownLatch(1)
@@ -59,8 +44,20 @@ class AndroidAnimationAndTransitionTest {
         shadowOf(context.mainLooper).idle()
     }
 
-    @AfterTest
-    fun tearDown() {
+    beforeEach {
+
+        savedActiveFactory = GenericUI.activeFactory
+        ShadowChoreographer.reset()
+        Animator.cancelAllAnimations()
+        Application.current?.dispose()
+        context = RuntimeEnvironment.getApplication()
+        AndroidViewHandle.activeContext = context
+        AndroidPreferenceStoreImpl.applicationContext = context
+
+    }
+
+    afterEach {
+
         Animator.cancelAllAnimations()
         Application.current?.dispose()
         shadowOf(context.mainLooper).idle()
@@ -68,16 +65,18 @@ class AndroidAnimationAndTransitionTest {
         AndroidViewHandle.activeContext = null
         AndroidPreferenceStoreImpl.applicationContext = null
         GenericUI.activeFactory = savedActiveFactory
+
     }
 
-    @Test
-    fun robolectricValueAnimatorAndChoreographerDriveProgressAndStopAtIdle() {
+
+    it("robolectricValueAnimatorAndChoreographerDriveProgressAndStopAtIdle") {
+
         val factory = AndroidNativeFactory(context)
         GenericUI.initialize(factory)
 
         val scheduler = factory.createAnimationScheduler() as AndroidAnimationNativeImpl
-        assertTrue(scheduler.getRefreshRateHz() > 0.0)
-        assertFalse(scheduler.isChoreographerFrameScheduled)
+        expect(scheduler.getRefreshRateHz() > 0.0).toBe(true)
+        expect(scheduler.isChoreographerFrameScheduled).toBe(false)
 
         val updates = mutableListOf<Float>()
         var completed = false
@@ -94,85 +93,92 @@ class AndroidAnimationAndTransitionTest {
                 wasCancelled = cancelled
             }
         )
-        assertTrue(handle.isRunning)
+        expect(handle.isRunning).toBe(true)
 
         shadowOf(context.mainLooper).idleFor(250, TimeUnit.MILLISECONDS)
         drainLogicAndMainLooper()
-        assertTrue(updates.isNotEmpty(), "Expected ValueAnimator to emit frame updates")
-        assertTrue(completed, "Expected ValueAnimator completion callback")
-        assertEquals(false, wasCancelled)
-        assertFalse(handle.isRunning)
+        expect(updates.isNotEmpty()).toBe(true)
+        expect(completed).toBe(true)
+        expect(wasCancelled).toEqual(false)
+        expect(handle.isRunning).toBe(false)
 
         // Verify Choreographer VBlank lifecycle directly on AndroidAnimationNativeImpl
         var vblankTicks = 0
         val watcherId = scheduler.watchVBlank { _, _, _ -> vblankTicks++ }
-        assertTrue(scheduler.isChoreographerFrameScheduled)
+        expect(scheduler.isChoreographerFrameScheduled).toBe(true)
         shadowOf(context.mainLooper).idleFor(60, TimeUnit.MILLISECONDS)
-        assertTrue(vblankTicks > 0, "Expected Choreographer to drive VBlank watcher ticks")
+        expect(vblankTicks > 0).toBe(true)
         scheduler.unwatchVBlank(watcherId)
-        assertFalse(scheduler.isChoreographerFrameScheduled)
+        expect(scheduler.isChoreographerFrameScheduled).toBe(false)
         val countAtUnwatch = vblankTicks
         shadowOf(context.mainLooper).idleFor(60, TimeUnit.MILLISECONDS)
-        assertEquals(countAtUnwatch, vblankTicks, "Expected zero VBlank ticks after unwatch")
+        expect(vblankTicks).toEqual(countAtUnwatch)
         scheduler.dispose()
+
     }
 
-    @Test
-    fun androidBaseNativeImplAnimatesOpacityAndTransformWithoutPrematureSnapAndRejectsUnhandledProps() {
+
+    it("androidBaseNativeImplAnimatesOpacityAndTransformWithoutPrematureSnapAndRejectsUnhandledProps") {
+
         val impl = AndroidContainerImpl()
         val view = impl.nativeWidget.androidView
-        assertNotNull(view)
-        impl.setOpacity(1f)
-        assertEquals(1f, view.alpha)
+        expect(view).toBeNotNull(); if (view == null) throw AssertionError("Expected view to be non-null")
+        impl.applyOpacityInternal(1f)
+        expect(view.alpha).toEqual(1f)
 
         var opacityCompleted = false
         val handledOpacity = impl.runNativeTransition(
             property = "opacity",
             fromValue = "1.0",
             toValue = "0.0",
-            spec = CssTransitionSpec("opacity", 160f, CssTimingFunction(0.4f, 0f, 0.2f, 1f), delayMs = 40f),
+            spec = CssTransitionSpec(
+                CssTransitionProperty.Property(CssProperty.OPACITY),
+                CssLength.ms(160f),
+                CssTimingFunction(0.4f, 0f, 0.2f, 1f),
+                delay = CssLength.ms(40f)
+            ),
             onComplete = { opacityCompleted = true }
         )
-        assertTrue(handledOpacity)
+        expect(handledOpacity).toBe(true)
 
-        // AbstractComponent invokes setOpacity(target) immediately after runNativeTransition; must not snap view.alpha
-        impl.setOpacity(0f)
-        assertEquals(1f, view.alpha, "Android View.alpha must not snap to 0f before delayed transition begins")
+        // applyComponentStyle invokes applyOpacityInternal(target) immediately after runNativeTransition; must not snap view.alpha
+        impl.applyOpacityInternal(0f)
+        expect(kotlin.math.abs(view.alpha - 1f) <= 0.001f).toBe(true)
 
         var transformCompleted = false
         val handledTransform = impl.runNativeTransition(
             property = "transform",
             fromValue = "none",
             toValue = "translate(30px, 15px) scale(1.5, 1.5) rotate(45deg)",
-            spec = CssTransitionSpec("transform", 160f, CssTimingFunction.EASE_OUT),
+            spec = CssTransitionSpec(CssTransitionProperty.Property(CssProperty.TRANSFORM), CssLength.ms(160f), CssTimingFunction.EASE_OUT),
             onComplete = { transformCompleted = true }
         )
-        assertTrue(handledTransform)
+        expect(handledTransform).toBe(true)
 
         // Unhandled properties must return false so CssTransitionController handles them
-        assertFalse(
-            impl.runNativeTransition(
+        expect(impl.runNativeTransition(
                 property = "background-color",
                 fromValue = "rgb(255, 0, 0)",
                 toValue = "rgb(0, 0, 255)",
-                spec = CssTransitionSpec("background-color", 150f, CssTimingFunction.LINEAR),
+                spec = CssTransitionSpec(CssTransitionProperty.Property(CssProperty.BACKGROUND_COLOR), CssLength.ms(150f), CssTimingFunction.LINEAR),
                 onComplete = {}
-            )
-        )
+            )).toBe(false)
 
         shadowOf(context.mainLooper).idleFor(300, TimeUnit.MILLISECONDS)
-        assertTrue(opacityCompleted, "Expected opacity transition completion")
-        assertTrue(transformCompleted, "Expected transform transition completion")
-        assertEquals(0f, view.alpha, 0.01f)
-        assertEquals(30f, view.translationX, 0.5f)
-        assertEquals(15f, view.translationY, 0.5f)
-        assertEquals(1.5f, view.scaleX, 0.01f)
-        assertEquals(45f, view.rotation, 0.5f)
+        expect(opacityCompleted).toBe(true)
+        expect(transformCompleted).toBe(true)
+        expect(kotlin.math.abs((view.alpha) - (0f)) <= (0.01f)).toBe(true)
+        expect(kotlin.math.abs((view.translationX) - (30f)) <= (0.5f)).toBe(true)
+        expect(kotlin.math.abs((view.translationY) - (15f)) <= (0.5f)).toBe(true)
+        expect(kotlin.math.abs((view.scaleX) - (1.5f)) <= (0.01f)).toBe(true)
+        expect(kotlin.math.abs((view.rotation) - (45f)) <= (0.5f)).toBe(true)
         impl.dispose()
+
     }
 
-    @Test
-    fun cssTransitionControllerFallsBackForNonNativePropertyWithAndroidFactory() {
+
+    it("cssTransitionControllerFallsBackForNonNativePropertyWithAndroidFactory") {
+
         ShadowChoreographer.setPaused(true)
         val factory = AndroidNativeFactory(context)
         GenericUI.initialize(factory)
@@ -190,30 +196,35 @@ class AndroidAnimationAndTransitionTest {
                 next = ComputedStyle(backgroundColor = RgbaColor.BLUE)
             )
             drainLogicAndMainLooper()
-            assertTrue(comp.transitionController.hasActiveSoftwareTransition("background-color"))
+            expect(comp.transitionController.hasActiveSoftwareTransition("background-color")).toBe(true)
 
             Animator.advanceTimeBy(100.0)
             drainLogicAndMainLooper()
             val mid = comp.transitionController.currentFrameState.backgroundColor
+            expect(mid).toBeNotNull(); if (mid == null) throw AssertionError("Expected non-null midpoint backgroundColor")
             val expectedMidR = (RgbaColor.RED.r + RgbaColor.BLUE.r) / 2
             val expectedMidB = (RgbaColor.RED.b + RgbaColor.BLUE.b) / 2
-            assertTrue(
-                mid != null &&
-                    kotlin.math.abs(mid.r - expectedMidR) <= 25 &&
-                    kotlin.math.abs(mid.b - expectedMidB) <= 25,
-                "Expected midpoint blended background-color near ($expectedMidR, ..., $expectedMidB), got $mid"
-            )
+            expect(kotlin.math.abs(mid.r - expectedMidR) <= 25 && kotlin.math.abs(mid.b - expectedMidB) <= 25).toBe(true)
 
             Animator.flushAll()
             drainLogicAndMainLooper()
-            assertFalse(comp.transitionController.hasActiveSoftwareTransition("background-color"))
-            assertEquals(RgbaColor.BLUE, comp.transitionController.currentFrameState.backgroundColor)
+            expect(comp.transitionController.hasActiveSoftwareTransition("background-color")).toBe(false)
+            expect(comp.transitionController.currentFrameState.backgroundColor).toEqual(RgbaColor.BLUE)
         } finally {
             Animator.cancelAllAnimations()
-            runCatching { comp.dispose() }
-            runCatching { window.close() }
-            runCatching { window.dispose() }
+            try { comp.dispose() } catch (_: Throwable) {}
+            try { window.close() } catch (_: Throwable) {}
+            try { window.dispose() } catch (_: Throwable) {}
             shadowOf(context.mainLooper).idle()
         }
+
+    }
     }
 }
+
+@JestSuite
+val androidAnimationAndTransitionSuite: JestSuiteNode = MobileRobolectricJestSandbox.suite(
+    name = "AndroidAnimationAndTransitionTest",
+    providerClassName = AndroidAnimationAndTransitionTestProvider::class.java.name,
+    sdk = 35
+)

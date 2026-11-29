@@ -27,7 +27,6 @@ import com.nexustools.genericui.nativeimpl.form.RangeSliderNativeImpl
 import com.nexustools.genericui.nativeimpl.form.SelectNativeImpl
 import com.nexustools.genericui.nativeimpl.form.StyledTextInputNativeImpl
 import com.nexustools.genericui.nativeimpl.form.TextInputNativeImpl
-import com.nexustools.genericui.nativeimpl.io.FileSystemNativeImpl
 import com.nexustools.genericui.nativeimpl.layout.ContainerNativeImpl
 import com.nexustools.genericui.nativeimpl.layout.DividerNativeImpl
 import com.nexustools.genericui.nativeimpl.layout.ScrollViewNativeImpl
@@ -38,10 +37,6 @@ import com.nexustools.genericui.nativeimpl.lazy.LazyListNativeImpl
 import com.nexustools.genericui.nativeimpl.lazy.TreeViewNativeImpl
 import com.nexustools.genericui.nativeimpl.navigation.BottomNavigationBarNativeImpl
 import com.nexustools.genericui.nativeimpl.navigation.NavbarNativeImpl
-import com.nexustools.genericui.nativeimpl.net.HttpClientNativeImpl
-import com.nexustools.genericui.nativeimpl.net.TcpSocketNativeImpl
-import com.nexustools.genericui.nativeimpl.net.UdpSocketNativeImpl
-import com.nexustools.genericui.nativeimpl.net.WebSocketNativeImpl
 import com.nexustools.genericui.nativeimpl.overlay.PopoverNativeImpl
 import com.nexustools.genericui.nativeimpl.shell.ApplicationNativeImpl
 import com.nexustools.genericui.nativeimpl.shell.ContextMenuNativeImpl
@@ -53,6 +48,10 @@ import com.nexustools.genericui.nativeimpl.system.AnimationNativeImpl
 import com.nexustools.genericui.nativeimpl.system.DatabaseNativeImpl
 import com.nexustools.genericui.nativeimpl.system.NetworkMonitorNativeImpl
 import com.nexustools.genericui.nativeimpl.system.NotificationManagerNativeImpl
+import com.nexustools.genericui.system.SystemKNodeBootstrap
+import com.nexustools.knode.jvm.KNodeJvmRuntime
+import com.nexustools.knode.loop.KNodeEventLoop
+import com.nexustools.knode.mobile.android.KNodeAndroidRuntime
 import com.nexustools.genericui.nativeimpl.system.PermissionManagerNativeImpl
 import com.nexustools.genericui.nativeimpl.system.PreferenceStoreNativeImpl
 import com.nexustools.genericui.nativeimpl.system.SystemTrayNativeImpl
@@ -80,11 +79,13 @@ class AndroidNativeFactory(
     override val backendTarget: BackendTarget = BackendTarget.Android
     override val layoutFactory: LayoutFactory = MobileLayoutFactory
     override val displayDensityScale: Float
-        get() = runCatching {
+        get() = try {
             AndroidViewHandle.activeContext?.resources?.displayMetrics?.density
                 ?: context?.resources?.displayMetrics?.density
                 ?: android.content.res.Resources.getSystem().displayMetrics.density
-        }.getOrNull()?.takeIf { it > 0f } ?: 1f
+        } catch (_: Throwable) {
+            null
+        }?.takeIf { it > 0f } ?: 1f
 
     override val defaultTitleCapabilities: com.nexustools.genericui.window.TitleCapabilities =
         com.nexustools.genericui.window.TitleCapabilities(
@@ -104,9 +105,6 @@ class AndroidNativeFactory(
     override val supportsToolModalWindows: Boolean = false
     override val supportsServices: Boolean = true
     override val supportsSystemTray: Boolean = false
-
-    override fun supportsTcp(): Boolean = true
-    override fun supportsUdp(): Boolean = true
 
     private fun resolvedContext(): android.content.Context? =
         context ?: AndroidPreferenceStoreImpl.applicationContext ?: AndroidViewHandle.activeContext
@@ -208,8 +206,6 @@ class AndroidNativeFactory(
             isCache = true,
             context = resolvedContext()
         )
-    override fun createFileSystem(): FileSystemNativeImpl =
-        AndroidFileSystemNativeImpl(context = resolvedContext())
     override fun createDatabase(
         databaseName: String,
         filePath: String?,
@@ -223,9 +219,13 @@ class AndroidNativeFactory(
     override fun createResourceResolver(): com.nexustools.genericui.resources.ResourceResolverNativeImpl =
         AndroidResourceResolverImpl(context)
 
-    // Async Networking (TCP, UDP, HTTP/HTTPS, WebSocket)
-    override fun createTcpSocket(): TcpSocketNativeImpl = AndroidTcpSocketNativeImpl()
-    override fun createUdpSocket(): UdpSocketNativeImpl = AndroidUdpSocketNativeImpl()
-    override fun createHttpClient(): HttpClientNativeImpl = AndroidHttpClientNativeImpl()
-    override fun createWebSocket(): WebSocketNativeImpl = AndroidWebSocketNativeImpl()
+    override fun configureKNodeRuntime(eventLoop: KNodeEventLoop) {
+        val ctx = resolvedContext()
+        if (ctx != null) {
+            KNodeAndroidRuntime.init(ctx, eventLoop = eventLoop, lazyDynamicLoading = false)
+        } else {
+            KNodeJvmRuntime.install(eventLoop = eventLoop, lazyDynamicLoading = false)
+        }
+        SystemKNodeBootstrap.ensureDefaultModulesRegistered()
+    }
 }

@@ -264,13 +264,14 @@ class IpadosWindowImpl(
         if (!scene.respondsToSelector(sel_registerName("requestGeometryUpdateWithPreferences:errorHandler:"))) {
             return
         }
-        runCatching {
+        try {
             val prefs = if (unconstrained) {
                 UIWindowSceneGeometryPreferencesIOS(interfaceOrientations = UIInterfaceOrientationMaskAll)
             } else {
                 UIWindowSceneGeometryPreferencesIOS()
             }
             scene.requestGeometryUpdateWithPreferences(prefs, errorHandler = { _ -> })
+        } catch (_: Throwable) {
         }
     }
 
@@ -314,7 +315,11 @@ class IpadosWindowImpl(
         val items = mutableListOf<UIBarButtonItem>()
         for (comp in components) {
             if (!comp.isVisible) continue
-            val impl = runCatching { comp.ensureNativeImpl() }.getOrNull()
+            val impl = try {
+                comp.ensureNativeImpl()
+            } catch (_: Throwable) {
+                null
+            }
             val view = (impl?.nativeWidget as? UikitViewHandle)?.uiView ?: continue
             items += UIBarButtonItem(customView = view)
         }

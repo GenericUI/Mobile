@@ -28,7 +28,12 @@ open class GenericUiAndroidApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        initializeGenericUi(runCatching { applicationContext }.getOrNull() ?: this)
+        val appCtx = try {
+            applicationContext
+        } catch (_: Throwable) {
+            null
+        }
+        initializeGenericUi(appCtx ?: this)
         AndroidExtensionRuntimeBridge.notifyApplicationCreate(this)
     }
 
@@ -37,7 +42,11 @@ open class GenericUiAndroidApplication : Application() {
      * Can also be invoked directly in unit tests without requiring the Android framework runtime.
      */
     fun initializeGenericUi(context: Context? = null) {
-        val resolvedContext = context ?: runCatching { applicationContext }.getOrNull()
+        val resolvedContext = context ?: try {
+            applicationContext
+        } catch (_: Throwable) {
+            null
+        }
         if (resolvedContext != null) {
             AndroidViewHandle.activeContext = resolvedContext
             AndroidPreferenceStoreImpl.applicationContext = resolvedContext

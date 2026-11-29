@@ -132,13 +132,14 @@ class AndroidDockWindowImpl : AndroidBaseContainerNativeImpl("android.widget.Fra
     override fun setWindowBounds(bounds: Rect) {
         nativeWidget.bounds = bounds
         AndroidViewHandle.runOnMainThread {
-            runCatching {
+            try {
                 popupWindow?.takeIf { it.isShowing }?.update(
                     AndroidViewHandle.dpToPx(bounds.x),
                     AndroidViewHandle.dpToPx(bounds.y),
                     AndroidViewHandle.dpToPx(bounds.width.coerceAtLeast(180)),
                     AndroidViewHandle.dpToPx(bounds.height.coerceAtLeast(120))
                 )
+            } catch (_: Throwable) {
             }
         }
     }
@@ -147,10 +148,10 @@ class AndroidDockWindowImpl : AndroidBaseContainerNativeImpl("android.widget.Fra
         setVisible(true)
         bringToFront()
         AndroidViewHandle.runOnMainThread {
-            runCatching {
-                val hostActivity = AndroidActivityRegistry.resolveActiveActivity() ?: return@runCatching
-                val anchor = hostActivity.window?.decorView ?: return@runCatching
-                val contentRoot = ensureAndroidView(hostActivity) ?: return@runCatching
+            try {
+                val hostActivity = AndroidActivityRegistry.resolveActiveActivity() ?: return@runOnMainThread
+                val anchor = hostActivity.window?.decorView ?: return@runOnMainThread
+                val contentRoot = ensureAndroidView(hostActivity) ?: return@runOnMainThread
                 (contentRoot.parent as? ViewGroup)?.removeView(contentRoot)
 
                 val wPx = AndroidViewHandle.dpToPx(nativeWidget.bounds.width.takeIf { it > 0 } ?: 260)
@@ -170,6 +171,7 @@ class AndroidDockWindowImpl : AndroidBaseContainerNativeImpl("android.widget.Fra
                     popupWindow = pw
                     pw.showAtLocation(anchor, Gravity.TOP or Gravity.START, xPx, yPx)
                 }
+            } catch (_: Throwable) {
             }
         }
     }
@@ -177,8 +179,9 @@ class AndroidDockWindowImpl : AndroidBaseContainerNativeImpl("android.widget.Fra
     override fun hideDockWindow() {
         setVisible(false)
         AndroidViewHandle.runOnMainThread {
-            runCatching {
+            try {
                 popupWindow?.dismiss()
+            } catch (_: Throwable) {
             }
             popupWindow = null
         }
@@ -199,7 +202,10 @@ class AndroidDockWindowImpl : AndroidBaseContainerNativeImpl("android.widget.Fra
     }
 
     override fun dispose() {
-        runCatching { popupWindow?.dismiss() }
+        try {
+            popupWindow?.dismiss()
+        } catch (_: Throwable) {
+        }
         popupWindow = null
         closeListener = null
         super.dispose()

@@ -57,11 +57,12 @@ class AndroidDockAreaImpl : AndroidBaseContainerNativeImpl("android.widget.Linea
     override fun syncAndroidView() {
         super.syncAndroidView()
         AndroidViewHandle.runOnMainThread {
-            runCatching {
+            try {
                 areaHostView?.let { host ->
                     applyDockOrientation(host)
                     host.visibility = if (collapsed) View.GONE else View.VISIBLE
                 }
+            } catch (_: Throwable) {
             }
         }
     }

@@ -59,12 +59,16 @@ open class AndroidTextInputImpl(
     private fun resolveMaterialContext(context: Context, isDark: Boolean): Context {
         val tv = TypedValue()
         val theme = context.theme
-        val hasAppCompat = runCatching {
+        val hasAppCompat = try {
             theme.resolveAttribute(androidx.appcompat.R.attr.colorPrimary, tv, true)
-        }.getOrDefault(false)
-        val hasMaterial = runCatching {
+        } catch (_: Throwable) {
+            false
+        }
+        val hasMaterial = try {
             theme.resolveAttribute(com.google.android.material.R.attr.colorPrimaryVariant, tv, true)
-        }.getOrDefault(false)
+        } catch (_: Throwable) {
+            false
+        }
         if (hasAppCompat && hasMaterial) {
             return context
         }
@@ -140,7 +144,7 @@ open class AndroidTextInputImpl(
             container.removeAllViews()
 
             if (wantLabeled) {
-                val matResult = runCatching {
+                val nextLabeled = try {
                     val matCtx = resolveMaterialContext(container.context, isDark)
                     val til = textInputLayout ?: TextInputLayout(matCtx).also { layout ->
                         layout.boxBackgroundMode = TextInputLayout.BOX_BACKGROUND_OUTLINE
@@ -171,8 +175,10 @@ open class AndroidTextInputImpl(
                     )
                     isShowingLabeledMode = true
                     edit
+                } catch (_: Throwable) {
+                    null
                 }
-                matResult.getOrElse {
+                nextLabeled ?: run {
                     val bare = obtainBareEditText(container.context)
                     (bare.parent as? ViewGroup)?.removeView(bare)
                     container.addView(
@@ -213,7 +219,10 @@ open class AndroidTextInputImpl(
         }
         val textLen = nextEditText.text?.length ?: 0
         if (prevSelStart in 0..textLen && prevSelEnd in 0..textLen) {
-            runCatching { nextEditText.setSelection(prevSelStart, prevSelEnd) }
+            try {
+                nextEditText.setSelection(prevSelStart, prevSelEnd)
+            } catch (_: Throwable) {
+            }
         }
         if (prevFocus && isEnabled() && isFocusable() && !readOnlyState) {
             applyAndroidFocusToTarget(nextEditText, true)
@@ -228,7 +237,7 @@ open class AndroidTextInputImpl(
     override fun setValue(value: String) {
         nativeWidget.text = value
         AndroidViewHandle.runOnMainThread {
-            runCatching {
+            try {
                 val editText = activeEditText
                 if (editText != null && editText.text?.toString() != value) {
                     suppressTextWatcher = true
@@ -239,6 +248,7 @@ open class AndroidTextInputImpl(
                         suppressTextWatcher = false
                     }
                 }
+            } catch (_: Throwable) {
             }
         }
         onValueChangedListener?.invoke(value)
@@ -375,8 +385,8 @@ open class AndroidTextInputImpl(
         super.syncAndroidView()
         if (!initialized) return
         AndroidViewHandle.runOnMainThread {
-            runCatching {
-                val container = nativeWidget.androidView as? FrameLayout ?: return@runCatching
+            try {
+                val container = nativeWidget.androidView as? FrameLayout ?: return@runOnMainThread
                 val isDark = AndroidViewHandle.isDarkTheme()
                 val wantLabeled = !labelText.isNullOrBlank()
                 val editText = ensureActiveEditText(container, wantLabeled, isDark)
@@ -430,6 +440,7 @@ open class AndroidTextInputImpl(
                     editText.clearFocus()
                 }
                 onAfterSyncAndroidView(container, editText)
+            } catch (_: Throwable) {
             }
         }
     }

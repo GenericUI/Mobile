@@ -21,17 +21,18 @@ class AndroidNotificationManagerImpl : NotificationManagerNativeImpl {
     override fun registerChannel(channel: NotificationChannel) {
         channels.removeAll { it.id == channel.id }
         channels.add(channel)
-        runCatching {
-            val ctx = AndroidViewHandle.activeContext ?: return@runCatching
+        try {
+            val ctx = AndroidViewHandle.activeContext ?: return
             ensureAndroidChannel(ctx, channel)
+        } catch (_: Throwable) {
         }
     }
 
     override fun showNotification(notification: Notification, onActionClicked: ((String) -> Unit)?) {
         activeNotifications.removeAll { it.id == notification.id }
         activeNotifications.add(notification)
-        runCatching {
-            val ctx = AndroidViewHandle.activeContext ?: return@runCatching
+        try {
+            val ctx = AndroidViewHandle.activeContext ?: return
             val channel = channels.firstOrNull { it.id == notification.channelId }
                 ?: NotificationChannel(
                     id = notification.channelId,
@@ -66,22 +67,25 @@ class AndroidNotificationManagerImpl : NotificationManagerNativeImpl {
                 .setContentIntent(contentPendingIntent)
 
             NotificationManagerCompat.from(ctx).notify(notification.id.hashCode(), builder.build())
+        } catch (_: Throwable) {
         }
     }
 
     override fun cancelNotification(notificationId: String) {
         activeNotifications.removeAll { it.id == notificationId }
-        runCatching {
-            val ctx = AndroidViewHandle.activeContext ?: return@runCatching
+        try {
+            val ctx = AndroidViewHandle.activeContext ?: return
             NotificationManagerCompat.from(ctx).cancel(notificationId.hashCode())
+        } catch (_: Throwable) {
         }
     }
 
     override fun dispose() {
         activeNotifications.clear()
-        runCatching {
-            val ctx = AndroidViewHandle.activeContext ?: return@runCatching
+        try {
+            val ctx = AndroidViewHandle.activeContext ?: return
             NotificationManagerCompat.from(ctx).cancelAll()
+        } catch (_: Throwable) {
         }
     }
 
@@ -109,18 +113,24 @@ class AndroidNotificationManagerImpl : NotificationManagerNativeImpl {
                 .removePrefix("@drawable/")
                 .substringAfterLast('/')
                 .substringBeforeLast('.')
-            val id = runCatching {
+            val id = try {
                 context.resources.getIdentifier(cleanName, "drawable", context.packageName)
-            }.getOrDefault(0)
+            } catch (_: Throwable) {
+                0
+            }
             if (id != 0) return id
         }
-        val notifIconId = runCatching {
+        val notifIconId = try {
             context.resources.getIdentifier("ic_notification", "drawable", context.packageName)
-        }.getOrDefault(0)
+        } catch (_: Throwable) {
+            0
+        }
         if (notifIconId != 0) return notifIconId
-        val appIconId = runCatching {
+        val appIconId = try {
             context.resources.getIdentifier("icon", "drawable", context.packageName)
-        }.getOrDefault(0)
+        } catch (_: Throwable) {
+            0
+        }
         if (appIconId != 0) return appIconId
         val pkgIcon = context.applicationInfo?.icon ?: 0
         if (pkgIcon != 0) return pkgIcon

@@ -56,12 +56,16 @@ class AndroidTabContainerImpl : AndroidBaseContainerNativeImpl("com.google.andro
     private fun resolveMaterialContext(context: Context, isDark: Boolean): Context {
         val tv = TypedValue()
         val theme = context.theme
-        val hasAppCompat = runCatching {
+        val hasAppCompat = try {
             theme.resolveAttribute(androidx.appcompat.R.attr.colorPrimary, tv, true)
-        }.getOrDefault(false)
-        val hasMaterial = runCatching {
+        } catch (_: Throwable) {
+            false
+        }
+        val hasMaterial = try {
             theme.resolveAttribute(com.google.android.material.R.attr.colorPrimaryVariant, tv, true)
-        }.getOrDefault(false)
+        } catch (_: Throwable) {
+            false
+        }
         if (hasAppCompat && hasMaterial) {
             return context
         }
@@ -279,8 +283,9 @@ class AndroidTabContainerImpl : AndroidBaseContainerNativeImpl("com.google.andro
         tabPositionVal = position
         nativeWidget.attributes["tabPosition"] = position.name
         AndroidViewHandle.runOnMainThread {
-            runCatching {
+            try {
                 rootLayout?.let { assembleRootChildren(it) }
+            } catch (_: Throwable) {
             }
         }
     }
@@ -334,8 +339,9 @@ class AndroidTabContainerImpl : AndroidBaseContainerNativeImpl("com.google.andro
             (impl as? AndroidTabImpl)?.setSelectedNative(idx == selectedIndexVal)
         }
         AndroidViewHandle.runOnMainThread {
-            runCatching {
+            try {
                 hideTabPlaceholderViews()
+            } catch (_: Throwable) {
             }
             rebuildMaterialTabs()
         }
@@ -343,9 +349,9 @@ class AndroidTabContainerImpl : AndroidBaseContainerNativeImpl("com.google.andro
 
     private fun rebuildMaterialTabs() {
         AndroidViewHandle.runOnMainThread {
-            runCatching {
-                val layout = tabLayout ?: return@runCatching
-                val ctx = layout.context ?: return@runCatching
+            try {
+                val layout = tabLayout ?: return@runOnMainThread
+                val ctx = layout.context ?: return@runOnMainThread
                 val isDark = AndroidViewHandle.isDarkTheme()
                 headerBottomBorder?.setBackgroundColor(if (isDark) 0xFF2A2B36.toInt() else 0xFFD0D5DD.toInt())
 
@@ -421,14 +427,18 @@ class AndroidTabContainerImpl : AndroidBaseContainerNativeImpl("com.google.andro
 
                         val bText = androidTab?.badgeTextVal
                         if (!bText.isNullOrEmpty()) {
-                            runCatching {
+                            try {
                                 tab.orCreateBadge.apply {
                                     isVisible = true
                                     text = bText
                                 }
+                            } catch (_: Throwable) {
                             }
                         } else {
-                            runCatching { tab.removeBadge() }
+                            try {
+                                tab.removeBadge()
+                            } catch (_: Throwable) {
+                            }
                         }
 
                         layout.addTab(tab, i == selectedIndexVal)
@@ -442,6 +452,7 @@ class AndroidTabContainerImpl : AndroidBaseContainerNativeImpl("com.google.andro
                 } finally {
                     suppressTabSelectionCallback = false
                 }
+            } catch (_: Throwable) {
             }
         }
     }
@@ -548,7 +559,7 @@ class AndroidTabContainerImpl : AndroidBaseContainerNativeImpl("com.google.andro
             editTv.setOnFocusChangeListener { _, hasFocus ->
                 if (!hasFocus) finishEdit()
             }
-            val detector = runCatching {
+            val detector = try {
                 GestureDetector(ctx, object : GestureDetector.SimpleOnGestureListener() {
                     override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
                         setSelectedTabIndex(index, false)
@@ -569,7 +580,9 @@ class AndroidTabContainerImpl : AndroidBaseContainerNativeImpl("com.google.andro
                         return true
                     }
                 })
-            }.getOrNull()
+            } catch (_: Throwable) {
+                null
+            }
             titleTv.setOnTouchListener { _, event ->
                 detector?.onTouchEvent(event) ?: false
             }
@@ -630,7 +643,10 @@ class AndroidTabContainerImpl : AndroidBaseContainerNativeImpl("com.google.andro
     override fun ensureAndroidView(context: Context?): View? {
         val view = super.ensureAndroidView(context)
         AndroidViewHandle.runOnMainThread {
-            runCatching { hideTabPlaceholderViews() }
+            try {
+                hideTabPlaceholderViews()
+            } catch (_: Throwable) {
+            }
         }
         return view
     }
@@ -638,7 +654,10 @@ class AndroidTabContainerImpl : AndroidBaseContainerNativeImpl("com.google.andro
     override fun syncAndroidView() {
         super.syncAndroidView()
         AndroidViewHandle.runOnMainThread {
-            runCatching { hideTabPlaceholderViews() }
+            try {
+                hideTabPlaceholderViews()
+            } catch (_: Throwable) {
+            }
         }
         rebuildMaterialTabs()
     }

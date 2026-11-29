@@ -107,11 +107,11 @@ class AndroidContextMenuImpl : AndroidBaseContainerNativeImpl("androidx.appcompa
         setVisible(true)
 
         AndroidViewHandle.runOnMainThread {
-            runCatching {
+            try {
                 val anchorView = (anchor?.nativeWidget as? AndroidViewHandle)?.androidView
                     ?: AndroidFileBrowserDialogImpl.activeHostActivity?.window?.decorView
-                    ?: return@runCatching
-                val ctx = anchorView.context ?: AndroidViewHandle.activeContext ?: return@runCatching
+                    ?: return@runOnMainThread
+                val ctx = anchorView.context ?: AndroidViewHandle.activeContext ?: return@runOnMainThread
                 val popup = PopupMenu(ctx, anchorView)
                 childItems.forEachIndexed { idx, child ->
                     when (child) {
@@ -139,6 +139,7 @@ class AndroidContextMenuImpl : AndroidBaseContainerNativeImpl("androidx.appcompa
                 }
                 activePopupMenu = popup
                 popup.show()
+            } catch (_: Throwable) {
             }
         }
     }
@@ -147,9 +148,10 @@ class AndroidContextMenuImpl : AndroidBaseContainerNativeImpl("androidx.appcompa
         isPopupShowing = false
         setVisible(false)
         AndroidViewHandle.runOnMainThread {
-            runCatching {
+            try {
                 activePopupMenu?.dismiss()
                 activePopupMenu = null
+            } catch (_: Throwable) {
             }
         }
     }

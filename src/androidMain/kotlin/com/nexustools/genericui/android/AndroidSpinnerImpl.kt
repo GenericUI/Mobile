@@ -37,10 +37,11 @@ class AndroidSpinnerImpl : AndroidBaseNativeImpl("com.google.android.material.pr
     override fun syncAndroidView() {
         super.syncAndroidView()
         AndroidViewHandle.runOnMainThread {
-            runCatching {
-                val pb = nativeWidget.androidView as? ProgressBar ?: return@runCatching
+            try {
+                val pb = nativeWidget.androidView as? ProgressBar ?: return@runOnMainThread
                 pb.isIndeterminate = true
                 pb.indeterminateTintList = null
+            } catch (_: Throwable) {
             }
         }
     }

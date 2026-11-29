@@ -49,9 +49,9 @@ class AndroidTableImpl : AndroidBaseContainerNativeImpl("android.widget.TableLay
 
     private fun rebuildTableViews() {
         if (childNativeImpls.isNotEmpty()) return
-        runCatching {
-            val container = nativeWidget.androidView as? ViewGroup ?: return@runCatching
-            val ctx = container.context ?: return@runCatching
+        try {
+            val container = nativeWidget.androidView as? ViewGroup ?: return
+            val ctx = container.context ?: return
             container.removeAllViews()
             val isDark = AndroidViewHandle.isDarkTheme()
             val textArgb = if (isDark) 0xFFECEFF4.toInt() else 0xFF1C1B1F.toInt()
@@ -97,6 +97,7 @@ class AndroidTableImpl : AndroidBaseContainerNativeImpl("android.widget.TableLay
                 }
                 container.addView(dRow, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             }
+        } catch (_: Throwable) {
         }
     }
 }

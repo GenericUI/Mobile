@@ -33,7 +33,11 @@ class AndroidApplicationImpl : ApplicationNativeImpl<AndroidViewHandle> {
     }
 
     fun invokeLater(task: () -> Unit) {
-        val looper = runCatching { android.os.Looper.getMainLooper() }.getOrNull()
+        val looper = try {
+            android.os.Looper.getMainLooper()
+        } catch (_: Throwable) {
+            null
+        }
         if (looper != null) {
             AndroidViewHandle.runOnMainThread(task)
         } else {
@@ -53,8 +57,9 @@ class AndroidApplicationImpl : ApplicationNativeImpl<AndroidViewHandle> {
         nativeApplication.attributes["nightMode"] = nightMode.toString()
         nativeApplication.attributes["resolvedTheme"] = resolved.name
         applyThemeConfigToSystemBars(themeConfig, resolved == ThemeMode.DARK)
-        runCatching {
+        try {
             AppCompatDelegate.setDefaultNightMode(nightMode)
+        } catch (_: Throwable) {
         }
     }
 
@@ -102,12 +107,13 @@ class AndroidApplicationImpl : ApplicationNativeImpl<AndroidViewHandle> {
         nativeApplication.attributes["statusBarColor"] = themeColor ?: (colors.statusBar?.toHex() ?: surfaceHex)
         nativeApplication.attributes["navigationBarColor"] = surfaceHex
         nativeApplication.attributes["taskDescriptionColor"] = primaryHex
-        runCatching {
-            val activity = AndroidViewHandle.activeContext as? Activity ?: return@runCatching
+        try {
+            val activity = AndroidViewHandle.activeContext as? Activity ?: return
             activity.window?.statusBarColor = (colors.statusBar ?: surface).toArgbInt()
             activity.window?.navigationBarColor = surface.toArgbInt()
             @Suppress("DEPRECATION")
             activity.setTaskDescription(ActivityManager.TaskDescription(null, null, primary.toArgbInt()))
+        } catch (_: Throwable) {
         }
     }
 
@@ -131,7 +137,11 @@ class AndroidApplicationImpl : ApplicationNativeImpl<AndroidViewHandle> {
         fun detectAndroidSystemTheme(): ThemeMode {
             val ctx = AndroidViewHandle.activeContext ?: AndroidPreferenceStoreImpl.applicationContext
             if (ctx != null) {
-                val uiMode = runCatching { ctx.resources?.configuration?.uiMode ?: 0 }.getOrDefault(0)
+                val uiMode = try {
+                    ctx.resources?.configuration?.uiMode ?: 0
+                } catch (_: Throwable) {
+                    0
+                }
                 val nightBits = uiMode and Configuration.UI_MODE_NIGHT_MASK
                 if (nightBits == Configuration.UI_MODE_NIGHT_NO) return ThemeMode.LIGHT
                 if (nightBits == Configuration.UI_MODE_NIGHT_YES) return ThemeMode.DARK

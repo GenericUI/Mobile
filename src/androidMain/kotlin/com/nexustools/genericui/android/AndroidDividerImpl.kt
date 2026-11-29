@@ -21,8 +21,8 @@ class AndroidDividerImpl : AndroidBaseNativeImpl("com.google.android.material.di
 
     override fun syncAndroidView() {
         super.syncAndroidView()
-        runCatching {
-            val view = nativeWidget.androidView ?: return@runCatching
+        try {
+            val view = nativeWidget.androidView ?: return
             val isDark = AndroidViewHandle.isDarkTheme()
             val colorArgb = customStyleBackgroundColor?.toArgbInt()
                 ?: customStyleBorderColor?.toArgbInt()
@@ -30,6 +30,7 @@ class AndroidDividerImpl : AndroidBaseNativeImpl("com.google.android.material.di
             view.setBackgroundColor(colorArgb)
             val hPx = AndroidViewHandle.dpToPx(1).coerceAtLeast(1)
             view.minimumHeight = hPx
+        } catch (_: Throwable) {
         }
     }
 }

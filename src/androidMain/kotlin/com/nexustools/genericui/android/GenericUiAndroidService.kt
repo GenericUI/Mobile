@@ -51,7 +51,12 @@ abstract class GenericUiAndroidService : Service() {
      * Ensures [GenericUI.activeFactory] is initialized with [AndroidNativeFactory].
      */
     fun ensureGenericUiInitialized() {
-        val ctx = runCatching { applicationContext }.getOrNull() ?: AndroidViewHandle.activeContext
+        val appCtx = try {
+            applicationContext
+        } catch (_: Throwable) {
+            null
+        }
+        val ctx = appCtx ?: AndroidViewHandle.activeContext
         if (ctx != null) {
             AndroidViewHandle.activeContext = ctx
             AndroidPreferenceStoreImpl.applicationContext = ctx

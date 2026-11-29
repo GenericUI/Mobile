@@ -6,30 +6,26 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.Config
-import kotlin.test.AfterTest
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
-import kotlin.test.assertTrue
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
+import com.nexustools.knode.jest.dsl.expect
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
-class AndroidExtensionRuntimeBridgeTest {
+private class AndroidExtensionRuntimeBridgeTestProvider : java.util.function.Supplier<Any> {
+    override fun get(): Any = jestSuite("AndroidExtensionRuntimeBridgeTest") {
+    afterEach {
 
-    @AfterTest
-    fun tearDown() {
         AndroidExtensionRuntimeBridge.registeredLifecycleObservers().forEach {
             AndroidExtensionRuntimeBridge.unregisterActivityLifecycleObserver(it)
         }
+
     }
 
-    @Test
-    fun `bridge creates notification channel, builds ongoing fgs notification with actions, and notifies safely`() {
+
+    it("bridge creates notification channel, builds ongoing fgs notification with actions, and notifies safely") {
+
         val context: Context = RuntimeEnvironment.getApplication()
         AndroidActivityRegistry.mainActivityClass = GenericUiFragmentActivity::class.java
 
@@ -42,8 +38,8 @@ class AndroidExtensionRuntimeBridgeTest {
         )
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val channel = nm.getNotificationChannel("worker_bg_channel")
-        assertNotNull(channel, "Expected notification channel 'worker_bg_channel' to be created on API 35")
-        assertEquals(NotificationManager.IMPORTANCE_LOW, channel.importance)
+        expect(channel).toBeNotNull(); if (channel == null) throw AssertionError("Expected notification channel 'worker_bg_channel' to be created on API 35")
+        expect(channel.importance).toEqual(NotificationManager.IMPORTANCE_LOW)
 
         val stopActionIntent = Intent("com.example.ACTION_STOP").setPackage(context.packageName)
         val notification = AndroidExtensionRuntimeBridge.buildForegroundNotification(
@@ -60,20 +56,22 @@ class AndroidExtensionRuntimeBridgeTest {
                 )
             )
         )
-        assertEquals("Worker Running", notification.extras.getCharSequence(NotificationCompat.EXTRA_TITLE)?.toString())
-        assertEquals("Listening for background tasks", notification.extras.getCharSequence(NotificationCompat.EXTRA_TEXT)?.toString())
-        assertEquals(1, notification.actions?.size ?: 0)
-        assertEquals("Stop", notification.actions?.get(0)?.title?.toString())
-        assertNotNull(notification.contentIntent, "Expected contentIntent targeting @MainAppFragment Activity")
+        expect(notification.extras.getCharSequence(NotificationCompat.EXTRA_TITLE)?.toString()).toEqual("Worker Running")
+        expect(notification.extras.getCharSequence(NotificationCompat.EXTRA_TEXT)?.toString()).toEqual("Listening for background tasks")
+        expect(notification.actions?.size ?: 0).toEqual(1)
+        expect(notification.actions?.get(0)?.title?.toString()).toEqual("Stop")
+        expect(notification.contentIntent).toBeNotNull()
 
         val posted = AndroidExtensionRuntimeBridge.notifyOngoing(context, 7001, notification)
-        assertTrue(posted)
+        expect(posted).toBe(true)
         val shadowNm = shadowOf(nm)
-        assertNotNull(shadowNm.getNotification(7001), "ShadowNotificationManager must retain posted ongoing notification")
+        expect(shadowNm.getNotification(7001)).toBeNotNull()
+
     }
 
-    @Test
-    fun `bridge dispatches activity lifecycle observers cleanly`() {
+
+    it("bridge dispatches activity lifecycle observers cleanly") {
+
         val events = mutableListOf<String>()
         val observer = object : AndroidActivityLifecycleObserver {
             override fun onActivityNewIntent(activity: android.app.Activity, intent: Intent) {
@@ -81,13 +79,22 @@ class AndroidExtensionRuntimeBridgeTest {
             }
         }
         AndroidExtensionRuntimeBridge.registerActivityLifecycleObserver(observer)
-        assertEquals(1, AndroidExtensionRuntimeBridge.registeredLifecycleObservers().size)
+        expect(AndroidExtensionRuntimeBridge.registeredLifecycleObservers().size).toEqual(1)
 
         val context: Context = RuntimeEnvironment.getApplication()
         val fakeService = object : Service() {
             override fun onBind(intent: Intent?) = null
         }
-        assertNotNull(fakeService)
-        assertNotNull(AndroidExtensionRuntimeBridge.createServiceActionPendingIntent(context, Intent("ACTION_PING")))
+        expect(fakeService).toBeNotNull(); if (fakeService == null) throw AssertionError("Expected fakeService to be non-null")
+        expect(AndroidExtensionRuntimeBridge.createServiceActionPendingIntent(context, Intent("ACTION_PING"))).toBeNotNull()
+
+    }
     }
 }
+
+@JestSuite
+val androidExtensionRuntimeBridgeSuite: JestSuiteNode = MobileRobolectricJestSandbox.suite(
+    name = "AndroidExtensionRuntimeBridgeTest",
+    providerClassName = AndroidExtensionRuntimeBridgeTestProvider::class.java.name,
+    sdk = 35
+)
