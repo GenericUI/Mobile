@@ -1,6 +1,7 @@
 package com.nexustools.genericui.android
 
 import android.content.Context
+import android.os.Build
 import android.view.View
 import android.widget.ProgressBar
 import com.nexustools.genericui.nativeimpl.feedback.SpinnerNativeImpl
@@ -16,6 +17,12 @@ class AndroidSpinnerImpl : AndroidBaseNativeImpl("com.google.android.material.pr
     override fun createDefaultAndroidView(context: Context): View =
         ProgressBar(context).apply {
             isIndeterminate = true
+            minimumWidth = 0
+            minimumHeight = 0
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                maxWidth = Int.MAX_VALUE
+                maxHeight = Int.MAX_VALUE
+            }
         }
 
     override fun setGrowStyle(grow: Boolean) {

@@ -3,10 +3,13 @@ package com.nexustools.genericui.android
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
+import android.os.Build
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.VelocityTracker
@@ -30,6 +33,7 @@ import com.nexustools.genericui.style.css.CssLength
 import com.nexustools.genericui.style.css.CssResolveContext
 import com.nexustools.genericui.style.css.CssTransform
 import com.nexustools.genericui.style.css.CssTransformOp
+import java.lang.reflect.Method
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -121,6 +125,30 @@ class AndroidFlexContainerView(context: Context) : ViewGroup(context) {
 
     var pointerEventsNone: Boolean = false
     var cssPointerEventsNone: Boolean = false
+    var explicitPointerEventsAuto: Boolean = false
+
+    private enum class BlockedTouchMode {
+        NONE,
+        DISPATCH_TO_CHILD,
+        DISPATCH_TO_SELF,
+        BLOCKED_SWALLOW
+    }
+
+    private data class BlockingLayerLookup(
+        val passThroughAbove: List<View>,
+        val topBlockingChild: View?,
+        val hasOccludedLowerSibling: Boolean
+    ) {
+        companion object {
+            val EMPTY = BlockingLayerLookup(emptyList(), null, false)
+        }
+    }
+
+    private var blockedTouchMode: BlockedTouchMode = BlockedTouchMode.NONE
+    private var blockedTouchTargetChild: View? = null
+    private var disallowInterceptFlag: Boolean = false
+    private val hitTestMatrix = Matrix()
+    private val hitTestPoint = FloatArray(2)
 
     var overflowX: OverflowBehavior = OverflowBehavior.VISIBLE
         private set
@@ -184,6 +212,18 @@ class AndroidFlexContainerView(context: Context) : ViewGroup(context) {
     private fun maxScrollY(): Int =
         if (allowsProgrammaticScrollY()) (contentHeightPx - height).coerceAtLeast(0) else 0
 
+    private var scrollbarsInitialized: Boolean = false
+
+    private fun ensureScrollbarsInitialized() {
+        if (scrollbarsInitialized) return
+        scrollbarsInitialized = true
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            // Calling the setters directly triggers View.initializeScrollBarDrawable() (reading the getter first throws NPE when mScrollCache.scrollBar is null).
+            verticalScrollbarThumbDrawable = ColorDrawable(0x66808080)
+            horizontalScrollbarThumbDrawable = ColorDrawable(0x66808080)
+        }
+    }
+
     private fun applyOverflowPolicy() {
         val shouldClip = overflowX != OverflowBehavior.VISIBLE || overflowY != OverflowBehavior.VISIBLE
         clipChildren = shouldClip
@@ -191,6 +231,9 @@ class AndroidFlexContainerView(context: Context) : ViewGroup(context) {
 
         val canScrollH = canUserScrollX()
         val canScrollV = canUserScrollY()
+        if (canScrollH || canScrollV) {
+            ensureScrollbarsInitialized()
+        }
         isHorizontalScrollBarEnabled = canScrollH
         isVerticalScrollBarEnabled = canScrollV
         isScrollbarFadingEnabled =
@@ -279,6 +322,7 @@ class AndroidFlexContainerView(context: Context) : ViewGroup(context) {
         var layerZIndex: Int = 0
         var layerPassThrough: Boolean = false
         var cssPointerEventsNone: Boolean = false
+        var explicitPointerEventsAuto: Boolean = false
         var cssPosition: CssPosition = CssPosition.STATIC
         var cssTop: CssLength? = null
         var cssRight: CssLength? = null
@@ -330,6 +374,7 @@ class AndroidFlexContainerView(context: Context) : ViewGroup(context) {
                 it.layerZIndex = p.layerZIndex
                 it.layerPassThrough = p.layerPassThrough
                 it.cssPointerEventsNone = p.cssPointerEventsNone
+                it.explicitPointerEventsAuto = p.explicitPointerEventsAuto
                 it.cssPosition = p.cssPosition
                 it.cssTop = p.cssTop
                 it.cssRight = p.cssRight
@@ -453,8 +498,8 @@ class AndroidFlexContainerView(context: Context) : ViewGroup(context) {
 
     private fun nestedScrollAxes(): Int {
         var axes = 0
-        if (canUserScrollX()) axes = axes or SCROLL_AXIS_HORIZONTAL
-        if (canUserScrollY()) axes = axes or SCROLL_AXIS_VERTICAL
+        if (canUserScrollX() && maxScrollX() > 0) axes = axes or SCROLL_AXIS_HORIZONTAL
+        if (canUserScrollY() && maxScrollY() > 0) axes = axes or SCROLL_AXIS_VERTICAL
         return axes
     }
 
@@ -516,7 +561,9 @@ class AndroidFlexContainerView(context: Context) : ViewGroup(context) {
 
     override fun onInterceptTouchEvent(ev: MotionEvent?): Boolean {
         if (pointerEventsNone || ev == null) return false
-        if (!canUserScrollX() && !canUserScrollY()) {
+        val canActivelyScrollX = canUserScrollX() && maxScrollX() > 0
+        val canActivelyScrollY = canUserScrollY() && maxScrollY() > 0
+        if (!canActivelyScrollX && !canActivelyScrollY) {
             return super.onInterceptTouchEvent(ev)
         }
         val action = ev.actionMasked
@@ -570,13 +617,23 @@ class AndroidFlexContainerView(context: Context) : ViewGroup(context) {
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
+        blockedTouchMode = BlockedTouchMode.NONE
+        blockedTouchTargetChild = null
+        disallowInterceptFlag = false
         recycleVelocityTracker()
         backdropController.release()
     }
 
+    override fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {
+        disallowInterceptFlag = disallowIntercept
+        super.requestDisallowInterceptTouchEvent(disallowIntercept)
+    }
+
     override fun onTouchEvent(event: MotionEvent?): Boolean {
         if (pointerEventsNone || event == null) return false
-        if (!canUserScrollX() && !canUserScrollY()) {
+        val canActivelyScrollX = canUserScrollX() && maxScrollX() > 0
+        val canActivelyScrollY = canUserScrollY() && maxScrollY() > 0
+        if (!canActivelyScrollX && !canActivelyScrollY) {
             return super.onTouchEvent(event)
         }
         val tracker = obtainVelocityTracker()
@@ -606,9 +663,9 @@ class AndroidFlexContainerView(context: Context) : ViewGroup(context) {
                 }
                 val x = event.getX(ptrIndex)
                 val y = event.getY(ptrIndex)
-                var dx = if (canUserScrollX()) (lastTouchX - x).roundToInt() else 0
-                var dy = if (canUserScrollY()) (lastTouchY - y).roundToInt() else 0
-                if (!isBeingDragged && (abs(dx) > touchSlop || abs(dy) > touchSlop)) {
+                var dx = if (canActivelyScrollX) (lastTouchX - x).roundToInt() else 0
+                var dy = if (canActivelyScrollY) (lastTouchY - y).roundToInt() else 0
+                if (!isBeingDragged && ((canActivelyScrollX && abs(dx) > touchSlop) || (canActivelyScrollY && abs(dy) > touchSlop))) {
                     isBeingDragged = true
                     parent?.requestDisallowInterceptTouchEvent(true)
                     if (dx > 0) dx -= touchSlop else if (dx < 0) dx += touchSlop
@@ -701,7 +758,8 @@ class AndroidFlexContainerView(context: Context) : ViewGroup(context) {
     }
 
     override fun onGenericMotionEvent(event: MotionEvent?): Boolean {
-        if (event != null &&
+        if (!pointerEventsNone &&
+            event != null &&
             event.action == MotionEvent.ACTION_SCROLL &&
             event.isFromSource(InputDevice.SOURCE_CLASS_POINTER) &&
             (canUserScrollX() || canUserScrollY())
@@ -791,24 +849,263 @@ class AndroidFlexContainerView(context: Context) : ViewGroup(context) {
         super.dispatchDraw(canvas)
     }
 
+    private fun syncChildPointerFlagsOnDown() {
+        for (i in 0 until childCount) {
+            val child = getChildAt(i) ?: continue
+            val lp = lpOf(child)
+            if (child is AndroidFlexContainerView) {
+                child.pointerEventsNone = lp.layerPassThrough
+                child.cssPointerEventsNone = lp.cssPointerEventsNone
+                child.explicitPointerEventsAuto = lp.explicitPointerEventsAuto
+            } else if (lp.layerPassThrough && child !is ViewGroup) {
+                child.isClickable = false
+                child.isLongClickable = false
+                child.isFocusable = false
+                child.isFocusableInTouchMode = false
+            }
+        }
+    }
+
+    private fun isChildCoveringPoint(child: View, x: Float, y: Float): Boolean {
+        val cw = child.right - child.left
+        val ch = child.bottom - child.top
+        if (cw <= 0 || ch <= 0) return false
+        var localX = x + scrollX - child.left
+        var localY = y + scrollY - child.top
+        val m = child.matrix
+        if (!m.isIdentity) {
+            if (!m.invert(hitTestMatrix)) return false
+            hitTestPoint[0] = localX
+            hitTestPoint[1] = localY
+            hitTestMatrix.mapPoints(hitTestPoint)
+            localX = hitTestPoint[0]
+            localY = hitTestPoint[1]
+        }
+        return localX >= 0f && localX < cw && localY >= 0f && localY < ch
+    }
+
+    private fun toChildMotionEvent(ev: MotionEvent, child: View): MotionEvent {
+        val childEv = MotionEvent.obtain(ev)
+        childEv.offsetLocation((scrollX - child.left).toFloat(), (scrollY - child.top).toFloat())
+        val m = child.matrix
+        if (!m.isIdentity && m.invert(hitTestMatrix)) {
+            childEv.transform(hitTestMatrix)
+        }
+        return childEv
+    }
+
+    private fun dispatchTransformedTouchToChild(child: View, ev: MotionEvent): Boolean {
+        val childEv = toChildMotionEvent(ev, child)
+        return try {
+            child.dispatchTouchEvent(childEv)
+        } finally {
+            childEv.recycle()
+        }
+    }
+
+    private fun dispatchTransformedGenericMotionToChild(child: View, ev: MotionEvent): Boolean {
+        val childEv = toChildMotionEvent(ev, child)
+        return try {
+            child.dispatchGenericMotionEvent(childEv)
+        } finally {
+            childEv.recycle()
+        }
+    }
+
+    private fun dispatchTransformedHoverToChild(child: View, ev: MotionEvent): Boolean {
+        val childEv = toChildMotionEvent(ev, child)
+        return try {
+            if (child is AndroidFlexContainerView) {
+                child.dispatchHoverEvent(childEv)
+            } else {
+                val method = viewDispatchHoverMethod
+                if (method != null) {
+                    (method.invoke(child, childEv) as? Boolean) == true
+                } else {
+                    child.onHoverEvent(childEv)
+                }
+            }
+        } catch (_: Throwable) {
+            false
+        } finally {
+            childEv.recycle()
+        }
+    }
+
+    private fun findTopBlockingLayerAndOcclusion(x: Float, y: Float): BlockingLayerLookup {
+        val count = childCount
+        if (count <= 1) return BlockingLayerLookup.EMPTY
+        var passThroughAbove: MutableList<View>? = null
+        for (drawPos in (count - 1) downTo 0) {
+            val childIdx = getChildDrawingOrder(count, drawPos)
+            val child = getChildAt(childIdx) ?: continue
+            if (child.visibility != View.VISIBLE || !isChildCoveringPoint(child, x, y)) continue
+            val lp = lpOf(child)
+            if (lp.cssPointerEventsNone) continue
+            if (!lp.layerPassThrough && lp.explicitPointerEventsAuto) {
+                var hasOccludedLower = false
+                for (lowerPos in (drawPos - 1) downTo 0) {
+                    val lowerIdx = getChildDrawingOrder(count, lowerPos)
+                    val lowerChild = getChildAt(lowerIdx) ?: continue
+                    if (lowerChild.visibility == View.VISIBLE && isChildCoveringPoint(lowerChild, x, y)) {
+                        hasOccludedLower = true
+                        break
+                    }
+                }
+                return BlockingLayerLookup(
+                    passThroughAbove = passThroughAbove ?: emptyList(),
+                    topBlockingChild = child,
+                    hasOccludedLowerSibling = hasOccludedLower
+                )
+            }
+            if (passThroughAbove == null) {
+                passThroughAbove = ArrayList(2)
+            }
+            passThroughAbove.add(child)
+        }
+        return BlockingLayerLookup.EMPTY
+    }
+
     override fun dispatchTouchEvent(ev: MotionEvent?): Boolean {
         if (ev == null || cssPointerEventsNone) return false
-        if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
-            for (i in 0 until childCount) {
-                val child = getChildAt(i) ?: continue
-                val lp = lpOf(child)
-                if (child is AndroidFlexContainerView) {
-                    child.pointerEventsNone = lp.layerPassThrough
-                    child.cssPointerEventsNone = lp.cssPointerEventsNone
-                } else if (lp.layerPassThrough && child !is ViewGroup) {
-                    child.isClickable = false
-                    child.isLongClickable = false
-                    child.isFocusable = false
-                    child.isFocusableInTouchMode = false
+        val action = ev.actionMasked
+        if (action == MotionEvent.ACTION_DOWN) {
+            blockedTouchMode = BlockedTouchMode.NONE
+            blockedTouchTargetChild = null
+            disallowInterceptFlag = false
+            syncChildPointerFlagsOnDown()
+            val lookup = findTopBlockingLayerAndOcclusion(ev.x, ev.y)
+            val topBlockingChild = lookup.topBlockingChild
+            if (topBlockingChild == null || !lookup.hasOccludedLowerSibling) {
+                return super.dispatchTouchEvent(ev)
+            }
+            if (onInterceptTouchEvent(ev)) {
+                val handledBySelf = onTouchEvent(ev)
+                blockedTouchMode = if (handledBySelf) {
+                    BlockedTouchMode.DISPATCH_TO_SELF
+                } else {
+                    BlockedTouchMode.BLOCKED_SWALLOW
                 }
+                return true
+            }
+            for (passChild in lookup.passThroughAbove) {
+                if (dispatchTransformedTouchToChild(passChild, ev)) {
+                    blockedTouchMode = BlockedTouchMode.DISPATCH_TO_CHILD
+                    blockedTouchTargetChild = passChild
+                    return true
+                }
+            }
+            if (dispatchTransformedTouchToChild(topBlockingChild, ev)) {
+                blockedTouchMode = BlockedTouchMode.DISPATCH_TO_CHILD
+                blockedTouchTargetChild = topBlockingChild
+                return true
+            }
+            if (onTouchEvent(ev)) {
+                blockedTouchMode = BlockedTouchMode.DISPATCH_TO_SELF
+                return true
+            }
+            blockedTouchMode = BlockedTouchMode.BLOCKED_SWALLOW
+            return true
+        }
+
+        if (blockedTouchMode != BlockedTouchMode.NONE) {
+            val isTerminalAction = action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL
+            when (blockedTouchMode) {
+                BlockedTouchMode.DISPATCH_TO_CHILD -> {
+                    val target = blockedTouchTargetChild
+                    if (target == null || target.parent !== this) {
+                        blockedTouchMode = BlockedTouchMode.NONE
+                        blockedTouchTargetChild = null
+                        disallowInterceptFlag = false
+                        return true
+                    }
+                    if (!isTerminalAction && !disallowInterceptFlag && onInterceptTouchEvent(ev)) {
+                        val cancelEv = MotionEvent.obtain(ev).apply {
+                            this.action = MotionEvent.ACTION_CANCEL
+                        }
+                        try {
+                            dispatchTransformedTouchToChild(target, cancelEv)
+                        } finally {
+                            cancelEv.recycle()
+                        }
+                        blockedTouchTargetChild = null
+                        val selfHandled = onTouchEvent(ev)
+                        blockedTouchMode = if (selfHandled) {
+                            BlockedTouchMode.DISPATCH_TO_SELF
+                        } else {
+                            BlockedTouchMode.BLOCKED_SWALLOW
+                        }
+                        return true
+                    }
+                    dispatchTransformedTouchToChild(target, ev)
+                    if (isTerminalAction) {
+                        blockedTouchMode = BlockedTouchMode.NONE
+                        blockedTouchTargetChild = null
+                        disallowInterceptFlag = false
+                    }
+                    return true
+                }
+                BlockedTouchMode.DISPATCH_TO_SELF -> {
+                    onTouchEvent(ev)
+                    if (isTerminalAction) {
+                        blockedTouchMode = BlockedTouchMode.NONE
+                        blockedTouchTargetChild = null
+                        disallowInterceptFlag = false
+                    }
+                    return true
+                }
+                BlockedTouchMode.BLOCKED_SWALLOW -> {
+                    if (isTerminalAction) {
+                        blockedTouchMode = BlockedTouchMode.NONE
+                        blockedTouchTargetChild = null
+                        disallowInterceptFlag = false
+                    }
+                    return true
+                }
+                BlockedTouchMode.NONE -> {}
             }
         }
         return super.dispatchTouchEvent(ev)
+    }
+
+    private inline fun dispatchBlockedNonTouchEvent(
+        event: MotionEvent,
+        dispatchChild: (View, MotionEvent) -> Boolean,
+        dispatchSelf: (MotionEvent) -> Boolean
+    ): Boolean? {
+        val lookup = findTopBlockingLayerAndOcclusion(event.x, event.y)
+        val topBlockingChild = lookup.topBlockingChild
+        if (topBlockingChild == null || !lookup.hasOccludedLowerSibling) {
+            return null
+        }
+        for (passChild in lookup.passThroughAbove) {
+            if (dispatchChild(passChild, event)) {
+                return true
+            }
+        }
+        if (dispatchChild(topBlockingChild, event)) {
+            return true
+        }
+        dispatchSelf(event)
+        return true
+    }
+
+    override fun dispatchGenericMotionEvent(event: MotionEvent?): Boolean {
+        if (event == null || cssPointerEventsNone) return false
+        return dispatchBlockedNonTouchEvent(
+            event = event,
+            dispatchChild = { child, ev -> dispatchTransformedGenericMotionToChild(child, ev) },
+            dispatchSelf = { ev -> onGenericMotionEvent(ev) }
+        ) ?: super.dispatchGenericMotionEvent(event)
+    }
+
+    override fun dispatchHoverEvent(event: MotionEvent?): Boolean {
+        if (event == null || cssPointerEventsNone) return false
+        return dispatchBlockedNonTouchEvent(
+            event = event,
+            dispatchChild = { child, ev -> dispatchTransformedHoverToChild(child, ev) },
+            dispatchSelf = { ev -> onHoverEvent(ev) }
+        ) ?: super.dispatchHoverEvent(event)
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -1088,6 +1385,7 @@ class AndroidFlexContainerView(context: Context) : ViewGroup(context) {
                 }
                 val share = ((remainingHeight * (lp.weight / totalWeight)).roundToInt() - cMarginV).coerceAtLeast(0)
                 val childScrollsVertically = child is android.widget.ScrollView ||
+                    child is androidx.core.widget.NestedScrollView ||
                     (child as? AndroidFlexContainerView)?.canUserScrollY() == true
                 val specMode = if (selfFillsHeight || lp.fillHeight || lp.height == ViewGroup.LayoutParams.MATCH_PARENT || childScrollsVertically) {
                     MeasureSpec.EXACTLY
@@ -1382,12 +1680,22 @@ class AndroidFlexContainerView(context: Context) : ViewGroup(context) {
             val cMarginV = lp.topMargin + lp.bottomMargin
             val childWSpec = when {
                 lp.width > 0 -> MeasureSpec.makeMeasureSpec(lp.width, MeasureSpec.EXACTLY)
+                lp.widthPercent != null && widthMode != MeasureSpec.UNSPECIFIED ->
+                    MeasureSpec.makeMeasureSpec(
+                        ((availWidth * (lp.widthPercent!! / 100f)).roundToInt() - cMarginH).coerceAtLeast(0),
+                        MeasureSpec.EXACTLY
+                    )
                 widthMode != MeasureSpec.UNSPECIFIED ->
                     MeasureSpec.makeMeasureSpec((availWidth - cMarginH).coerceAtLeast(0), MeasureSpec.AT_MOST)
                 else -> MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
             }
             val childHSpec = when {
                 lp.height > 0 -> MeasureSpec.makeMeasureSpec(lp.height, MeasureSpec.EXACTLY)
+                lp.heightPercent != null && heightMode != MeasureSpec.UNSPECIFIED ->
+                    MeasureSpec.makeMeasureSpec(
+                        ((availHeight * (lp.heightPercent!! / 100f)).roundToInt() - cMarginV).coerceAtLeast(0),
+                        MeasureSpec.EXACTLY
+                    )
                 heightMode != MeasureSpec.UNSPECIFIED ->
                     MeasureSpec.makeMeasureSpec((availHeight - cMarginV).coerceAtLeast(0), MeasureSpec.AT_MOST)
                 else -> MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
@@ -1456,14 +1764,14 @@ class AndroidFlexContainerView(context: Context) : ViewGroup(context) {
                 lp.width > 0 -> lp.width
                 lp.widthPercent != null -> ((cbW * lp.widthPercent!!) / 100f).roundToInt().coerceAtLeast(0)
                 leftPx != null && rightPx != null -> (cbW - leftPx - rightPx - lp.leftMargin - lp.rightMargin).coerceAtLeast(0)
-                lp.fillWidth && leftPx == null && rightPx == null -> cbW
+                lp.fillWidth -> (cbW - lp.leftMargin - lp.rightMargin).coerceAtLeast(0)
                 else -> child.measuredWidth
             }
             val targetH = when {
                 lp.height > 0 -> lp.height
                 lp.heightPercent != null -> ((cbH * lp.heightPercent!!) / 100f).roundToInt().coerceAtLeast(0)
                 topPx != null && bottomPx != null -> (cbH - topPx - bottomPx - lp.topMargin - lp.bottomMargin).coerceAtLeast(0)
-                lp.fillHeight && topPx == null && bottomPx == null -> cbH
+                lp.fillHeight -> (cbH - lp.topMargin - lp.bottomMargin).coerceAtLeast(0)
                 else -> child.measuredHeight
             }
 
@@ -1491,14 +1799,28 @@ class AndroidFlexContainerView(context: Context) : ViewGroup(context) {
         }
     }
 
+    private fun effectiveTransformForChild(lp: LayoutParams): CssTransform {
+        if (!(isLayered || isRatioContainer)) return lp.cssTransform
+        return stripLayeredAlignmentTranslate(
+            tf = lp.cssTransform,
+            layerFloat = lp.layerFloat,
+            layerAlignment = lp.layerAlignment,
+            layerLeftPercent = lp.layerLeftPercent,
+            layerTopPercent = lp.layerTopPercent
+        )
+    }
+
     private fun applyZOrderAndTransformsAfterLayout() {
         for (i in 0 until childCount) {
             val child = getChildAt(i) ?: continue
             val lp = lpOf(child)
             if (lp.layerZIndex != 0 || child.translationZ != 0f) {
+                if (lp.layerZIndex != 0 && child.stateListAnimator != null) {
+                    child.stateListAnimator = null
+                }
                 child.translationZ = lp.layerZIndex.toFloat()
             }
-            val tf = lp.cssTransform
+            val tf = effectiveTransformForChild(lp)
             val w = child.width
             val h = child.height
             if (tf != lp.lastAppliedTransform || w != lp.lastTransformWidth || h != lp.lastTransformHeight) {
@@ -1529,6 +1851,9 @@ class AndroidFlexContainerView(context: Context) : ViewGroup(context) {
             val child = getChildAt(i) ?: continue
             if (child.visibility == View.GONE) continue
             val lp = lpOf(child)
+            if (lp.layerZIndex != 0 && child.stateListAnimator != null) {
+                child.stateListAnimator = null
+            }
             child.translationZ = lp.layerZIndex.toFloat()
 
             if (isFillLayerChild(lp)) {
@@ -1772,6 +2097,71 @@ class AndroidFlexContainerView(context: Context) : ViewGroup(context) {
     }
 
     companion object {
+        private val viewDispatchHoverMethod: Method? by lazy {
+            try {
+                View::class.java.getDeclaredMethod("dispatchHoverEvent", MotionEvent::class.java).apply {
+                    isAccessible = true
+                }
+            } catch (_: Throwable) {
+                null
+            }
+        }
+
+        internal fun stripLayeredAlignmentTranslate(
+            tf: CssTransform,
+            layerFloat: Boolean,
+            layerAlignment: LayerAlignment,
+            layerLeftPercent: Float?,
+            layerTopPercent: Float?
+        ): CssTransform {
+            if (!layerFloat || tf.operations.isEmpty()) {
+                return tf
+            }
+            val expectedTxPct = when (layerAlignment) {
+                LayerAlignment.TOP_CENTER,
+                LayerAlignment.CENTER,
+                LayerAlignment.BOTTOM_CENTER -> -50f
+                LayerAlignment.TOP_END,
+                LayerAlignment.CENTER_END,
+                LayerAlignment.BOTTOM_END -> if (layerLeftPercent != null) -100f else 0f
+                else -> 0f
+            }
+            val expectedTyPct = when (layerAlignment) {
+                LayerAlignment.CENTER_START,
+                LayerAlignment.CENTER,
+                LayerAlignment.CENTER_END -> -50f
+                LayerAlignment.BOTTOM_START,
+                LayerAlignment.BOTTOM_CENTER,
+                LayerAlignment.BOTTOM_END -> if (layerTopPercent != null) -100f else 0f
+                else -> 0f
+            }
+            if (expectedTxPct == 0f && expectedTyPct == 0f) {
+                return tf
+            }
+            var stripped = false
+            val filteredOps = ArrayList<CssTransformOp>(tf.operations.size)
+            for (op in tf.operations) {
+                if (!stripped && op is CssTransformOp.Translate) {
+                    val xMatches = if (expectedTxPct == 0f) {
+                        op.x.value == 0f
+                    } else {
+                        op.x.unit == CssUnit.PERCENT && abs(op.x.value - expectedTxPct) < 0.01f
+                    }
+                    val yMatches = if (expectedTyPct == 0f) {
+                        op.y.value == 0f
+                    } else {
+                        op.y.unit == CssUnit.PERCENT && abs(op.y.value - expectedTyPct) < 0.01f
+                    }
+                    if (xMatches && yMatches) {
+                        stripped = true
+                        continue
+                    }
+                }
+                filteredOps.add(op)
+            }
+            return if (stripped) CssTransform(filteredOps) else tf
+        }
+
         fun buildLayoutParamsFor(handle: AndroidViewHandle): LayoutParams {
             val w = when {
                 handle.fillMaxWidth || handle.attributes["layoutWidth"] == "MATCH_PARENT" ->
@@ -1790,6 +2180,42 @@ class AndroidFlexContainerView(context: Context) : ViewGroup(context) {
             return LayoutParams(w, h).apply {
                 applyHandleToLayoutParams(handle, this)
             }
+        }
+
+        fun layoutParamsEqual(existing: ViewGroup.LayoutParams?, target: LayoutParams): Boolean {
+            if (existing !is LayoutParams) return false
+            return existing.width == target.width &&
+                existing.height == target.height &&
+                existing.leftMargin == target.leftMargin &&
+                existing.topMargin == target.topMargin &&
+                existing.rightMargin == target.rightMargin &&
+                existing.bottomMargin == target.bottomMargin &&
+                existing.weight == target.weight &&
+                existing.fillWidth == target.fillWidth &&
+                existing.fillHeight == target.fillHeight &&
+                existing.alignSelf == target.alignSelf &&
+                existing.widthPercent == target.widthPercent &&
+                existing.heightPercent == target.heightPercent &&
+                existing.isLayerItem == target.isLayerItem &&
+                existing.layerFill == target.layerFill &&
+                existing.layerFloat == target.layerFloat &&
+                existing.layerAlignment == target.layerAlignment &&
+                existing.layerOffsetXPx == target.layerOffsetXPx &&
+                existing.layerOffsetYPx == target.layerOffsetYPx &&
+                existing.layerLeftPercent == target.layerLeftPercent &&
+                existing.layerTopPercent == target.layerTopPercent &&
+                existing.layerRightPx == target.layerRightPx &&
+                existing.layerBottomPx == target.layerBottomPx &&
+                existing.layerZIndex == target.layerZIndex &&
+                existing.layerPassThrough == target.layerPassThrough &&
+                existing.cssPointerEventsNone == target.cssPointerEventsNone &&
+                existing.explicitPointerEventsAuto == target.explicitPointerEventsAuto &&
+                existing.cssPosition == target.cssPosition &&
+                existing.cssTop == target.cssTop &&
+                existing.cssRight == target.cssRight &&
+                existing.cssBottom == target.cssBottom &&
+                existing.cssLeft == target.cssLeft &&
+                existing.cssTransform == target.cssTransform
         }
 
         fun applyHandleToLayoutParams(handle: AndroidViewHandle, lp: LayoutParams) {
@@ -1811,6 +2237,7 @@ class AndroidFlexContainerView(context: Context) : ViewGroup(context) {
             lp.layerZIndex = handle.layerZIndex
             lp.layerPassThrough = handle.layerPassThrough
             lp.cssPointerEventsNone = handle.cssPointerEventsNone
+            lp.explicitPointerEventsAuto = handle.explicitCssPointerAuto
             lp.cssPosition = handle.cssPosition
             lp.cssTop = handle.cssTop
             lp.cssRight = handle.cssRight

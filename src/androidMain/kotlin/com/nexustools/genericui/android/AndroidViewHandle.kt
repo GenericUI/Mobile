@@ -55,6 +55,8 @@ class AndroidViewHandle(
     var hasExplicitPreferredWidth: Boolean = false
     var hasExplicitPreferredHeight: Boolean = false
     var aspectRatio: Float = 0f
+    var stackingMode: com.nexustools.genericui.component.layout.ContainerStackingMode =
+        com.nexustools.genericui.component.layout.ContainerStackingMode.FLOW
     var isLayeredContainer: Boolean = false
     var isRatioContainer: Boolean = false
     var isLayerItem: Boolean = false
@@ -70,6 +72,7 @@ class AndroidViewHandle(
     var layerZIndex: Int = 0
     var layerPassThrough: Boolean = false
     var cssPointerEventsNone: Boolean = false
+    var explicitCssPointerAuto: Boolean = false
     var widthPercent: Float? = null
     var heightPercent: Float? = null
     var cssPosition: CssPosition = CssPosition.STATIC
@@ -95,6 +98,9 @@ class AndroidViewHandle(
     var disposed: Boolean = false
 
     @Volatile
+    internal var deferNativeChildMutationsToOwner: Boolean = false
+
+    @Volatile
     var parentHandle: AndroidViewHandle? = null
         private set
 
@@ -104,6 +110,7 @@ class AndroidViewHandle(
         get() = synchronized(childrenLock) { _children.toList() }
 
     internal fun attachChildHandleOnMainThread(child: AndroidViewHandle) {
+        if (deferNativeChildMutationsToOwner) return
         attachChildViewOnMainThread(child)
     }
 
@@ -178,10 +185,12 @@ class AndroidViewHandle(
                 _children.add(index, child)
             }
         }
-        runOnMainThread {
-            try {
-                attachChildViewOnMainThread(child)
-            } catch (_: Throwable) {
+        if (!deferNativeChildMutationsToOwner) {
+            runOnMainThread {
+                try {
+                    attachChildViewOnMainThread(child)
+                } catch (_: Throwable) {
+                }
             }
         }
         onViewMutated?.invoke()
@@ -199,16 +208,18 @@ class AndroidViewHandle(
             }
         }
         if (removed) {
-            runOnMainThread {
-                try {
-                    if (child.parentHandle !== this) {
-                        val vg = childHostViewGroup ?: (androidView as? ViewGroup)
-                        val cv = child.androidView
-                        if (vg != null && cv != null && cv.parent === vg) {
-                            vg.removeView(cv)
+            if (!deferNativeChildMutationsToOwner) {
+                runOnMainThread {
+                    try {
+                        if (child.parentHandle !== this) {
+                            val vg = childHostViewGroup ?: (androidView as? ViewGroup)
+                            val cv = child.androidView
+                            if (vg != null && cv != null && cv.parent === vg) {
+                                vg.removeView(cv)
+                            }
                         }
+                    } catch (_: Throwable) {
                     }
-                } catch (_: Throwable) {
                 }
             }
             onViewMutated?.invoke()
@@ -233,17 +244,19 @@ class AndroidViewHandle(
             }
             _children.clear()
         }
-        runOnMainThread {
-            try {
-                val vg = childHostViewGroup ?: (androidView as? ViewGroup)
-                if (vg != null) {
-                    vg.removeAllViews()
-                    val snapshot = synchronized(childrenLock) { _children.toList() }
-                    for (c in snapshot) {
-                        attachChildViewOnMainThread(c)
+        if (!deferNativeChildMutationsToOwner) {
+            runOnMainThread {
+                try {
+                    val vg = childHostViewGroup ?: (androidView as? ViewGroup)
+                    if (vg != null) {
+                        vg.removeAllViews()
+                        val snapshot = synchronized(childrenLock) { _children.toList() }
+                        for (c in snapshot) {
+                            attachChildViewOnMainThread(c)
+                        }
                     }
+                } catch (_: Throwable) {
                 }
-            } catch (_: Throwable) {
             }
         }
         onViewMutated?.invoke()
@@ -314,6 +327,20 @@ class AndroidViewHandle(
             }
         }
 
+        fun postOnMainThread(block: () -> Unit) {
+            val looper = try {
+                android.os.Looper.getMainLooper()
+            } catch (_: Throwable) {
+                null
+            }
+            val h = if (looper != null) obtainMainHandler(looper) else null
+            if (h != null) {
+                h.post(block)
+            } else {
+                block()
+            }
+        }
+
         fun dispatchOnLogicThread(block: () -> Unit) {
             if (com.nexustools.genericui.core.GenericUI.activeFactory != null &&
                 com.nexustools.genericui.threading.GenericUiThreading.isSplitThreadingEnabled &&
@@ -359,6 +386,25 @@ class AndroidViewHandle(
             )
         }
 
+        internal fun resolveDpContext(context: Context? = activeContext): CssResolveContext {
+            val metrics = try {
+                (context ?: activeContext)?.resources?.displayMetrics
+            } catch (_: Throwable) {
+                null
+            }
+            val density = metrics?.density?.takeIf { it > 0f } ?: 1f
+            val scaledDensity = metrics?.scaledDensity?.takeIf { it > 0f } ?: density
+            val vw = metrics?.widthPixels?.takeIf { it > 0 }?.let { it.toFloat() / density } ?: 1280f
+            val vh = metrics?.heightPixels?.takeIf { it > 0 }?.let { it.toFloat() / density } ?: 800f
+            return CssResolveContext(
+                referenceBasisPx = 0f,
+                viewportWidthPx = vw,
+                viewportHeightPx = vh,
+                densityScale = 1f,
+                fontScale = (scaledDensity / density).coerceAtLeast(0.5f)
+            )
+        }
+
         fun dpToPx(dp: Int): Int = (dp * density()).roundToInt()
 
         fun dpToPx(dp: Float): Int = (dp * density()).roundToInt()
@@ -379,6 +425,59 @@ class AndroidViewHandle(
             if (appResolved == ThemeMode.DARK) return true
             if (appResolved == ThemeMode.LIGHT) return false
             return SystemThemeDetector.detectSystemTheme() == ThemeMode.DARK
+        }
+
+        private fun isLiveActivityContext(context: Context?): Boolean {
+            var cur = context
+            while (cur is android.content.ContextWrapper) {
+                if (cur is android.app.Activity) {
+                    return !cur.isFinishing && !cur.isDestroyed
+                }
+                cur = cur.baseContext
+            }
+            return (cur as? android.app.Activity)?.let { !it.isFinishing && !it.isDestroyed } == true
+        }
+
+        fun updateActiveContextIfAppropriate(context: Context?) {
+            if (context == null) return
+            val current = activeContext
+            if (isLiveActivityContext(current) && !isLiveActivityContext(context)) {
+                return
+            }
+            activeContext = context
+        }
+
+        fun resolveThemedUiContext(preferred: Context? = null): Context? {
+            val candidate = when {
+                isLiveActivityContext(preferred) -> preferred!!
+                else -> AndroidActivityRegistry.resolveActiveActivity()
+                    ?.takeIf { !it.isFinishing && !it.isDestroyed }
+                    ?: preferred
+                    ?: activeContext
+                    ?: return null
+            }
+            val tv = android.util.TypedValue()
+            val hasAppCompat = try {
+                val theme = candidate.theme
+                theme != null &&
+                    theme.resolveAttribute(androidx.appcompat.R.attr.windowActionBar, tv, true) &&
+                    theme.resolveAttribute(androidx.appcompat.R.attr.colorPrimary, tv, true)
+            } catch (_: Throwable) {
+                false
+            }
+            if (hasAppCompat) {
+                return candidate
+            }
+            val themeRes = if (isDarkTheme()) {
+                com.google.android.material.R.style.Theme_MaterialComponents_NoActionBar
+            } else {
+                com.google.android.material.R.style.Theme_MaterialComponents_Light_NoActionBar
+            }
+            return try {
+                androidx.appcompat.view.ContextThemeWrapper(candidate, themeRes)
+            } catch (_: Throwable) {
+                android.view.ContextThemeWrapper(candidate, themeRes)
+            }
         }
     }
 }

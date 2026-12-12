@@ -12,9 +12,9 @@ import com.nexustools.knode.loop.KNodeEventLoop
 import com.nexustools.knode.modules.stream.Readable
 import com.nexustools.knode.modules.stream.Writable
 import com.nexustools.knode.promise.KNodePromise
+import com.nexustools.knode.runtime.KNodePlatformLock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.InputStream
 import java.io.OutputStream
@@ -50,7 +50,10 @@ object AndroidDocumentUriHelper {
             null
         }
         if (parsedUri == null) {
-            val fallbackName = uriString.substringAfterLast('/').substringAfterLast(':').ifBlank { uriString }
+            val fallbackName = Uri.decode(uriString)
+                .substringAfterLast('/')
+                .substringAfterLast(':')
+                .ifBlank { uriString }
             return SelectedFile(
                 name = fallbackName,
                 pathOrUri = uriString,
@@ -60,9 +63,12 @@ object AndroidDocumentUriHelper {
 
         val ctx = contextProvider()
         val metadata = if (ctx != null) queryMetadata(ctx, parsedUri) else null
+        val uriFallbackSegment = parsedUri.lastPathSegment
+            ?.takeIf { it.isNotBlank() }
+            ?: Uri.decode(uriString)
         val resolvedName = metadata?.displayName
             ?.takeIf { it.isNotBlank() }
-            ?: uriString.substringAfterLast('/').substringAfterLast(':').ifBlank { uriString }
+            ?: uriFallbackSegment.substringAfterLast('/').substringAfterLast(':').ifBlank { uriString }
         val resolvedSize = metadata?.sizeBytes ?: 0L
         val resolvedMime = metadata?.mimeType
 
@@ -257,26 +263,78 @@ object AndroidDocumentUriHelper {
     private class ContentUriReadable(
         private val inputStream: InputStream
     ) : Readable(), KNodeReadable {
+        private val ioLock = KNodePlatformLock()
         private val closed = AtomicBoolean(false)
+        private var reading = false
+        private var eofReached = false
 
         override fun constructRead(size: Int) {
+            triggerPump(size)
+        }
+
+        private fun triggerPump(size: Int) {
             val toRead = size.coerceIn(1024, 65536)
-            CoroutineScope(Dispatchers.IO).launch {
-                val buffer = ByteArray(toRead)
-                val count = try {
-                    inputStream.read(buffer)
-                } catch (t: Throwable) {
-                    closeStream()
-                    destroy(t)
-                    return@launch
-                }
-                if (count < 0) {
-                    closeStream()
-                    push(null)
-                } else if (count > 0) {
-                    push(KNodeBuffer.wrap(buffer, 0, count))
+            val shouldStart = ioLock.withLock {
+                if (reading || eofReached || closed.get() || isDisposed) {
+                    false
+                } else {
+                    reading = true
+                    true
                 }
             }
+            if (!shouldStart) return
+
+            val loop = KNodeEventLoop.current()
+            loop.addRef()
+            KNodePromise.async(CoroutineScope(Dispatchers.IO), loop) {
+                val buffer = ByteArray(toRead)
+                val count = inputStream.read(buffer)
+                when {
+                    count < 0 -> null
+                    count == 0 -> KNodeBuffer.EMPTY
+                    else -> KNodeBuffer.wrap(buffer, 0, count)
+                }
+            }.then { chunk ->
+                try {
+                    if (chunk == null) {
+                        ioLock.withLock {
+                            reading = false
+                            eofReached = true
+                        }
+                        closeStream()
+                        push(null)
+                    } else {
+                        ioLock.withLock {
+                            reading = false
+                        }
+                        val wantMore = if (chunk.length > 0) push(chunk) else !isPaused
+                        val canContinue = ioLock.withLock {
+                            !eofReached && !closed.get() && !isDisposed
+                        }
+                        if (wantMore && canContinue && !isPaused) {
+                            triggerPump(toRead)
+                        }
+                    }
+                    Unit
+                } finally {
+                    loop.removeRef()
+                }
+            }.catchError { err ->
+                try {
+                    ioLock.withLock {
+                        reading = false
+                    }
+                    closeStream()
+                    destroy(err)
+                } finally {
+                    loop.removeRef()
+                }
+            }
+        }
+
+        override fun dispose() {
+            closeStream()
+            super.dispose()
         }
 
         override fun close(): KNodePromise<Unit> {

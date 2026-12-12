@@ -413,11 +413,12 @@ class AndroidBitmapImageCodecImpl(
         candidateNames.add(fileStem)
 
         var resId = 0
+        val pkg = ctx.packageName.orEmpty()
         for (candidate in candidateNames) {
-            resId = ctx.resources.getIdentifier(candidate, defType, ctx.packageName)
+            resId = AndroidImageImpl.getCachedIdentifier(ctx.resources, candidate, defType, pkg)
             if (resId != 0) break
             if (defType == "drawable") {
-                resId = ctx.resources.getIdentifier(candidate, "mipmap", ctx.packageName)
+                resId = AndroidImageImpl.getCachedIdentifier(ctx.resources, candidate, "mipmap", pkg)
                 if (resId != 0) break
             }
         }

@@ -26,7 +26,7 @@ class AndroidRangeSliderImpl : AndroidBaseNativeImpl("com.google.android.materia
         SeekBar(context).apply {
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                    if (suppressSeekBarListener) return
+                    if (suppressSeekBarListener || !fromUser) return
                     val step = stepVal.takeIf { it > 0.0 } ?: 1.0
                     val value = (minVal + progress * step).coerceIn(minVal, maxVal)
                     if (currentVal != value) {

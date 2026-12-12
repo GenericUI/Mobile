@@ -57,10 +57,10 @@ abstract class GenericUiAndroidService : Service() {
             null
         }
         val ctx = appCtx ?: AndroidViewHandle.activeContext
-        if (ctx != null) {
-            AndroidViewHandle.activeContext = ctx
-            AndroidPreferenceStoreImpl.applicationContext = ctx
+        if (appCtx != null) {
+            AndroidPreferenceStoreImpl.applicationContext = appCtx
         }
+        AndroidViewHandle.updateActiveContextIfAppropriate(ctx)
         if (GenericUI.activeFactory == null) {
             GenericUI.initialize(AndroidNativeFactory(ctx))
         }

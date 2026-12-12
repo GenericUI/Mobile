@@ -8,8 +8,8 @@ import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.nexustools.genericui.enums.system.PermissionStatus
-import com.nexustools.genericui.enums.system.PermissionType
 import com.nexustools.genericui.nativeimpl.system.PermissionManagerNativeImpl
+import com.nexustools.genericui.permission.PermissionId
 
 /**
  * Android `ContextCompat.checkSelfPermission` + [AndroidActivityRegistry]
@@ -20,21 +20,30 @@ class AndroidPermissionManagerImpl(
     private val context: Context? = AndroidPreferenceStoreImpl.applicationContext ?: AndroidViewHandle.activeContext
 ) : PermissionManagerNativeImpl {
 
-    private val requestedPermissions = mutableSetOf<PermissionType>()
-    private val cachedStatuses = mutableMapOf<PermissionType, PermissionStatus>()
+    private val requestedPermissions = mutableSetOf<PermissionId>()
+    private val cachedStatuses = mutableMapOf<PermissionId, PermissionStatus>()
 
     private fun activeContext(): Context? =
         context ?: AndroidActivityRegistry.resolveActiveActivity()
             ?: AndroidPreferenceStoreImpl.applicationContext
             ?: AndroidViewHandle.activeContext
 
-    override fun checkPermission(permission: PermissionType): PermissionStatus {
-        if (permission == PermissionType.SYSTEM_TRAY) {
+    override fun checkPermission(permission: PermissionId): PermissionStatus {
+        val canonicalId = canonicalPermissionKey(permission)
+        if (canonicalId == PermissionId.SYSTEM_TRAY.id) {
             return PermissionStatus.NOT_APPLICABLE
         }
+        val manifestPermissions = mapToManifestPermissions(permission)
+        if (canonicalId != "notifications" &&
+            canonicalId != PermissionId.STORAGE_WRITE.id &&
+            manifestPermissions.isEmpty()
+        ) {
+            return PermissionStatus.NOT_APPLICABLE
+        }
+
         val ctx = activeContext() ?: return cachedStatuses[permission] ?: PermissionStatus.GRANTED
 
-        if (permission == PermissionType.NOTIFICATIONS && Build.VERSION.SDK_INT < 33) {
+        if (canonicalId == "notifications" && Build.VERSION.SDK_INT < 33) {
             val enabled = try {
                 NotificationManagerCompat.from(ctx).areNotificationsEnabled()
             } catch (_: Throwable) {
@@ -43,7 +52,6 @@ class AndroidPermissionManagerImpl(
             return if (enabled) PermissionStatus.GRANTED else PermissionStatus.DENIED
         }
 
-        val manifestPermissions = mapToManifestPermissions(permission)
         if (manifestPermissions.isEmpty()) {
             return PermissionStatus.GRANTED
         }
@@ -76,8 +84,9 @@ class AndroidPermissionManagerImpl(
         return PermissionStatus.PROMPT_REQUIRED
     }
 
-    override fun requestPermission(permission: PermissionType, onResult: (PermissionStatus) -> Unit) {
-        if (permission == PermissionType.SYSTEM_TRAY) {
+    override fun requestPermission(permission: PermissionId, onResult: (PermissionStatus) -> Unit) {
+        val canonicalId = canonicalPermissionKey(permission)
+        if (canonicalId == PermissionId.SYSTEM_TRAY.id) {
             onResult(PermissionStatus.NOT_APPLICABLE)
             return
         }
@@ -126,32 +135,46 @@ class AndroidPermissionManagerImpl(
         cachedStatuses.clear()
     }
 
-    private fun mapToManifestPermissions(permission: PermissionType): List<String> = when (permission) {
-        PermissionType.NOTIFICATIONS -> if (Build.VERSION.SDK_INT >= 33) {
-            listOf("android.permission.POST_NOTIFICATIONS")
-        } else {
-            emptyList()
+    private fun canonicalPermissionKey(permission: PermissionId): String =
+        when (val normalized = permission.id.trim().lowercase()) {
+            "read_media_storage" -> PermissionId.STORAGE_READ.id
+            "write_media_storage" -> PermissionId.STORAGE_WRITE.id
+            else -> normalized
         }
-        PermissionType.SYSTEM_TRAY -> emptyList()
-        PermissionType.CAMERA -> listOf(Manifest.permission.CAMERA)
-        PermissionType.MICROPHONE -> listOf(Manifest.permission.RECORD_AUDIO)
-        PermissionType.READ_MEDIA_STORAGE -> if (Build.VERSION.SDK_INT >= 33) {
-            listOf(
-                "android.permission.READ_MEDIA_IMAGES",
-                "android.permission.READ_MEDIA_VIDEO",
-                "android.permission.READ_MEDIA_AUDIO"
+
+    private fun mapToManifestPermissions(permission: PermissionId): List<String> {
+        val raw = permission.id.trim()
+        if (raw.startsWith("android.permission.")) {
+            return listOf(raw)
+        }
+        return when (canonicalPermissionKey(permission)) {
+            "notifications" -> if (Build.VERSION.SDK_INT >= 33) {
+                listOf("android.permission.POST_NOTIFICATIONS")
+            } else {
+                emptyList()
+            }
+            PermissionId.SYSTEM_TRAY.id -> emptyList()
+            "camera" -> listOf(Manifest.permission.CAMERA)
+            "microphone" -> listOf(Manifest.permission.RECORD_AUDIO)
+            PermissionId.STORAGE_READ.id -> if (Build.VERSION.SDK_INT >= 33) {
+                listOf(
+                    "android.permission.READ_MEDIA_IMAGES",
+                    "android.permission.READ_MEDIA_VIDEO",
+                    "android.permission.READ_MEDIA_AUDIO"
+                )
+            } else {
+                listOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+            }
+            PermissionId.STORAGE_WRITE.id -> if (Build.VERSION.SDK_INT >= 29) {
+                emptyList()
+            } else {
+                listOf(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            }
+            "location" -> listOf(
+                Manifest.permission.ACCESS_FINE_LOCATION,
+                Manifest.permission.ACCESS_COARSE_LOCATION
             )
-        } else {
-            listOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+            else -> emptyList()
         }
-        PermissionType.WRITE_MEDIA_STORAGE -> if (Build.VERSION.SDK_INT >= 29) {
-            emptyList()
-        } else {
-            listOf(Manifest.permission.WRITE_EXTERNAL_STORAGE)
-        }
-        PermissionType.LOCATION -> listOf(
-            Manifest.permission.ACCESS_FINE_LOCATION,
-            Manifest.permission.ACCESS_COARSE_LOCATION
-        )
     }
 }

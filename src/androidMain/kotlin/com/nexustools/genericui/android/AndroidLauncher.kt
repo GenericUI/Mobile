@@ -30,10 +30,7 @@ object AndroidLauncher {
         }
 
         AndroidActivityRegistry.activeDescriptor = descriptor
-        descriptor.resourceRegistryInstaller?.invoke()
-        for (installer in descriptor.providerInstallers) {
-            installer.invoke()
-        }
+        AndroidActivityRegistry.ensureDescriptorProvidersInstalled(descriptor)
 
         ensureApplicationConfigured(descriptor)
 
@@ -85,7 +82,7 @@ object AndroidLauncher {
                 "light" -> ThemeMode.LIGHT
                 else -> ThemeMode.AUTO
             }
-            app.setThemeMode(mode)
+            app.applyDescriptorThemeDefaults(descriptor.themeConfig, mode, descriptor.themeColor)
             descriptor.precompiledStyleSheetInstaller?.invoke(app)
             descriptor.globalStyleSheetResourceId?.let { app.addStyleSheet(it) }
             descriptor.globalStyleSheetPath?.takeIf { it.isNotBlank() }?.let { app.addStyleSheet(it) }

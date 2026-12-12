@@ -22,7 +22,7 @@ enum class MobileDeviceFormFactor {
 
             return when {
                 smallestDp >= 580f && aspectRatio <= 1.32f && largestDp < 900f -> FOLDABLE_UNFOLDED
-                smallestDp >= 600f || widthDp >= 840f -> TABLET
+                smallestDp >= 600f -> TABLET
                 else -> PHONE
             }
         }

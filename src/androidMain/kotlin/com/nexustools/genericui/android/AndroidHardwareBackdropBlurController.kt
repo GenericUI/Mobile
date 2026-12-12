@@ -11,7 +11,6 @@ import android.graphics.RectF
 import android.graphics.RenderEffect
 import android.graphics.RenderNode
 import android.graphics.Shader
-import android.graphics.SurfaceTexture
 import android.graphics.drawable.Drawable
 import android.os.Build
 import android.view.TextureView
@@ -21,13 +20,11 @@ import androidx.annotation.RequiresApi
 import com.nexustools.genericui.jvm.style.JvmBackdropCapturePlan
 import com.nexustools.genericui.jvm.style.JvmBackdropCapturePlanner
 import com.nexustools.genericui.style.css.CssFilter
-import java.lang.ref.WeakReference
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.roundToInt
 
 /**
  * Shared real-time backdrop blur & filter controller for [AndroidFlexContainerView] and
@@ -80,7 +77,6 @@ class AndroidHardwareBackdropBlurController(
 
     private var cachedBackdropBitmap: Bitmap? = null
     private var cachedBackdropPixels: IntArray? = null
-    private var cachedTextureBitmap: Bitmap? = null
     private var renderNodeApi29: Any? = null
     private var cachedRenderEffectFilter: CssFilter? = null
     private var cachedRenderEffect: Any? = null
@@ -139,8 +135,6 @@ class AndroidHardwareBackdropBlurController(
         cachedBackdropBitmap?.recycle()
         cachedBackdropBitmap = null
         cachedBackdropPixels = null
-        cachedTextureBitmap?.recycle()
-        cachedTextureBitmap = null
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             (renderNodeApi29 as? RenderNode)?.discardDisplayList()
         }
@@ -438,17 +432,28 @@ class AndroidHardwareBackdropBlurController(
         }
     }
 
+    internal fun isActivelyVisibleForBackdrop(): Boolean {
+        if (!hasActiveBackdrop() || !hostView.isAttachedToWindow) return false
+        var cur: View? = hostView
+        while (cur != null) {
+            if (cur.visibility != View.VISIBLE || cur.alpha <= 0.01f) {
+                return false
+            }
+            cur = cur.parent as? View
+        }
+        return true
+    }
+
     private fun drawBranchView(view: View, capCanvas: Canvas) {
         if (view is TextureView) {
             view.background?.draw(capCanvas)
             ensureTextureViewObserver(view)
-            val drawnFromSurface = if (view.isAvailable && view.width > 0 && view.height > 0) {
-                captureTextureViewIntoCanvas(view, capCanvas)
-            } else {
-                false
-            }
-            if (!drawnFromSurface) {
-                view.draw(capCanvas)
+            if (view.isAvailable && view.width > 0 && view.height > 0) {
+                val cached = AndroidTextureBackdropSnapshotCache.getCachedBitmap(view)
+                if (cached != null && !cached.isRecycled) {
+                    textureDestRect.set(0, 0, view.width, view.height)
+                    capCanvas.drawBitmap(cached, null, textureDestRect, bitmapPaint)
+                }
             }
             return
         }
@@ -502,100 +507,21 @@ class AndroidHardwareBackdropBlurController(
         return false
     }
 
-    private fun captureTextureViewIntoCanvas(tv: TextureView, capCanvas: Canvas): Boolean {
-        val tw = tv.width
-        val th = tv.height
-        if (tw <= 0 || th <= 0) return false
-        val maxSide = 480
-        val scale = if (max(tw, th) > maxSide) maxSide.toFloat() / max(tw, th).toFloat() else 1f
-        val capW = max(1, (tw * scale).roundToInt())
-        val capH = max(1, (th * scale).roundToInt())
-        var bmp = cachedTextureBitmap
-        if (bmp == null || bmp.width != capW || bmp.height != capH || bmp.isRecycled) {
-            bmp?.recycle()
-            bmp = Bitmap.createBitmap(capW, capH, Bitmap.Config.ARGB_8888)
-            cachedTextureBitmap = bmp
-        }
-        val captured = try {
-            tv.getBitmap(bmp)
-        } catch (_: Throwable) {
-            null
-        } ?: return false
-        textureDestRect.set(0, 0, tw, th)
-        capCanvas.drawBitmap(captured, null, textureDestRect, bitmapPaint)
-        return true
-    }
-
     private fun ensureTextureViewObserver(tv: TextureView) {
         observedTextureViews.add(tv)
-        val existing = tv.surfaceTextureListener
-        if (existing is SurfaceUpdateRelayListener) {
-            existing.register(this)
-        } else {
-            val relay = SurfaceUpdateRelayListener(existing).also { it.register(this) }
-            tv.surfaceTextureListener = relay
-        }
+        AndroidTextureBackdropSnapshotCache.registerObserver(tv, this)
     }
 
     private fun detachAllTextureObservers() {
         for (tv in observedTextureViews) {
-            val listener = tv.surfaceTextureListener as? SurfaceUpdateRelayListener
-            listener?.unregister(this)
+            AndroidTextureBackdropSnapshotCache.unregisterObserver(tv, this)
         }
         observedTextureViews.clear()
     }
 
     internal fun onObservedTextureFrameUpdated() {
-        if (hostView.isAttachedToWindow && hasActiveBackdrop()) {
+        if (isActivelyVisibleForBackdrop()) {
             hostView.postInvalidateOnAnimation()
-        }
-    }
-
-    private class SurfaceUpdateRelayListener(
-        private val delegate: TextureView.SurfaceTextureListener?
-    ) : TextureView.SurfaceTextureListener {
-        private val observers = LinkedHashSet<WeakReference<AndroidHardwareBackdropBlurController>>()
-
-        fun register(controller: AndroidHardwareBackdropBlurController) {
-            prune()
-            if (observers.none { it.get() === controller }) {
-                observers.add(WeakReference(controller))
-            }
-        }
-
-        fun unregister(controller: AndroidHardwareBackdropBlurController) {
-            observers.removeAll { it.get() == null || it.get() === controller }
-        }
-
-        override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
-            delegate?.onSurfaceTextureAvailable(surface, width, height)
-            notifyAllObservers()
-        }
-
-        override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {
-            delegate?.onSurfaceTextureSizeChanged(surface, width, height)
-            notifyAllObservers()
-        }
-
-        override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
-            val handled = delegate?.onSurfaceTextureDestroyed(surface) ?: true
-            return handled
-        }
-
-        override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {
-            delegate?.onSurfaceTextureUpdated(surface)
-            notifyAllObservers()
-        }
-
-        private fun notifyAllObservers() {
-            prune()
-            for (ref in observers) {
-                ref.get()?.onObservedTextureFrameUpdated()
-            }
-        }
-
-        private fun prune() {
-            observers.removeAll { it.get() == null }
         }
     }
 

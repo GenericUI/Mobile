@@ -7,7 +7,6 @@ import android.view.MotionEvent
 import android.view.View
 import com.nexustools.genericui.component.layout.LayoutBackendTarget
 import com.nexustools.genericui.enums.css.CssBorderStyle
-import com.nexustools.genericui.enums.ui.ThemeMode
 import com.nexustools.genericui.geometry.Rect
 import com.nexustools.genericui.nativeimpl.layout.StyledContainerNativeImpl
 import com.nexustools.genericui.style.bootstrap.ComponentBootstrap
@@ -19,7 +18,6 @@ import com.nexustools.genericui.style.css.StyledVisualSpec
 import com.nexustools.genericui.style.gradient.Gradient.Gradient
 import com.nexustools.genericui.style.gradient.Gradient.LinearGradient
 import com.nexustools.genericui.style.gradient.Gradient.RadialGradient
-import com.nexustools.genericui.style.theme.SystemThemeDetector
 import kotlin.math.roundToInt
 
 /**
@@ -182,7 +180,7 @@ class AndroidStyledContainerImpl(
     }
 
     override fun getStyledVisuals(): StyledVisualSpec {
-        val isDark = SystemThemeDetector.detectSystemTheme() == ThemeMode.DARK
+        val isDark = AndroidViewHandle.isDarkTheme()
         val computedBase = StyledVisualSpec.fromComponentAndComputed(
             componentStyle = lastComponentStyle,
             computedStyle = getComputedStyle(),
@@ -196,7 +194,7 @@ class AndroidStyledContainerImpl(
     }
 
     fun resolveCurrentVisuals(): StyledVisualSpec {
-        val isDark = SystemThemeDetector.detectSystemTheme() == ThemeMode.DARK
+        val isDark = AndroidViewHandle.isDarkTheme()
         val computedBase = StyledVisualSpec.fromComponentAndComputed(
             componentStyle = lastComponentStyle,
             computedStyle = getComputedStyle(),
@@ -257,6 +255,11 @@ class AndroidStyledContainerImpl(
             nativeWidget.attributes["focused"] = "false"
             nativeWidget.attributes["activePressed"] = "false"
         }
+        syncVisualsToAndroidView()
+    }
+
+    override fun onThemeChanged() {
+        super<AndroidContainerImpl>.onThemeChanged()
         syncVisualsToAndroidView()
     }
 

@@ -48,6 +48,19 @@ object AndroidActivityRegistry : FragmentPlatformLauncher {
     var mainFragmentClass: KClass<out IFragment>? = null
     var mainActivityClass: Class<out GenericUiFragmentActivity>? = null
     var activeDescriptor: GenericUiAppDescriptor? = null
+    private val installedProviderDescriptors: MutableSet<GenericUiAppDescriptor> =
+        java.util.Collections.newSetFromMap(java.util.IdentityHashMap())
+
+    internal fun ensureDescriptorProvidersInstalled(descriptor: GenericUiAppDescriptor) {
+        val shouldInstall = synchronized(installedProviderDescriptors) {
+            installedProviderDescriptors.add(descriptor)
+        }
+        if (!shouldInstall) return
+        descriptor.resourceRegistryInstaller?.invoke()
+        for (installer in descriptor.providerInstallers) {
+            installer.invoke()
+        }
+    }
 
     var lastLaunchedIntent: Intent? = null
         private set
@@ -342,6 +355,7 @@ object AndroidActivityRegistry : FragmentPlatformLauncher {
         mainFragmentClass = null
         mainActivityClass = null
         activeDescriptor = null
+        synchronized(installedProviderDescriptors) { installedProviderDescriptors.clear() }
         lastLaunchedIntent = null
         lastLaunchedFragmentClass = null
         lastLaunchedActivityClass = null

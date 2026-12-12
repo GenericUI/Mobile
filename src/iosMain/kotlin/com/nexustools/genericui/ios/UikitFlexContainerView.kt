@@ -11,6 +11,7 @@ import com.nexustools.genericui.geometry.EdgeInsets
 import com.nexustools.genericui.style.css.CssLength
 import com.nexustools.genericui.style.css.CssTransform
 import com.nexustools.genericui.style.css.CssTransformOp
+import com.nexustools.genericui.style.policy.StyleEngineMode
 import kotlinx.cinterop.CValue
 import kotlinx.cinterop.useContents
 import platform.CoreGraphics.CGAffineTransform
@@ -45,7 +46,8 @@ internal data class UikitNodeLayoutMetadata(
     val zIndex: Int = 0,
     val transform: CssTransform = CssTransform.IDENTITY,
     val pointerEventsNone: Boolean = false,
-    val customStyleEngine: Boolean = false
+    val explicitPointerEventsAuto: Boolean = false,
+    val styleEngineMode: StyleEngineMode = StyleEngineMode.INHERIT
 ) {
     fun isOutOfFlow(): Boolean =
         position == CssPosition.ABSOLUTE || position == CssPosition.FIXED
@@ -199,21 +201,32 @@ class UikitFlexContainerView(
     }
 
     override fun hitTest(point: CValue<CGPoint>, withEvent: UIEvent?): UIView? {
-        if (hidden || !userInteractionEnabled || alpha <= 0.01) {
+        val selfMeta = UikitViewLayoutRegistry.get(this)
+        if (hidden || !userInteractionEnabled || selfMeta.pointerEventsNone ||
+            (alpha <= 0.01 && !selfMeta.explicitPointerEventsAuto)
+        ) {
             return null
         }
-        if (overflowX == OverflowBehavior.VISIBLE || overflowY == OverflowBehavior.VISIBLE) {
-            val ordered = subviews.filterIsInstance<UIView>().asReversed()
-            for (sub in ordered) {
-                if (sub === backdropChromeView || sub.hidden || !sub.userInteractionEnabled) continue
-                if (UikitViewLayoutRegistry.get(sub).pointerEventsNone) continue
-                val localPoint = convertPoint(point, toView = sub)
-                val hit = sub.hitTest(localPoint, withEvent = withEvent)
-                if (hit != null) return hit
-            }
-            return if (pointInside(point, withEvent = withEvent)) this else null
+        val isClipped = overflowX != OverflowBehavior.VISIBLE && overflowY != OverflowBehavior.VISIBLE
+        if (isClipped && !pointInside(point, withEvent = withEvent)) {
+            return null
         }
-        return super.hitTest(point, withEvent = withEvent)
+        val ordered = subviews.filterIsInstance<UIView>().asReversed()
+        for (sub in ordered) {
+            if (sub === backdropChromeView || sub.hidden || !sub.userInteractionEnabled) continue
+            val subMeta = UikitViewLayoutRegistry.get(sub)
+            if (subMeta.pointerEventsNone) continue
+            if (sub.alpha <= 0.01 && !subMeta.explicitPointerEventsAuto) continue
+            val localPoint = convertPoint(point, toView = sub)
+            val hit = sub.hitTest(localPoint, withEvent = withEvent)
+            if (hit != null) return hit
+            if (subMeta.explicitPointerEventsAuto && sub.alpha <= 0.01 &&
+                sub.pointInside(localPoint, withEvent = withEvent)
+            ) {
+                return sub
+            }
+        }
+        return if (pointInside(point, withEvent = withEvent)) this else null
     }
 
     fun setChildPreferredSize(child: UIView, widthPt: Double, heightPt: Double) {

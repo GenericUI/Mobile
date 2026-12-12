@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
 import android.text.InputType
+import android.text.TextUtils
 import android.util.TypedValue
 import android.view.ContextThemeWrapper
 import android.view.GestureDetector
@@ -24,8 +25,10 @@ import com.nexustools.genericui.component.tabs.TabBarStyle
 import com.nexustools.genericui.component.tabs.TabIconPlacement
 import com.nexustools.genericui.component.tabs.TabPosition
 import com.nexustools.genericui.core.NativeImpl
+import com.nexustools.genericui.enums.bootstrap.BootstrapType
 import com.nexustools.genericui.nativeimpl.tabs.TabContainerNativeImpl
 import com.nexustools.genericui.nativeimpl.tabs.TabNativeImpl
+import com.nexustools.genericui.style.color.BootstrapColorPalette
 
 /**
  * Android Material [TabLayout] + content host implementation of [TabContainerNativeImpl],
@@ -85,8 +88,7 @@ class AndroidTabContainerImpl : AndroidBaseContainerNativeImpl("com.google.andro
         val isDark = AndroidViewHandle.isDarkTheme()
         val materialContext = resolveMaterialContext(context, isDark)
         val materialTabLayout = TabLayout(materialContext).apply {
-            tabMode = TabLayout.MODE_SCROLLABLE
-            tabGravity = TabLayout.GRAVITY_START
+            applyTabModeAndGravity(this, useEqualWidth = false)
             isInlineLabel = true
             tabIconTint = null
             addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
@@ -347,12 +349,36 @@ class AndroidTabContainerImpl : AndroidBaseContainerNativeImpl("com.google.andro
         }
     }
 
+    private fun applyTabModeAndGravity(layout: TabLayout, useEqualWidth: Boolean) {
+        val targetMode = if (useEqualWidth) TabLayout.MODE_FIXED else TabLayout.MODE_SCROLLABLE
+        val targetGravity = if (useEqualWidth) TabLayout.GRAVITY_FILL else TabLayout.GRAVITY_START
+        if (layout.tabMode != targetMode) {
+            layout.tabGravity = TabLayout.GRAVITY_CENTER
+            layout.tabMode = targetMode
+        }
+        if (layout.tabGravity != targetGravity) {
+            layout.tabGravity = targetGravity
+        }
+    }
+
     private fun rebuildMaterialTabs() {
         AndroidViewHandle.runOnMainThread {
             try {
                 val layout = tabLayout ?: return@runOnMainThread
                 val ctx = layout.context ?: return@runOnMainThread
                 val isDark = AndroidViewHandle.isDarkTheme()
+                val activeTheme = BootstrapColorPalette.activeThemeConfig
+                val themeColors = activeTheme.resolveEffectiveColors(isDark)
+                val tabBarBgArgb = themeColors.surface?.toArgbInt()
+                    ?: if (isDark) 0xFF1A1D24.toInt() else 0xFFFFFFFF.toInt()
+                val labelFallbackColor = (themeColors.onSurface ?: themeColors.onBackground)?.toArgbInt()
+                    ?: if (isDark) 0xFFE3E2E6.toInt() else 0xFF1C1B1F.toInt()
+                val unselectedLabelColor = if (isDark) 0xFF9AA4B8.toInt() else 0xFF475569.toInt()
+                val selectedAccentColor = activeTheme.resolveBootstrapColor(BootstrapType.PRIMARY, isDark)?.toArgbInt()
+                    ?: if (isDark) 0xFFD0BCFF.toInt() else 0xFF6750A4.toInt()
+                layout.setBackgroundColor(tabBarBgArgb)
+                layout.setTabTextColors(unselectedLabelColor, selectedAccentColor)
+                layout.setSelectedTabIndicatorColor(selectedAccentColor)
                 headerBottomBorder?.setBackgroundColor(if (isDark) 0xFF2A2B36.toInt() else 0xFFD0D5DD.toInt())
 
                 val anyTopIcon = tabImpls.any {
@@ -361,14 +387,13 @@ class AndroidTabContainerImpl : AndroidBaseContainerNativeImpl("com.google.andro
                 }
                 val useEqualWidth = fullWidthTabsVal || anyTopIcon
                 layout.isInlineLabel = !anyTopIcon
-                layout.tabMode = if (useEqualWidth) TabLayout.MODE_FIXED else TabLayout.MODE_SCROLLABLE
-                layout.tabGravity = if (useEqualWidth) TabLayout.GRAVITY_FILL else TabLayout.GRAVITY_START
+                applyTabModeAndGravity(layout, useEqualWidth)
 
                 suppressTabSelectionCallback = true
                 try {
                     layout.removeAllTabs()
-                    val labelFallbackColor = if (isDark) 0xFFE3E2E6.toInt() else 0xFF1C1B1F.toInt()
                     for (i in tabTitles.indices) {
+                        val isSelected = i == selectedIndexVal
                         val androidTab = tabImpls.getOrNull(i) as? AndroidTabImpl
                         val rawTitle = androidTab?.titleVal?.takeIf { it.isNotEmpty() } ?: tabTitles[i]
                         val displayTitle = buildString {
@@ -380,7 +405,11 @@ class AndroidTabContainerImpl : AndroidBaseContainerNativeImpl("com.google.andro
                         val iconSizeDp = androidTab?.iconSizePxVal ?: 20
                         val iconPx = AndroidViewHandle.dpToPx(iconSizeDp).coerceAtLeast(14)
                         val tintToTheme = androidTab?.tintImageToThemeVal ?: true
-                        val iconTintArgb = if (tintToTheme) labelFallbackColor else null
+                        val iconTintArgb = if (tintToTheme) {
+                            if (isSelected) selectedAccentColor else labelFallbackColor
+                        } else {
+                            null
+                        }
                         val resolvedDrawable = if (iconSrc != null && androidTab != null) {
                             androidTab.resolveTabIconDrawableSync(ctx, iconSrc, iconPx, iconTintArgb, isDark)
                         } else {
@@ -422,6 +451,10 @@ class AndroidTabContainerImpl : AndroidBaseContainerNativeImpl("com.google.andro
                         } else if (iconSrc != null && androidTab != null) {
                             androidTab.launchAsyncIconLoad(ctx, iconSrc, iconPx, iconTintArgb, isDark) { loaded ->
                                 tab.icon = loaded
+                                if (useEqualWidth && !needsCustomView && tabTitles.size >= 4) {
+                                    applyCompactEqualWidthTabStyle(tab.view, tabTitles.size)
+                                }
+                                tab.view.requestLayout()
                             }
                         }
 
@@ -442,6 +475,9 @@ class AndroidTabContainerImpl : AndroidBaseContainerNativeImpl("com.google.andro
                         }
 
                         layout.addTab(tab, i == selectedIndexVal)
+                        if (useEqualWidth && !needsCustomView && tabTitles.size >= 4) {
+                            applyCompactEqualWidthTabStyle(tab.view, tabTitles.size)
+                        }
                     }
                     if (tabTitles.isNotEmpty() && selectedIndexVal in tabTitles.indices) {
                         val targetTab = layout.getTabAt(selectedIndexVal)
@@ -452,7 +488,33 @@ class AndroidTabContainerImpl : AndroidBaseContainerNativeImpl("com.google.andro
                 } finally {
                     suppressTabSelectionCallback = false
                 }
+                layout.requestLayout()
+                rootLayout?.requestLayout()
             } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private fun applyCompactEqualWidthTabStyle(tabView: View, tabCount: Int) {
+        val hPad = AndroidViewHandle.dpToPx(if (tabCount >= 5) 2 else 4)
+        val textSizeSp = if (tabCount >= 5) 11f else 12f
+        tabView.setPadding(hPad, tabView.paddingTop, hPad, tabView.paddingBottom)
+        tabView.minimumWidth = 0
+        applyCompactLabelTextStyle(tabView, textSizeSp)
+    }
+
+    private fun applyCompactLabelTextStyle(view: View, textSizeSp: Float) {
+        if (view is TextView) {
+            view.isAllCaps = false
+            view.setTextSize(TypedValue.COMPLEX_UNIT_SP, textSizeSp)
+            view.maxLines = 1
+            view.ellipsize = TextUtils.TruncateAt.END
+            view.gravity = Gravity.CENTER_HORIZONTAL
+            return
+        }
+        if (view is ViewGroup) {
+            for (idx in 0 until view.childCount) {
+                applyCompactLabelTextStyle(view.getChildAt(idx), textSizeSp)
             }
         }
     }
@@ -649,6 +711,11 @@ class AndroidTabContainerImpl : AndroidBaseContainerNativeImpl("com.google.andro
             }
         }
         return view
+    }
+
+    override fun onThemeChanged() {
+        super<AndroidBaseContainerNativeImpl>.onThemeChanged()
+        syncTabsVisibilityAndHeader()
     }
 
     override fun syncAndroidView() {

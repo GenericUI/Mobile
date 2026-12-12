@@ -7,6 +7,7 @@ import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.view.Menu
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -35,11 +36,15 @@ import com.nexustools.genericui.enums.bootstrap.BootstrapType
 import com.nexustools.genericui.enums.ui.ThemeMode
 import com.nexustools.genericui.enums.window.DisplayCutoutMode
 import com.nexustools.genericui.enums.window.SoftInputMode
+import com.nexustools.genericui.event.PointerDragManager
+import com.nexustools.genericui.event.PointerEvent
 import com.nexustools.genericui.mobile.layout.MobileAdaptiveFragmentCoordinator
 import com.nexustools.genericui.mobile.system.MobileLifecycleBridge
 import com.nexustools.genericui.nativeimpl.shell.MenuBarNativeImpl
 import com.nexustools.genericui.style.color.BootstrapColorPalette
+import com.nexustools.genericui.style.theme.SystemThemeDetector
 import com.nexustools.genericui.window.WindowConfiguration
+import com.nexustools.genericui.window.WindowPresentationMode
 
 /**
  * `AppCompatActivity` subclass that hosts a GenericUI [Fragment] 1:1 on Android.
@@ -103,6 +108,9 @@ abstract class GenericUiFragmentActivity : AppCompatActivity() {
     private var hookedHostSystem: FragmentHostSystem? = null
     private var previousHostActiveFragmentChanged: ((Fragment?) -> Unit)? = null
     private var installedHostActiveFragmentChanged: ((Fragment?) -> Unit)? = null
+    private var lastAppliedNightModeBits: Int = 0
+    private var subscribedApplication: Application? = null
+    private var appThemeChangeListener: ((ThemeMode) -> Unit)? = null
 
     private val runtimePermissionLauncher: ActivityResultLauncher<Array<String>>? = try {
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
@@ -176,6 +184,7 @@ abstract class GenericUiFragmentActivity : AppCompatActivity() {
         ensureMaterialAppCompatTheme()
         super.onCreate(savedInstanceState)
         ensureInitialSoftInputModeCaptured()
+        com.nexustools.knode.mobile.android.KNodeAndroidRuntime.init(applicationContext)
         AndroidViewHandle.activeContext = this
         AndroidPreferenceStoreImpl.applicationContext = applicationContext
         AndroidFileBrowserDialogImpl.activeHostActivity = this
@@ -184,35 +193,19 @@ abstract class GenericUiFragmentActivity : AppCompatActivity() {
         if (GenericUI.activeFactory == null) {
             GenericUI.initialize(AndroidNativeFactory(this))
         }
-        AndroidActivityRegistry.activeDescriptor?.let { desc ->
-            AndroidLauncher.ensureApplicationConfigured(desc)
+        val appDescriptor = (application as? GenericUiAndroidApplication)?.createAppDescriptor()
+            ?: AndroidActivityRegistry.activeDescriptor
+        if (appDescriptor != null) {
+            AndroidActivityRegistry.activeDescriptor = appDescriptor
+            AndroidActivityRegistry.ensureDescriptorProvidersInstalled(appDescriptor)
+            AndroidLauncher.ensureApplicationConfigured(appDescriptor)
         }
         AndroidActivityRegistry.installAsPlatformLauncher()
         AndroidExtensionRuntimeBridge.notifyActivityCreated(this, savedInstanceState)
         requestPostNotificationsPermissionIfNeeded()
 
-        val isDark = AndroidViewHandle.isDarkTheme()
-        val windowBgArgb = if (isDark) 0xFF121318.toInt() else 0xFFF6F7FB.toInt()
-        val chromeBgArgb = if (isDark) 0xFF1A1D24.toInt() else 0xFFFFFFFF.toInt()
-        val chromeTitleArgb = if (isDark) 0xFFECEFF4.toInt() else 0xFF1C1B1F.toInt()
-        val primaryArgb = BootstrapColorPalette.resolveColor(BootstrapType.PRIMARY, isDark).toArgbInt()
-        val inactiveNavArgb = if (isDark) 0xFF8892A6.toInt() else 0xFF6C757D.toInt()
-
-        try {
-            val win = window
-            if (win != null) {
-                win.statusBarColor = chromeBgArgb
-                win.navigationBarColor = chromeBgArgb
-                val ic = WindowCompat.getInsetsController(win, win.decorView)
-                ic.isAppearanceLightStatusBars = !isDark
-                ic.isAppearanceLightNavigationBars = !isDark
-            }
-        } catch (_: Throwable) {
-        }
-
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(windowBgArgb)
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
@@ -220,13 +213,10 @@ abstract class GenericUiFragmentActivity : AppCompatActivity() {
         }
         val toolbar = MaterialToolbar(this).apply {
             visibility = View.GONE
-            setBackgroundColor(chromeBgArgb)
-            setTitleTextColor(chromeTitleArgb)
             elevation = AndroidViewHandle.dpToPxFloat(3f)
         }
         val content = FrameLayout(this).apply {
             setTag(TAG_ACTIVITY_CONTENT_HOST, true)
-            setBackgroundColor(windowBgArgb)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 0,
@@ -239,16 +229,7 @@ abstract class GenericUiFragmentActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             )
-            setBackgroundColor(chromeBgArgb)
             labelVisibilityMode = NavigationBarView.LABEL_VISIBILITY_LABELED
-            val states = arrayOf(
-                intArrayOf(android.R.attr.state_checked),
-                intArrayOf(-android.R.attr.state_checked)
-            )
-            val colors = intArrayOf(primaryArgb, inactiveNavArgb)
-            val colorStateList = ColorStateList(states, colors)
-            itemIconTintList = colorStateList
-            itemTextColor = colorStateList
         }
         ViewCompat.setOnApplyWindowInsetsListener(bottomNav) { v, _ ->
             v.setPadding(v.paddingLeft, 0, v.paddingRight, 0)
@@ -260,8 +241,7 @@ abstract class GenericUiFragmentActivity : AppCompatActivity() {
         root.addView(bottomNav)
         setContentView(root)
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, windowInsets ->
-            val inOsPip = isEffectivelyInOsPictureInPicture()
-            if (inOsPip || hostedFragment?.let { resolveEffectiveFullscreen(it) } == true) {
+            if (ignoreSystemBarInsets(hostedFragment)) {
                 view.setPadding(0, 0, 0, 0)
             } else {
                 val sysBars = windowInsets.getInsets(
@@ -287,6 +267,9 @@ abstract class GenericUiFragmentActivity : AppCompatActivity() {
         contentContainer = content
         bottomNavigationView = bottomNav
         isToolbarInRootLayout = false
+        lastAppliedNightModeBits = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+        applyActivityChromeTheme(AndroidViewHandle.isDarkTheme())
+        ensureAppThemeChangeListenerInstalled()
         wireWindowChromeMutationObserver()
 
         val fragment = createFragment()
@@ -414,6 +397,42 @@ abstract class GenericUiFragmentActivity : AppCompatActivity() {
         return false
     }
 
+    internal fun resolveEffectivePresentationMode(fragment: Fragment): WindowPresentationMode {
+        val activeChain = mutableListOf<Fragment>()
+        var current: Fragment? = fragment
+        var depth = 0
+        while (current != null && depth < 16) {
+            activeChain.add(current)
+            current = (current as? FragmentHostFragment)?.currentFragment
+            depth++
+        }
+        for (frag in activeChain.asReversed()) {
+            if (frag is FragmentHostFragment && frag.currentFragment != null) continue
+            if (frag.presentationMode != WindowPresentationMode.NORMAL) {
+                return frag.presentationMode
+            }
+            if (frag.isFullscreen()) {
+                return WindowPresentationMode.FULLSCREEN
+            }
+        }
+        return if (isEffectivelyInOsPictureInPicture()) {
+            WindowPresentationMode.COMPACT_FLOATING
+        } else {
+            WindowPresentationMode.NORMAL
+        }
+    }
+
+    internal fun suppressSystemChrome(fragment: Fragment): Boolean =
+        resolveEffectivePresentationMode(fragment) != WindowPresentationMode.NORMAL ||
+            resolveEffectiveFullscreen(fragment)
+
+    internal fun ignoreSystemBarInsets(fragment: Fragment? = hostedFragment): Boolean =
+        if (fragment != null) {
+            suppressSystemChrome(fragment)
+        } else {
+            isEffectivelyInOsPictureInPicture()
+        }
+
     /**
      * Binds [fragment] to [activityWindow], sets [Fragment.arguments] from [launchArgs], dispatches
      * [MobileLifecycleBridge.attachFragment] with the merged [FragmentBundle], and synchronizes chrome.
@@ -424,6 +443,11 @@ abstract class GenericUiFragmentActivity : AppCompatActivity() {
         savedState: FragmentBundle? = null
     ): Fragment {
         unhookFragmentHostSystem()
+        appThemeChangeListener?.let { listener ->
+            subscribedApplication?.removeThemeChangeListener(listener)
+        }
+        appThemeChangeListener = null
+        subscribedApplication = null
         activityWindowImpl.onChromeMutated = null
         wireWindowChromeMutationObserver()
         hostedFragment?.let { prev ->
@@ -441,6 +465,7 @@ abstract class GenericUiFragmentActivity : AppCompatActivity() {
                 fragment.application = app
             }
         }
+        ensureAppThemeChangeListenerInstalled()
         val resolvedLaunchArgs = launchArgs ?: fragment.arguments
         if (resolvedLaunchArgs != null) {
             fragment.arguments = resolvedLaunchArgs
@@ -618,6 +643,11 @@ abstract class GenericUiFragmentActivity : AppCompatActivity() {
             AndroidActivityRegistry.setActiveFragmentActivity(null)
         }
         unhookFragmentHostSystem()
+        appThemeChangeListener?.let { listener ->
+            subscribedApplication?.removeThemeChangeListener(listener)
+        }
+        appThemeChangeListener = null
+        subscribedApplication = null
         activityWindowImpl.onChromeMutated = null
         hostedFragment?.let { prev ->
             prev.onSoftInputModeChanged = null
@@ -655,14 +685,141 @@ abstract class GenericUiFragmentActivity : AppCompatActivity() {
         newConfig: Configuration
     ) {
         reportedOsPipMode = isInPictureInPictureMode
+        if (isInPictureInPictureMode) {
+            AndroidDialogWindowImpl.suspendDialogsForPip(this)
+            AndroidStandardDialogsImpl.suspendDialogsForPip(this)
+        }
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        val targetMode = when {
+            isInPictureInPictureMode -> WindowPresentationMode.COMPACT_FLOATING
+            hostedFragment?.let { resolveEffectiveFullscreen(it) } == true -> WindowPresentationMode.FULLSCREEN
+            else -> WindowPresentationMode.NORMAL
+        }
+        hostedFragment?.presentationMode = targetMode
+        AndroidExtensionRuntimeBridge.notifyPictureInPictureModeChanged(
+            activity = this,
+            isInPictureInPictureMode = isInPictureInPictureMode,
+            newConfig = newConfig
+        )
+        if (!isInPictureInPictureMode) {
+            AndroidDialogWindowImpl.restoreDialogsAfterPip(this)
+            AndroidStandardDialogsImpl.restoreDialogsAfterPip(this)
+        }
+        hostedFragment?.let { syncFragmentChrome(it) }
+    }
+
+    override fun onMultiWindowModeChanged(
+        isInMultiWindowMode: Boolean,
+        newConfig: Configuration
+    ) {
+        super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig)
+        AndroidExtensionRuntimeBridge.notifyMultiWindowModeChanged(
+            activity = this,
+            isInMultiWindowMode = isInMultiWindowMode,
+            newConfig = newConfig
+        )
+        hostedFragment?.let { syncFragmentChrome(it) }
     }
 
     internal fun isEffectivelyInOsPictureInPicture(): Boolean =
         reportedOsPipMode ?: (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode)
 
+    private fun applyActivityChromeTheme(isDark: Boolean) {
+        val themeColors = BootstrapColorPalette.activeThemeConfig.resolveEffectiveColors(isDark)
+        val windowBgArgb = themeColors.background?.toArgbInt()
+            ?: if (isDark) 0xFF121318.toInt() else 0xFFF6F7FB.toInt()
+        val chromeBgArgb = themeColors.surface?.toArgbInt()
+            ?: if (isDark) 0xFF1A1D24.toInt() else 0xFFFFFFFF.toInt()
+        val chromeTitleArgb = (themeColors.onSurface ?: themeColors.onBackground)?.toArgbInt()
+            ?: if (isDark) 0xFFECEFF4.toInt() else 0xFF1C1B1F.toInt()
+        val primaryArgb = BootstrapColorPalette.resolveColor(BootstrapType.PRIMARY, isDark).toArgbInt()
+        val inactiveNavArgb = if (isDark) 0xFF8892A6.toInt() else 0xFF6C757D.toInt()
+
+        try {
+            val win = window
+            if (win != null) {
+                win.statusBarColor = chromeBgArgb
+                win.navigationBarColor = chromeBgArgb
+                val ic = WindowCompat.getInsetsController(win, win.decorView)
+                ic.isAppearanceLightStatusBars = !isDark
+                ic.isAppearanceLightNavigationBars = !isDark
+            }
+        } catch (_: Throwable) {
+        }
+
+        rootLayout?.setBackgroundColor(windowBgArgb)
+        contentContainer?.setBackgroundColor(windowBgArgb)
+        toolbarView?.apply {
+            setBackgroundColor(chromeBgArgb)
+            setTitleTextColor(chromeTitleArgb)
+        }
+        bottomNavigationView?.apply {
+            setBackgroundColor(chromeBgArgb)
+            val states = arrayOf(
+                intArrayOf(android.R.attr.state_checked),
+                intArrayOf(-android.R.attr.state_checked)
+            )
+            val colors = intArrayOf(primaryArgb, inactiveNavArgb)
+            val colorStateList = ColorStateList(states, colors)
+            itemIconTintList = colorStateList
+            itemTextColor = colorStateList
+        }
+    }
+
+    private fun ensureAppThemeChangeListenerInstalled() {
+        val app = Application.current ?: return
+        if (subscribedApplication === app && appThemeChangeListener != null) return
+        appThemeChangeListener?.let { prev ->
+            subscribedApplication?.removeThemeChangeListener(prev)
+        }
+        val listener: (ThemeMode) -> Unit = {
+            val frag = hostedFragment
+            if (frag != null && !isDestroyed) {
+                if (frag is FragmentHostFragment &&
+                    (frag.hostSystem.precompiledStyleSheet != null || frag.hostSystem.themeStyleSheet != null)
+                ) {
+                    try {
+                        frag.hostSystem.applyStoredStyleSheetTo(frag)
+                    } catch (_: Throwable) {
+                    }
+                }
+                try {
+                    Application.current?.applyActiveStyleSheetsTo(frag)
+                } catch (_: Throwable) {
+                }
+            }
+            for (dlg in activityWindow.attachedDialogWindows.toList()) {
+                if (dlg.isWindowShown) {
+                    try {
+                        Application.current?.applyActiveStyleSheetsTo(dlg)
+                    } catch (_: Throwable) {
+                    }
+                }
+            }
+            runOnUiThread {
+                if (!isDestroyed) {
+                    applyActivityChromeTheme(AndroidViewHandle.isDarkTheme())
+                }
+            }
+        }
+        subscribedApplication = app
+        appThemeChangeListener = listener
+        app.addThemeChangeListener(listener)
+    }
+
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        AndroidViewHandle.updateActiveContextIfAppropriate(this)
+        AndroidExtensionRuntimeBridge.notifyConfigurationChanged(this, newConfig)
+        val newNightBits = newConfig.uiMode and Configuration.UI_MODE_NIGHT_MASK
+        if (newNightBits != lastAppliedNightModeBits) {
+            lastAppliedNightModeBits = newNightBits
+            val detectedTheme = if (newNightBits == Configuration.UI_MODE_NIGHT_YES) ThemeMode.DARK else ThemeMode.LIGHT
+            SystemThemeDetector.notifySystemThemeChanged(detectedTheme)
+            runOnUiThread {
+                applyActivityChromeTheme(AndroidViewHandle.isDarkTheme())
+            }
+        }
         val winConfig = buildWindowConfiguration(newConfig)
         if (com.nexustools.genericui.threading.GenericUiThreading.isSplitThreadingEnabled) {
             com.nexustools.genericui.threading.GenericUiThreading.runOnLogic {
@@ -723,9 +880,10 @@ abstract class GenericUiFragmentActivity : AppCompatActivity() {
                 }
             }
 
-            val inOsPip = isEffectivelyInOsPictureInPicture()
+            val presentationMode = resolveEffectivePresentationMode(fragment)
             val fullscreen = resolveEffectiveFullscreen(fragment)
-            val suppressChrome = fullscreen || inOsPip
+            val suppressChrome = presentationMode != WindowPresentationMode.NORMAL || fullscreen
+            val ignoreInsets = ignoreSystemBarInsets(fragment)
             val cutoutMode = resolveEffectiveChrome(fragment) { f ->
                 f.getDisplayCutoutMode().takeIf { it != DisplayCutoutMode.DEFAULT }
             } ?: DisplayCutoutMode.DEFAULT
@@ -781,7 +939,7 @@ abstract class GenericUiFragmentActivity : AppCompatActivity() {
                                 }
                             }
                         }
-                    } else if (!inOsPip) {
+                    } else if (!ignoreInsets) {
                         insetsController.show(WindowInsetsCompat.Type.systemBars())
                     }
                     rootLayout?.let { ViewCompat.requestApplyInsets(it) }
@@ -991,6 +1149,34 @@ abstract class GenericUiFragmentActivity : AppCompatActivity() {
             current = (current as? FragmentHostFragment)?.currentFragment
             depth++
         }
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent?): Boolean {
+        val handled = super.dispatchTouchEvent(ev)
+        if (ev != null && PointerDragManager.isDragging) {
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    val density = resources?.displayMetrics?.density?.takeIf { it > 0f }
+                        ?: AndroidViewHandle.density().takeIf { it > 0f }
+                        ?: 1f
+                    val pointerId = if (ev.pointerCount > 0) ev.getPointerId(0) else 0
+                    val pe = PointerEvent(
+                        x = ev.x / density,
+                        y = ev.y / density,
+                        screenX = ev.rawX / density,
+                        screenY = ev.rawY / density,
+                        button = 0,
+                        pointerId = pointerId
+                    )
+                    if (ev.actionMasked == MotionEvent.ACTION_UP) {
+                        PointerDragManager.notifyGlobalPointerUp(pe, coordinatesAreTargetLocal = false)
+                    } else {
+                        PointerDragManager.cancelActiveDrag(pe)
+                    }
+                }
+            }
+        }
+        return handled
     }
 
     private fun bundleToFragmentBundle(bundle: Bundle): FragmentBundle =

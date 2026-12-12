@@ -47,13 +47,14 @@ import com.nexustools.genericui.nativeimpl.shell.WindowNativeImpl
 import com.nexustools.genericui.nativeimpl.system.AnimationNativeImpl
 import com.nexustools.genericui.nativeimpl.system.DatabaseNativeImpl
 import com.nexustools.genericui.nativeimpl.system.NetworkMonitorNativeImpl
-import com.nexustools.genericui.nativeimpl.system.NotificationManagerNativeImpl
 import com.nexustools.genericui.system.SystemKNodeBootstrap
 import com.nexustools.knode.jvm.KNodeJvmRuntime
 import com.nexustools.knode.loop.KNodeEventLoop
 import com.nexustools.knode.mobile.android.KNodeAndroidRuntime
 import com.nexustools.genericui.nativeimpl.system.PermissionManagerNativeImpl
 import com.nexustools.genericui.nativeimpl.system.PreferenceStoreNativeImpl
+import com.nexustools.genericui.nativeimpl.system.ScreenWakeLockNativeImpl
+import com.nexustools.genericui.nativeimpl.system.SecureCredentialStoreNativeImpl
 import com.nexustools.genericui.nativeimpl.system.SystemTrayNativeImpl
 import com.nexustools.genericui.nativeimpl.system.UiTimerNativeImpl
 import com.nexustools.genericui.nativeimpl.system.UserDirectoryNativeImpl
@@ -61,6 +62,7 @@ import com.nexustools.genericui.nativeimpl.tabs.TabContainerNativeImpl
 import com.nexustools.genericui.nativeimpl.tabs.TabNativeImpl
 import com.nexustools.genericui.nativeimpl.typography.MarkdownViewNativeImpl
 import com.nexustools.genericui.nativeimpl.typography.TextNativeImpl
+import com.nexustools.genericui.system.ClipboardService
 import com.nexustools.genericui.threading.UiThreadDispatcherNativeImpl
 
 /**
@@ -105,13 +107,16 @@ class AndroidNativeFactory(
     override val supportsToolModalWindows: Boolean = false
     override val supportsServices: Boolean = true
     override val supportsSystemTray: Boolean = false
+    override val supportsScreenWakeLock: Boolean = true
+    override val supportsClipboardService: Boolean = true
+    override val supportsSecureCredentialStore: Boolean = true
 
     private fun resolvedContext(): android.content.Context? =
         context ?: AndroidPreferenceStoreImpl.applicationContext ?: AndroidViewHandle.activeContext
 
     init {
         if (context != null) {
-            AndroidViewHandle.activeContext = context
+            AndroidViewHandle.updateActiveContextIfAppropriate(context)
             AndroidPreferenceStoreImpl.applicationContext = context.applicationContext ?: context
         }
         ImageLoader.activeNativeCodec = AndroidBitmapImageCodecImpl(context)
@@ -188,7 +193,10 @@ class AndroidNativeFactory(
     override fun createAnimationScheduler(): AnimationNativeImpl = AndroidAnimationNativeImpl { resolvedContext() }
     override fun createPermissionManager(): PermissionManagerNativeImpl = AndroidPermissionManagerImpl(resolvedContext())
     override fun createSystemTray(): SystemTrayNativeImpl = AndroidSystemTrayImpl()
-    override fun createNotificationManager(): NotificationManagerNativeImpl = AndroidNotificationManagerImpl()
+    override fun createScreenWakeLock(): ScreenWakeLockNativeImpl = AndroidScreenWakeLockNativeImpl { resolvedContext() }
+    override fun createClipboardService(): ClipboardService = AndroidClipboardService { resolvedContext() }
+    override fun createSecureCredentialStore(serviceName: String): SecureCredentialStoreNativeImpl =
+        AndroidSecureCredentialStoreNativeImpl(serviceName) { resolvedContext() }
     override fun createNetworkMonitor(): NetworkMonitorNativeImpl = AndroidNetworkMonitorImpl(resolvedContext())
     override fun createPreferenceStore(appName: String): PreferenceStoreNativeImpl =
         AndroidPreferenceStoreImpl(appName, resolvedContext())

@@ -9,7 +9,6 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import com.nexustools.genericui.component.layout.LayoutBackendTarget
-import com.nexustools.genericui.enums.ui.ThemeMode
 import com.nexustools.genericui.geometry.Rect
 import com.nexustools.genericui.nativeimpl.surface.StyledComponentNativeImpl
 import com.nexustools.genericui.style.bootstrap.ComponentBootstrap
@@ -18,7 +17,6 @@ import com.nexustools.genericui.style.css.ComputedStyle
 import com.nexustools.genericui.style.css.CssFilter
 import com.nexustools.genericui.style.css.CssLength
 import com.nexustools.genericui.style.css.StyledVisualSpec
-import com.nexustools.genericui.style.theme.SystemThemeDetector
 
 /**
  * Android [View] implementation of [StyledComponentNativeImpl] supporting full
@@ -42,7 +40,8 @@ class AndroidStyledComponentImpl(
     private var hovered: Boolean = false
     private var focused: Boolean = false
     private var activePressed: Boolean = false
-    private var isSyncingVisuals: Boolean = false
+    private var visualSyncRunning: Boolean = false
+    private var visualSyncPending: Boolean = false
 
     init {
         nativeWidget.attributes["antialiasing"] = "true"
@@ -74,18 +73,35 @@ class AndroidStyledComponentImpl(
 
     override fun syncAndroidView() {
         super.syncAndroidView()
-        if (!isSyncingVisuals) {
-            syncCurrentVisuals()
-        }
+        syncCurrentVisuals()
     }
 
     private fun syncCurrentVisuals() {
-        if (isSyncingVisuals) return
-        isSyncingVisuals = true
+        synchronized(this) {
+            if (visualSyncRunning) {
+                visualSyncPending = true
+                return
+            }
+            visualSyncRunning = true
+            visualSyncPending = false
+        }
         try {
-            syncCurrentVisualsLocked()
-        } finally {
-            isSyncingVisuals = false
+            while (true) {
+                syncCurrentVisualsLocked()
+                synchronized(this) {
+                    if (!visualSyncPending) {
+                        visualSyncRunning = false
+                        return
+                    }
+                    visualSyncPending = false
+                }
+            }
+        } catch (t: Throwable) {
+            synchronized(this) {
+                visualSyncRunning = false
+                visualSyncPending = false
+            }
+            throw t
         }
     }
 
@@ -152,8 +168,10 @@ class AndroidStyledComponentImpl(
                 if (Build.VERSION.SDK_INT >= 31) {
                     view.setRenderEffect(null)
                 }
-                if (current.boxShadowBlurPx != null && current.boxShadowBlurPx > 0f) {
-                    view.elevation = AndroidViewHandle.dpToPxFloat(current.boxShadowBlurPx)
+                view.elevation = if (current.boxShadowBlurPx != null && current.boxShadowBlurPx > 0f) {
+                    AndroidViewHandle.dpToPxFloat(current.boxShadowBlurPx)
+                } else {
+                    0f
                 }
                 if (current.boxShadowColor != null && Build.VERSION.SDK_INT >= 28) {
                     val argb = current.boxShadowColor.toArgbInt()
@@ -188,6 +206,7 @@ class AndroidStyledComponentImpl(
                     AndroidFlexContainerView.applyHandleToLayoutParams(nativeWidget, lp)
                     view.layoutParams = lp
                     view.requestLayout()
+                    parentVg.requestLayout()
                 }
                 view.invalidate()
                 nativeWidget.onViewMutated?.invoke()
@@ -276,6 +295,11 @@ class AndroidStyledComponentImpl(
         syncCurrentVisuals()
     }
 
+    override fun onThemeChanged() {
+        super<AndroidBaseNativeImpl>.onThemeChanged()
+        syncCurrentVisuals()
+    }
+
     override fun applyComputedStyle(style: ComputedStyle) {
         lastComputedStyle = style
         super.applyComputedStyle(style)
@@ -299,7 +323,7 @@ class AndroidStyledComponentImpl(
     }
 
     override fun resolveCurrentVisuals(): StyledVisualSpec {
-        val isDark = SystemThemeDetector.detectSystemTheme() == ThemeMode.DARK
+        val isDark = AndroidViewHandle.isDarkTheme()
         val computedBase = StyledVisualSpec.fromComponentAndComputed(
             componentStyle = lastComponentStyle,
             computedStyle = baseComputedStyle,
@@ -348,6 +372,25 @@ class AndroidStyledComponentImpl(
                 }
             }
             return super.dispatchTouchEvent(event)
+        }
+
+        private fun resolveLeafDimension(desiredMin: Int, measureSpec: Int): Int {
+            val mode = MeasureSpec.getMode(measureSpec)
+            val size = MeasureSpec.getSize(measureSpec)
+            return when (mode) {
+                MeasureSpec.EXACTLY -> size
+                MeasureSpec.AT_MOST -> minOf(desiredMin, size)
+                else -> desiredMin
+            }
+        }
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val minW = (paddingLeft + paddingRight).coerceAtLeast(suggestedMinimumWidth)
+            val minH = (paddingTop + paddingBottom).coerceAtLeast(suggestedMinimumHeight)
+            setMeasuredDimension(
+                resolveLeafDimension(minW, widthMeasureSpec),
+                resolveLeafDimension(minH, heightMeasureSpec)
+            )
         }
 
         override fun onDraw(canvas: Canvas) {

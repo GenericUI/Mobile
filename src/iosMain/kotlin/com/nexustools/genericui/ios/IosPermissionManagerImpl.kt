@@ -3,8 +3,8 @@
 package com.nexustools.genericui.ios
 
 import com.nexustools.genericui.enums.system.PermissionStatus
-import com.nexustools.genericui.enums.system.PermissionType
 import com.nexustools.genericui.nativeimpl.system.PermissionManagerNativeImpl
+import com.nexustools.genericui.permission.PermissionId
 import platform.AVFoundation.AVAuthorizationStatusAuthorized
 import platform.AVFoundation.AVAuthorizationStatusDenied
 import platform.AVFoundation.AVAuthorizationStatusNotDetermined
@@ -45,39 +45,46 @@ class IosPermissionManagerImpl : PermissionManagerNativeImpl {
     override var isDisposed: Boolean = false
     private var lastNotificationStatus: PermissionStatus = PermissionStatus.PROMPT_REQUIRED
 
-    override fun checkPermission(permission: PermissionType): PermissionStatus {
-        return when (permission) {
-            PermissionType.SYSTEM_TRAY -> PermissionStatus.NOT_APPLICABLE
-            PermissionType.CAMERA -> mapAvStatus(
+    private fun canonicalPermissionKey(permission: PermissionId): String =
+        when (val normalized = permission.id.trim().lowercase()) {
+            "read_media_storage" -> PermissionId.STORAGE_READ.id
+            "write_media_storage" -> PermissionId.STORAGE_WRITE.id
+            else -> normalized
+        }
+
+    override fun checkPermission(permission: PermissionId): PermissionStatus {
+        return when (canonicalPermissionKey(permission)) {
+            PermissionId.SYSTEM_TRAY.id -> PermissionStatus.NOT_APPLICABLE
+            "camera" -> mapAvStatus(
                 try {
                     AVCaptureDevice.authorizationStatusForMediaType(AVMediaTypeVideo)
                 } catch (_: Throwable) {
                     AVAuthorizationStatusNotDetermined
                 }
             )
-            PermissionType.MICROPHONE -> mapAvStatus(
+            "microphone" -> mapAvStatus(
                 try {
                     AVCaptureDevice.authorizationStatusForMediaType(AVMediaTypeAudio)
                 } catch (_: Throwable) {
                     AVAuthorizationStatusNotDetermined
                 }
             )
-            PermissionType.READ_MEDIA_STORAGE,
-            PermissionType.WRITE_MEDIA_STORAGE -> mapPhotoStatus(
+            PermissionId.STORAGE_READ.id,
+            PermissionId.STORAGE_WRITE.id -> mapPhotoStatus(
                 try {
                     PHPhotoLibrary.authorizationStatusForAccessLevel(PHAccessLevelReadWrite)
                 } catch (_: Throwable) {
                     PHAuthorizationStatusNotDetermined
                 }
             )
-            PermissionType.LOCATION -> mapLocationStatus(
+            "location" -> mapLocationStatus(
                 try {
                     CLLocationManager().authorizationStatus
                 } catch (_: Throwable) {
                     kCLAuthorizationStatusNotDetermined
                 }
             )
-            PermissionType.NOTIFICATIONS -> {
+            "notifications" -> {
                 try {
                     UNUserNotificationCenter.currentNotificationCenter().getNotificationSettingsWithCompletionHandler { settings ->
                         if (settings != null) {
@@ -92,16 +99,17 @@ class IosPermissionManagerImpl : PermissionManagerNativeImpl {
                 }
                 lastNotificationStatus
             }
+            else -> PermissionStatus.NOT_APPLICABLE
         }
     }
 
     override fun requestPermission(
-        permission: PermissionType,
+        permission: PermissionId,
         onResult: (PermissionStatus) -> Unit
     ) {
-        when (permission) {
-            PermissionType.SYSTEM_TRAY -> onResult(PermissionStatus.NOT_APPLICABLE)
-            PermissionType.CAMERA -> {
+        when (canonicalPermissionKey(permission)) {
+            PermissionId.SYSTEM_TRAY.id -> onResult(PermissionStatus.NOT_APPLICABLE)
+            "camera" -> {
                 try {
                     AVCaptureDevice.requestAccessForMediaType(AVMediaTypeVideo) { granted ->
                         val status = if (granted) PermissionStatus.GRANTED else PermissionStatus.DENIED
@@ -111,7 +119,7 @@ class IosPermissionManagerImpl : PermissionManagerNativeImpl {
                     onResult(PermissionStatus.DENIED)
                 }
             }
-            PermissionType.MICROPHONE -> {
+            "microphone" -> {
                 try {
                     AVCaptureDevice.requestAccessForMediaType(AVMediaTypeAudio) { granted ->
                         val status = if (granted) PermissionStatus.GRANTED else PermissionStatus.DENIED
@@ -121,8 +129,8 @@ class IosPermissionManagerImpl : PermissionManagerNativeImpl {
                     onResult(PermissionStatus.DENIED)
                 }
             }
-            PermissionType.READ_MEDIA_STORAGE,
-            PermissionType.WRITE_MEDIA_STORAGE -> {
+            PermissionId.STORAGE_READ.id,
+            PermissionId.STORAGE_WRITE.id -> {
                 try {
                     PHPhotoLibrary.requestAuthorizationForAccessLevel(PHAccessLevelReadWrite) { raw ->
                         val mapped = mapPhotoStatus(raw)
@@ -132,15 +140,15 @@ class IosPermissionManagerImpl : PermissionManagerNativeImpl {
                     onResult(PermissionStatus.DENIED)
                 }
             }
-            PermissionType.LOCATION -> {
+            "location" -> {
                 try {
                     CLLocationManager().requestWhenInUseAuthorization()
-                    onResult(checkPermission(PermissionType.LOCATION))
+                    onResult(checkPermission(permission))
                 } catch (_: Throwable) {
                     onResult(PermissionStatus.DENIED)
                 }
             }
-            PermissionType.NOTIFICATIONS -> {
+            "notifications" -> {
                 try {
                     val options = UNAuthorizationOptionAlert or UNAuthorizationOptionBadge or UNAuthorizationOptionSound
                     UNUserNotificationCenter.currentNotificationCenter().requestAuthorizationWithOptions(options) { granted, _ ->
@@ -152,6 +160,7 @@ class IosPermissionManagerImpl : PermissionManagerNativeImpl {
                     onResult(PermissionStatus.DENIED)
                 }
             }
+            else -> onResult(PermissionStatus.NOT_APPLICABLE)
         }
     }
 

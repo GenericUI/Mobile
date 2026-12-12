@@ -3,6 +3,7 @@ package com.nexustools.genericui.android
 import android.app.Activity
 import android.app.Application
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.Bundle
 
 /**
@@ -25,4 +26,15 @@ interface AndroidActivityLifecycleObserver {
         permissions: Array<out String>,
         grantResults: IntArray
     ) {}
+    fun onPictureInPictureModeChanged(
+        activity: Activity,
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration?
+    ) {}
+    fun onMultiWindowModeChanged(
+        activity: Activity,
+        isInMultiWindowMode: Boolean,
+        newConfig: Configuration?
+    ) {}
+    fun onConfigurationChanged(activity: Activity, newConfig: Configuration) {}
 }

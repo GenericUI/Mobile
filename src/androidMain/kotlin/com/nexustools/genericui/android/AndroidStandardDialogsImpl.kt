@@ -18,6 +18,8 @@ import com.nexustools.genericui.enums.bootstrap.BootstrapType
 import com.nexustools.genericui.nativeimpl.dialog.StandardDialogsNativeImpl
 import com.nexustools.genericui.nativeimpl.shell.WindowNativeImpl
 import com.nexustools.genericui.style.color.RgbaColor
+import java.lang.ref.WeakReference
+import java.util.WeakHashMap
 import kotlin.math.roundToInt
 
 /**
@@ -40,7 +42,7 @@ class AndroidStandardDialogsImpl : StandardDialogsNativeImpl {
         AndroidViewHandle.runOnMainThread {
             try {
                 var completed = false
-                AlertDialog.Builder(activity)
+                val dialog = AlertDialog.Builder(activity)
                     .setTitle(title)
                     .setMessage(message)
                     .setPositiveButton(okButtonText.ifBlank { "OK" }) { _, _ ->
@@ -55,7 +57,8 @@ class AndroidStandardDialogsImpl : StandardDialogsNativeImpl {
                             AndroidViewHandle.dispatchOnLogicThread { onDismissed() }
                         }
                     }
-                    .show()
+                    .create()
+                showTrackedDialog(activity, dialog)
             } catch (_: Throwable) {
                 AndroidViewHandle.dispatchOnLogicThread { onDismissed() }
             }
@@ -79,7 +82,7 @@ class AndroidStandardDialogsImpl : StandardDialogsNativeImpl {
         AndroidViewHandle.runOnMainThread {
             try {
                 var completed = false
-                AlertDialog.Builder(activity)
+                val dialog = AlertDialog.Builder(activity)
                     .setTitle(title)
                     .setMessage(message)
                     .setPositiveButton(confirmText.ifBlank { "OK" }) { _, _ ->
@@ -100,7 +103,8 @@ class AndroidStandardDialogsImpl : StandardDialogsNativeImpl {
                             AndroidViewHandle.dispatchOnLogicThread { onResult(false) }
                         }
                     }
-                    .show()
+                    .create()
+                showTrackedDialog(activity, dialog)
             } catch (_: Throwable) {
                 AndroidViewHandle.dispatchOnLogicThread { onResult(true) }
             }
@@ -135,7 +139,7 @@ class AndroidStandardDialogsImpl : StandardDialogsNativeImpl {
                     setPadding(padH, padV, padH, padV)
                     addView(input)
                 }
-                AlertDialog.Builder(activity)
+                val dialog = AlertDialog.Builder(activity)
                     .setTitle(title)
                     .setMessage(message.takeIf { it.isNotBlank() })
                     .setView(container)
@@ -158,7 +162,8 @@ class AndroidStandardDialogsImpl : StandardDialogsNativeImpl {
                             AndroidViewHandle.dispatchOnLogicThread { onResult(null) }
                         }
                     }
-                    .show()
+                    .create()
+                showTrackedDialog(activity, dialog)
             } catch (_: Throwable) {
                 AndroidViewHandle.dispatchOnLogicThread { onResult(defaultValue) }
             }
@@ -182,7 +187,7 @@ class AndroidStandardDialogsImpl : StandardDialogsNativeImpl {
             try {
                 var completed = false
                 var currentChoice = selectedIndex.takeIf { it in options.indices } ?: 0
-                AlertDialog.Builder(activity)
+                val dialog = AlertDialog.Builder(activity)
                     .setTitle(title)
                     .setSingleChoiceItems(options.toTypedArray(), currentChoice) { _, which ->
                         currentChoice = which
@@ -206,7 +211,8 @@ class AndroidStandardDialogsImpl : StandardDialogsNativeImpl {
                             AndroidViewHandle.dispatchOnLogicThread { onResult(null) }
                         }
                     }
-                    .show()
+                    .create()
+                showTrackedDialog(activity, dialog)
             } catch (_: Throwable) {
                 AndroidViewHandle.dispatchOnLogicThread { onResult(selectedIndex.takeIf { it in options.indices }) }
             }
@@ -308,7 +314,7 @@ class AndroidStandardDialogsImpl : StandardDialogsNativeImpl {
                 addChannelSlider("Alpha", curA) { curA = it }
                 updateSwatchPreview()
 
-                AlertDialog.Builder(activity)
+                val dialog = AlertDialog.Builder(activity)
                     .setTitle(title.ifBlank { "Choose Color" })
                     .setView(root)
                     .setPositiveButton("OK") { _, _ ->
@@ -330,7 +336,8 @@ class AndroidStandardDialogsImpl : StandardDialogsNativeImpl {
                             AndroidViewHandle.dispatchOnLogicThread { onResult(null) }
                         }
                     }
-                    .show()
+                    .create()
+                showTrackedDialog(activity, dialog)
             } catch (_: Throwable) {
                 AndroidViewHandle.dispatchOnLogicThread { onResult(initialColor) }
             }
@@ -350,5 +357,97 @@ class AndroidStandardDialogsImpl : StandardDialogsNativeImpl {
         }
         val act = ctx as? Activity
         return if (act != null && !act.isFinishing && !act.isDestroyed) act else null
+    }
+
+    private class TrackedAlertEntry(
+        val dialogRef: WeakReference<AlertDialog>,
+        var hiddenForPip: Boolean = false
+    )
+
+    companion object {
+        private val dialogsLock = Any()
+        private val activeDialogsByActivity =
+            WeakHashMap<Activity, MutableList<TrackedAlertEntry>>()
+
+        private fun isInPictureInPicture(activity: Activity): Boolean =
+            if (activity is GenericUiFragmentActivity) {
+                activity.isEffectivelyInOsPictureInPicture()
+            } else if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
+                try {
+                    activity.isInPictureInPictureMode
+                } catch (_: Throwable) {
+                    false
+                }
+            } else {
+                false
+            }
+
+        private fun showTrackedDialog(activity: Activity, dialog: AlertDialog) {
+            val entry = TrackedAlertEntry(WeakReference(dialog))
+            synchronized(dialogsLock) {
+                val list = activeDialogsByActivity.getOrPut(activity) { mutableListOf() }
+                list.removeAll { it.dialogRef.get() == null }
+                list.add(entry)
+            }
+            dialog.setOnDismissListener {
+                synchronized(dialogsLock) {
+                    val list = activeDialogsByActivity[activity] ?: return@synchronized
+                    list.removeAll { it.dialogRef.get() == null || it.dialogRef.get() === dialog }
+                    if (list.isEmpty()) {
+                        activeDialogsByActivity.remove(activity)
+                    }
+                }
+            }
+            val inPip = isInPictureInPicture(activity)
+            dialog.show()
+            if (inPip) {
+                entry.hiddenForPip = true
+                dialog.hide()
+            }
+        }
+
+        fun suspendDialogsForPip(activity: Activity) {
+            AndroidViewHandle.runOnMainThread {
+                val entries = synchronized(dialogsLock) {
+                    val list = activeDialogsByActivity[activity] ?: return@synchronized emptyList()
+                    list.removeAll { it.dialogRef.get() == null }
+                    list.toList()
+                }
+                for (entry in entries) {
+                    val d = entry.dialogRef.get() ?: continue
+                    try {
+                        if (d.isShowing && d.window?.decorView?.visibility != View.GONE) {
+                            entry.hiddenForPip = true
+                            d.hide()
+                        } else if (d.isShowing) {
+                            entry.hiddenForPip = true
+                        }
+                    } catch (_: Throwable) {
+                    }
+                }
+            }
+        }
+
+        fun restoreDialogsAfterPip(activity: Activity) {
+            AndroidViewHandle.runOnMainThread {
+                if (activity.isFinishing || activity.isDestroyed) return@runOnMainThread
+                val entries = synchronized(dialogsLock) {
+                    val list = activeDialogsByActivity[activity] ?: return@synchronized emptyList()
+                    list.removeAll { it.dialogRef.get() == null }
+                    list.toList()
+                }
+                for (entry in entries) {
+                    if (!entry.hiddenForPip) continue
+                    entry.hiddenForPip = false
+                    val d = entry.dialogRef.get() ?: continue
+                    try {
+                        if (d.isShowing) {
+                            d.show()
+                        }
+                    } catch (_: Throwable) {
+                    }
+                }
+            }
+        }
     }
 }

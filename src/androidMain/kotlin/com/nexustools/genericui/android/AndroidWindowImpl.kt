@@ -130,7 +130,9 @@ class AndroidWindowImpl : AndroidBaseContainerNativeImpl("android.view.Window", 
 
     override fun setTitle(title: String) {
         titleText = title
-        AndroidFileBrowserDialogImpl.activeHostActivity?.title = title
+        AndroidViewHandle.runOnMainThread {
+            AndroidFileBrowserDialogImpl.activeHostActivity?.title = title
+        }
         rebuildMobileMenuBarNavbar()
         onChromeMutated?.invoke()
     }
@@ -511,7 +513,9 @@ class AndroidWindowImpl : AndroidBaseContainerNativeImpl("android.view.Window", 
         val allow = onCloseRequestedListener?.invoke() ?: true
         if (allow) {
             setVisible(false)
-            AndroidFileBrowserDialogImpl.activeHostActivity?.finish()
+            AndroidViewHandle.runOnMainThread {
+                AndroidFileBrowserDialogImpl.activeHostActivity?.finish()
+            }
         }
     }
 

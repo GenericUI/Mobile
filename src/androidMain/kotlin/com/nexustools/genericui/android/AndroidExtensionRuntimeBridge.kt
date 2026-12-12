@@ -11,6 +11,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
+import android.content.res.Configuration
 import android.media.AudioAttributes
 import android.net.Uri
 import android.os.Build
@@ -157,24 +158,66 @@ object AndroidExtensionRuntimeBridge {
         for (observer in lifecycleObservers) {
             try {
                 observer.onRequestPermissionsResult(activity, requestCode, permissions, grantResults)
-            } catch (_: Throwable) {
+            } catch (t: Throwable) {
+                android.util.Log.w("AndroidExtRuntime", "Observer failed in onRequestPermissionsResult", t)
+            }
+        }
+    }
+
+    fun notifyPictureInPictureModeChanged(
+        activity: Activity,
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration?
+    ) {
+        for (observer in lifecycleObservers) {
+            try {
+                observer.onPictureInPictureModeChanged(activity, isInPictureInPictureMode, newConfig)
+            } catch (t: Throwable) {
+                android.util.Log.w("AndroidExtRuntime", "Observer failed in onPictureInPictureModeChanged", t)
+            }
+        }
+    }
+
+    fun notifyMultiWindowModeChanged(
+        activity: Activity,
+        isInMultiWindowMode: Boolean,
+        newConfig: Configuration?
+    ) {
+        for (observer in lifecycleObservers) {
+            try {
+                observer.onMultiWindowModeChanged(activity, isInMultiWindowMode, newConfig)
+            } catch (t: Throwable) {
+                android.util.Log.w("AndroidExtRuntime", "Observer failed in onMultiWindowModeChanged", t)
+            }
+        }
+    }
+
+    fun notifyConfigurationChanged(
+        activity: Activity,
+        newConfig: Configuration
+    ) {
+        for (observer in lifecycleObservers) {
+            try {
+                observer.onConfigurationChanged(activity, newConfig)
+            } catch (t: Throwable) {
+                android.util.Log.w("AndroidExtRuntime", "Observer failed in onConfigurationChanged", t)
             }
         }
     }
 
     /**
-     * Resolves an [Intent] targeting the host `@MainAppFragment`'s Activity (falling back to the
-     * package's launcher intent or [GenericUiFragmentActivity]).
+     * Resolves an [Intent] targeting the package's launcher Activity (falling back to the host
+     * `@MainAppFragment`'s registered Activity or [GenericUiFragmentActivity]).
      */
     fun resolveMainActivityLaunchIntent(context: Context): Intent {
-        val mainActivityCls = AndroidActivityRegistry.mainActivityClass
-        val baseIntent = if (mainActivityCls != null) {
-            Intent(context, mainActivityCls)
-        } else {
-            context.packageManager?.getLaunchIntentForPackage(context.packageName)
-                ?: Intent(context, GenericUiFragmentActivity::class.java)
-        }
-        baseIntent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        val baseIntent = context.packageManager?.getLaunchIntentForPackage(context.packageName)
+            ?: AndroidActivityRegistry.mainActivityClass?.let { Intent(context, it) }
+            ?: Intent(context, GenericUiFragmentActivity::class.java)
+        baseIntent.addFlags(
+            Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP
+        )
         return baseIntent
     }
 
@@ -221,7 +264,8 @@ object AndroidExtensionRuntimeBridge {
         showBadge: Boolean = false,
         enableVibration: Boolean = false,
         soundUri: Uri? = null,
-        audioAttributes: AudioAttributes? = null
+        audioAttributes: AudioAttributes? = null,
+        enableLights: Boolean = false
     ) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
@@ -231,6 +275,7 @@ object AndroidExtensionRuntimeBridge {
             }
             setShowBadge(showBadge)
             enableVibration(enableVibration)
+            enableLights(enableLights)
             setSound(soundUri, audioAttributes)
         }
         nm.createNotificationChannel(channel)
@@ -377,7 +422,7 @@ object AndroidExtensionRuntimeBridge {
     }
 
     fun resolveSmallIconResource(context: Context, iconHint: String? = null): Int {
-        val pkg = context.packageName
+        val pkg = context.packageName.orEmpty()
         if (!iconHint.isNullOrBlank()) {
             val clean = iconHint.trim()
                 .removePrefix("res://")
@@ -389,21 +434,13 @@ object AndroidExtensionRuntimeBridge {
             val stem = clean.substringAfterLast('_')
             for (candidate in listOf(clean, "app_drawable_$stem", "gui_drawable_$stem", stem)) {
                 if (candidate.isEmpty()) continue
-                val id = try {
-                    context.resources.getIdentifier(candidate, "drawable", pkg)
-                } catch (_: Throwable) {
-                    0
-                }
+                val id = AndroidImageImpl.getCachedIdentifier(context.resources, candidate, "drawable", pkg)
                 if (id != 0) return id
             }
         }
         val candidates = listOf("ic_notification", "app_drawable_icon", "gui_drawable_icon", "icon")
         for (name in candidates) {
-            val id = try {
-                context.resources.getIdentifier(name, "drawable", pkg)
-            } catch (_: Throwable) {
-                0
-            }
+            val id = AndroidImageImpl.getCachedIdentifier(context.resources, name, "drawable", pkg)
             if (id != 0) return id
         }
         val pkgIcon = context.applicationInfo?.icon ?: 0

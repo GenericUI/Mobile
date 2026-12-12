@@ -3,15 +3,18 @@
 package com.nexustools.genericui.ios
 
 import kotlinx.cinterop.ExportObjCClass
+import platform.Foundation.NSData
+import platform.Foundation.NSError
 import platform.UIKit.UIApplication
 import platform.UIKit.UIApplicationDelegateProtocol
+import platform.UIKit.UIBackgroundFetchResult
 import platform.UIKit.UIResponder
 import platform.UIKit.UIWindow
-import platform.darwin.NSObject
 
 /**
  * Standard iOS `UIApplicationDelegate` driving root `UIWindow` creation and forwarding
- * lifecycle transitions to [IosApplicationImpl.activeInstance].
+ * lifecycle transitions to [IosApplicationImpl.activeInstance] and remote notification
+ * callbacks to [IosRemoteNotificationHooks].
  */
 @ExportObjCClass
 class IosAppDelegate : UIResponder(), UIApplicationDelegateProtocol {
@@ -58,5 +61,62 @@ class IosAppDelegate : UIResponder(), UIApplicationDelegateProtocol {
 
     override fun applicationDidReceiveMemoryWarning(application: UIApplication) {
         IosApplicationImpl.activeInstance?.lifecycleBridge?.dispatchLowMemoryWarning(1)
+    }
+
+    override fun application(
+        application: UIApplication,
+        didRegisterForRemoteNotificationsWithDeviceToken: NSData
+    ) {
+        didRegisterForRemoteNotifications(didRegisterForRemoteNotificationsWithDeviceToken)
+    }
+
+    override fun application(
+        application: UIApplication,
+        didFailToRegisterForRemoteNotificationsWithError: NSError
+    ) {
+        didFailToRegisterForRemoteNotifications(didFailToRegisterForRemoteNotificationsWithError)
+    }
+
+    override fun application(
+        application: UIApplication,
+        didReceiveRemoteNotification: Map<Any?, *>,
+        fetchCompletionHandler: (UIBackgroundFetchResult) -> Unit
+    ) {
+        didReceiveRemoteNotification(didReceiveRemoteNotification) { hasNewData ->
+            fetchCompletionHandler(
+                if (hasNewData) {
+                    UIBackgroundFetchResult.UIBackgroundFetchResultNewData
+                } else {
+                    UIBackgroundFetchResult.UIBackgroundFetchResultNoData
+                }
+            )
+        }
+    }
+
+    companion object {
+        fun didRegisterForRemoteNotifications(deviceToken: NSData) {
+            IosRemoteNotificationHooks.notifyRegisteredForRemoteNotifications(
+                UikitEnvironment.nsDataToBytes(deviceToken)
+            )
+        }
+
+        fun didFailToRegisterForRemoteNotifications(error: NSError) {
+            val msg = error.localizedDescription.ifBlank {
+                "Remote notification registration failed (${error.code})"
+            }
+            IosRemoteNotificationHooks.notifyFailedToRegisterForRemoteNotifications(msg)
+        }
+
+        fun didReceiveRemoteNotification(
+            userInfo: Map<Any?, *>,
+            completionHandler: (Boolean) -> Unit
+        ) {
+            val normalized = LinkedHashMap<String, Any?>(userInfo.size)
+            for ((k, v) in userInfo) {
+                val key = k?.toString() ?: continue
+                normalized[key] = v
+            }
+            IosRemoteNotificationHooks.notifyReceivedRemoteNotification(normalized, completionHandler)
+        }
     }
 }

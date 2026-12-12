@@ -34,6 +34,9 @@ import com.nexustools.genericui.image.PixelFormat
 import com.nexustools.genericui.jvm.style.JvmBackdropCapturePlanner
 import com.nexustools.genericui.nativeimpl.content.ImageNativeImpl
 import com.nexustools.genericui.res.Resources
+import com.nexustools.genericui.resources.ResourceID
+import com.nexustools.genericui.resources.ResourceResolver
+import com.nexustools.genericui.resources.ResourceType
 import com.nexustools.genericui.style.color.ImageTintMode
 import com.nexustools.genericui.style.color.RgbaColor
 import com.nexustools.genericui.style.css.CssFilter
@@ -52,7 +55,9 @@ import kotlin.math.roundToInt
  */
 class AndroidImageImpl : AndroidBaseNativeImpl("androidx.appcompat.widget.AppCompatImageView", "img-fluid"), ImageNativeImpl<AndroidViewHandle> {
     private var sourceUrl: String? = null
+    private var sourceResId: ResourceID? = null
     private var placeholderUrl: String? = "res://drawable/loading"
+    private var placeholderResId: ResourceID? = Resources.LOADING_IMAGE
     private var objectFit: ObjectFit = ObjectFit.CONTAIN
     private var antialiasing: Boolean = true
     private var loadingState: Boolean = false
@@ -97,7 +102,14 @@ class AndroidImageImpl : AndroidBaseNativeImpl("androidx.appcompat.widget.AppCom
         ) {
             return existing
         }
-        val bmp = toAndroidBitmap(buf)
+        val shared = synchronized(sharedBufferBitmapCache) {
+            sharedBufferBitmapCache[buf]?.takeIf { !it.isRecycled }
+        }
+        val bmp = shared ?: toAndroidBitmap(buf)?.also { created ->
+            synchronized(sharedBufferBitmapCache) {
+                sharedBufferBitmapCache[buf] = created
+            }
+        }
         if (bmp != null) {
             cachedBufferRef = buf
             cachedBufferBytesRef = buf.bytes
@@ -254,6 +266,9 @@ class AndroidImageImpl : AndroidBaseNativeImpl("androidx.appcompat.widget.AppCom
                     ObjectFit.FILL -> ImageView.ScaleType.FIT_XY
                     ObjectFit.NONE, ObjectFit.SCALE_DOWN -> ImageView.ScaleType.CENTER_INSIDE
                 }
+                val hasExplicitDims = nativeWidget.hasExplicitPreferredWidth && nativeWidget.hasExplicitPreferredHeight
+                iv.adjustViewBounds = (objectFit == ObjectFit.CONTAIN || objectFit == ObjectFit.SCALE_DOWN) && !hasExplicitDims
+                val isDark = AndroidViewHandle.isDarkTheme()
                 val effectiveTint = resolveEffectiveTintArgb()
                 ImageViewCompat.setImageTintList(
                     iv,
@@ -268,7 +283,7 @@ class AndroidImageImpl : AndroidBaseNativeImpl("androidx.appcompat.widget.AppCom
                         appliedDrawableKey = null
                     }
                 } else if (loadingState && !placeholderUrl.isNullOrBlank()) {
-                    val key = "ph|$placeholderUrl|$effectiveTint"
+                    val key = "ph|$placeholderUrl|$effectiveTint|$isDark"
                     if (appliedDrawableKey != key) {
                         val placeholder = resolveDrawable(iv.context, placeholderUrl!!, effectiveTint)
                         if (placeholder != null) {
@@ -278,7 +293,7 @@ class AndroidImageImpl : AndroidBaseNativeImpl("androidx.appcompat.widget.AppCom
                         }
                     }
                 } else if (!sourceUrl.isNullOrBlank()) {
-                    val key = "src|$sourceUrl|$effectiveTint"
+                    val key = "src|$sourceUrl|$effectiveTint|$isDark"
                     if (appliedDrawableKey != key) {
                         val d = resolveDrawable(iv.context, sourceUrl!!, effectiveTint)
                         if (d != null) {
@@ -302,7 +317,7 @@ class AndroidImageImpl : AndroidBaseNativeImpl("androidx.appcompat.widget.AppCom
         resolveDecodeTargetDimensions((nativeWidget.androidView?.context) ?: AndroidViewHandle.activeContext)
 
     private fun resolveDecodeTargetDimensions(ctx: Context?): Pair<Int, Int> {
-        val resolveCtx = AndroidViewHandle.resolveContext(context = ctx)
+        val resolveCtx = AndroidViewHandle.resolveDpContext(context = ctx)
         val explicitDpW = (if (nativeWidget.hasExplicitPreferredWidth) nativeWidget.bounds.width.takeIf { it > 0 } else null)
             ?: preferredSizeValue?.width?.takeIf { it > 0 }
             ?: (baseComponentStyle?.width ?: baseComputedStyle?.width)
@@ -346,24 +361,61 @@ class AndroidImageImpl : AndroidBaseNativeImpl("androidx.appcompat.widget.AppCom
         val trimmed = url?.trim()
         if (!trimmed.isNullOrEmpty() && trimmed.startsWith("memory://", ignoreCase = true)) {
             ImageLoader.resolveMemoryBuffer(trimmed)?.let {
+                sourceResId = null
                 setImageBuffer(it)
                 return
             }
         }
+        sourceResId = null
+        nativeWidget.attributes.remove("sourceResourceId")
+        startSourceLoad(
+            displayUri = url,
+            syncDrawableResolver = { ctx, effectiveTint ->
+                if (!url.isNullOrBlank()) resolveDrawable(ctx, url, effectiveTint) else null
+            },
+            imageSource = url?.takeIf { it.isNotBlank() }?.let { ImageSource.fromUrl(it) }
+        )
+    }
+
+    override fun setSourceResource(resId: ResourceID?) {
+        sourceResId = resId
+        if (resId == null) {
+            nativeWidget.attributes.remove("sourceResourceId")
+            setSourceUrl(null)
+            return
+        }
+        nativeWidget.attributes["sourceResourceId"] = resId.flatName
+        val displayUri = ResourceResolver.getUrl(resId).takeIf { it.isNotBlank() }
+        startSourceLoad(
+            displayUri = displayUri,
+            syncDrawableResolver = { ctx, effectiveTint -> resolveDrawable(ctx, resId, effectiveTint) },
+            imageSource = ImageSource.fromResource(resId)
+        )
+    }
+
+    private fun startSourceLoad(
+        displayUri: String?,
+        syncDrawableResolver: (Context, Int?) -> Drawable?,
+        imageSource: ImageSource?
+    ) {
         val gen = ++activeLoadGeneration
         activeLoadJob?.cancel()
         activeLoadJob = null
         activeRequestedDecodeDims = null
         appliedBitmapRef = null
         appliedDrawableKey = null
-        sourceUrl = url
-        if (!url.isNullOrBlank()) {
-            nativeWidget.attributes["imageUri"] = url
+        sourceUrl = displayUri
+        if (imageSource != null) {
+            if (!displayUri.isNullOrBlank()) {
+                nativeWidget.attributes["imageUri"] = displayUri
+            } else {
+                nativeWidget.attributes.remove("imageUri")
+            }
             val ctx = (nativeWidget.androidView?.context) ?: AndroidViewHandle.activeContext
             val effectiveTint = resolveEffectiveTintArgb()
             val resolvedDrawable = if (ctx != null) {
                 try {
-                    resolveDrawable(ctx, url, effectiveTint)
+                    syncDrawableResolver(ctx, effectiveTint)
                 } catch (_: Throwable) {
                     null
                 }
@@ -391,7 +443,7 @@ class AndroidImageImpl : AndroidBaseNativeImpl("androidx.appcompat.widget.AppCom
                         )
                         iv.setImageDrawable(resolvedDrawable)
                         appliedBitmapRef = null
-                        appliedDrawableKey = "src|$url|$effectiveTint"
+                        appliedDrawableKey = "src|${displayUri ?: sourceResId?.id}|$effectiveTint|${AndroidViewHandle.isDarkTheme()}"
                         applyFilterEffects(iv)
                     } catch (_: Throwable) {
                     }
@@ -399,6 +451,46 @@ class AndroidImageImpl : AndroidBaseNativeImpl("androidx.appcompat.widget.AppCom
                 onLoadCallback?.invoke()
                 return
             }
+            val targetDims = resolveDecodeTargetDimensions(ctx)
+            val (targetW, targetH) = targetDims
+            val decodeOpts = ImageDecodeOptions(
+                targetWidth = targetW,
+                targetHeight = targetH,
+                preserveAspectRatio = true,
+                antialiasing = antialiasing
+            )
+            val memCached = ImageLoader.getCachedInMemory(imageSource, decodeOpts)
+            if (memCached != null) {
+                activeRequestedDecodeDims = null
+                retainedBuffer = memCached
+                loadingState = false
+                nativeWidget.attributes["isLoading"] = "false"
+                nativeWidget.attributes["imageWidth"] = memCached.width.toString()
+                nativeWidget.attributes["imageHeight"] = memCached.height.toString()
+                val bmp = obtainBitmapForBuffer(memCached)
+                AndroidViewHandle.runOnMainThread {
+                    if (gen != activeLoadGeneration) return@runOnMainThread
+                    (nativeWidget.androidView as? ImageView)?.let { imageView ->
+                        appliedViewIdentity = System.identityHashCode(imageView)
+                        ImageViewCompat.setImageTintList(
+                            imageView,
+                            effectiveTint?.let { ColorStateList.valueOf(it) }
+                        )
+                        if (bmp != null) {
+                            try {
+                                imageView.setImageBitmap(bmp)
+                                appliedBitmapRef = bmp
+                                appliedDrawableKey = null
+                                applyFilterEffects(imageView)
+                            } catch (_: Throwable) {
+                            }
+                        }
+                    }
+                    onLoadCallback?.invoke()
+                }
+                return
+            }
+
             retainedBuffer = null
             cachedBufferRef = null
             cachedBufferBytesRef = null
@@ -407,33 +499,32 @@ class AndroidImageImpl : AndroidBaseNativeImpl("androidx.appcompat.widget.AppCom
             cachedBufferBitmap = null
             loadingState = true
             nativeWidget.attributes["isLoading"] = "true"
+            val phRes = placeholderResId
             val placeholder = placeholderUrl?.takeIf { it.isNotBlank() }
-            if (placeholder != null && ctx != null) {
+            if ((phRes != null || placeholder != null) && ctx != null) {
                 AndroidViewHandle.runOnMainThread {
                     try {
                         val iv = nativeWidget.androidView as? ImageView ?: return@runOnMainThread
                         appliedViewIdentity = System.identityHashCode(iv)
-                        resolveDrawable(ctx, placeholder, effectiveTint)?.let {
+                        val phDrawable = when {
+                            phRes != null -> resolveDrawable(ctx, phRes, effectiveTint)
+                            placeholder != null -> resolveDrawable(ctx, placeholder, effectiveTint)
+                            else -> null
+                        }
+                        phDrawable?.let {
                             iv.setImageDrawable(it)
                             appliedBitmapRef = null
-                            appliedDrawableKey = "ph|$placeholder|$effectiveTint"
+                            appliedDrawableKey = "ph|${phRes?.id ?: placeholder}|$effectiveTint"
                             applyFilterEffects(iv)
                         }
                     } catch (_: Throwable) {
                     }
                 }
             }
-            val targetDims = resolveDecodeTargetDimensions(ctx)
-            val (targetW, targetH) = targetDims
             activeRequestedDecodeDims = targetDims
             activeLoadJob = ImageLoader.launchLoad(
-                source = ImageSource.fromUrl(url),
-                options = ImageDecodeOptions(
-                    targetWidth = targetW,
-                    targetHeight = targetH,
-                    preserveAspectRatio = true,
-                    antialiasing = antialiasing
-                ),
+                source = imageSource,
+                options = decodeOpts,
                 onLoaded = { buf ->
                     if (gen != activeLoadGeneration) return@launchLoad
                     activeRequestedDecodeDims = null
@@ -550,10 +641,31 @@ class AndroidImageImpl : AndroidBaseNativeImpl("androidx.appcompat.widget.AppCom
     }
 
     override fun setPlaceholderUrl(url: String?) {
+        placeholderResId = null
         placeholderUrl = url
+        nativeWidget.attributes.remove("placeholderResourceId")
         if (url != null) {
             nativeWidget.attributes["placeholderUri"] = url
         } else {
+            nativeWidget.attributes.remove("placeholderUri")
+        }
+        if (loadingState && retainedBuffer == null) {
+            syncAndroidView()
+        }
+    }
+
+    override fun setPlaceholderResource(resId: ResourceID?) {
+        placeholderResId = resId
+        placeholderUrl = resId?.let { ResourceResolver.getUrl(it).takeIf { u -> u.isNotBlank() } }
+        if (resId != null) {
+            nativeWidget.attributes["placeholderResourceId"] = resId.flatName
+            if (placeholderUrl != null) {
+                nativeWidget.attributes["placeholderUri"] = placeholderUrl!!
+            } else {
+                nativeWidget.attributes.remove("placeholderUri")
+            }
+        } else {
+            nativeWidget.attributes.remove("placeholderResourceId")
             nativeWidget.attributes.remove("placeholderUri")
         }
         if (loadingState && retainedBuffer == null) {
@@ -642,6 +754,111 @@ class AndroidImageImpl : AndroidBaseNativeImpl("androidx.appcompat.widget.AppCom
 
     companion object {
         private val decodedResourceBitmapCache = ConcurrentHashMap<String, Bitmap>()
+        private val sharedBufferBitmapCache = java.util.WeakHashMap<ImageBuffer, Bitmap>()
+        private val resourceIdentifierCache =
+            java.util.WeakHashMap<android.content.res.Resources, ConcurrentHashMap<String, Int>>()
+
+        internal fun getCachedIdentifier(
+            resources: android.content.res.Resources,
+            entryName: String,
+            defType: String,
+            packageName: String
+        ): Int {
+            if (entryName.isEmpty() || packageName.isEmpty()) return 0
+            val perResources = synchronized(resourceIdentifierCache) {
+                resourceIdentifierCache.getOrPut(resources) { ConcurrentHashMap() }
+            }
+            val key = "$packageName|$defType|$entryName"
+            return perResources.computeIfAbsent(key) {
+                try {
+                    resources.getIdentifier(entryName, defType, packageName)
+                } catch (_: Throwable) {
+                    0
+                }
+            }
+        }
+
+        internal fun bakeTintedDrawable(
+            context: Context,
+            source: Drawable,
+            targetPx: Int,
+            tintArgb: Int
+        ): Drawable {
+            val size = targetPx.coerceAtLeast(1)
+            val softBmp = extractSoftwareArgb8888Bitmap(source, size)
+            val pixels = IntArray(size * size)
+            softBmp.getPixels(pixels, 0, size, 0, 0, size, size)
+            val tintRgb = tintArgb and 0x00FFFFFF
+            val tintAlpha = (tintArgb ushr 24) and 0xFF
+            for (i in pixels.indices) {
+                val a = (pixels[i] ushr 24) and 0xFF
+                if (a > 0) {
+                    val outA = if (tintAlpha == 255) a else ((a * tintAlpha) / 255).coerceIn(0, 255)
+                    pixels[i] = (outA shl 24) or tintRgb
+                } else {
+                    pixels[i] = 0
+                }
+            }
+            val tintedBmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            tintedBmp.setPixels(pixels, 0, size, 0, 0, size, size)
+            return BitmapDrawable(context.resources, tintedBmp).mutate().apply {
+                setBounds(0, 0, size, size)
+            }
+        }
+
+        private fun extractSoftwareArgb8888Bitmap(source: Drawable, size: Int): Bitmap {
+            if (source is BitmapDrawable) {
+                val raw = source.bitmap
+                if (raw != null && !raw.isRecycled) {
+                    val softwareRaw = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                        raw.config == Bitmap.Config.HARDWARE
+                    ) {
+                        raw.copy(Bitmap.Config.ARGB_8888, false)
+                    } else {
+                        raw
+                    }
+                    if (softwareRaw != null) {
+                        val scaled = if (softwareRaw.width != size || softwareRaw.height != size) {
+                            Bitmap.createScaledBitmap(softwareRaw, size, size, true)
+                        } else {
+                            softwareRaw
+                        }
+                        if (scaled.config == Bitmap.Config.ARGB_8888) {
+                            return scaled
+                        }
+                        scaled.copy(Bitmap.Config.ARGB_8888, false)?.let { return it }
+                    }
+                }
+            }
+            val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp)
+            val prevBounds = android.graphics.Rect(source.bounds)
+            source.setBounds(0, 0, size, size)
+            source.draw(canvas)
+            source.bounds = prevBounds
+            return bmp
+        }
+
+        internal fun resolveDrawable(context: Context, resId: ResourceID, tintArgb: Int? = null): Drawable? = try {
+            val registered = Resources.activeTable.findResourceId(resId.id) ?: resId
+            val candidateIdentifiers = linkedSetOf<String>()
+            registered.flatName.takeIf { it.isNotBlank() }?.let { candidateIdentifiers.add(it) }
+            val cleanName = registered.name.replace('-', '_').lowercase()
+            if (cleanName.isNotEmpty()) {
+                candidateIdentifiers.add("app_drawable_$cleanName")
+                candidateIdentifiers.add("gui_drawable_$cleanName")
+                candidateIdentifiers.add(cleanName)
+            }
+            resolveDrawableByIdentifiers(
+                context = context,
+                candidateIdentifiers = candidateIdentifiers,
+                matchedTableResId = registered,
+                cacheKeyName = cleanName.ifEmpty { registered.flatName },
+                tintArgb = tintArgb
+            )
+        } catch (_: Throwable) {
+            null
+        }
 
         internal fun resolveDrawable(context: Context, source: String, tintArgb: Int? = null): Drawable? = try {
             val trimmed = source.trim()
@@ -686,10 +903,9 @@ class AndroidImageImpl : AndroidBaseNativeImpl("androidx.appcompat.widget.AppCom
                 .replace('-', '_')
                 .lowercase()
 
-            val matchedTableResId = Resources.activeTable.findResourceId(
-                com.nexustools.genericui.resources.ResourceType.DRAWABLE,
-                cleanName
-            ) ?: Resources.activeTable.getDrawableByName(trimmed)?.resId
+            val matchedTableResId = Resources.activeTable.findResourceId(trimmed)
+                ?: Resources.activeTable.findResourceId(ResourceType.DRAWABLE, cleanName)
+                ?: Resources.activeTable.getDrawableByName(trimmed)?.resId
                 ?: Resources.activeTable.getDrawableByName(cleanName)?.resId
 
             val candidateIdentifiers = linkedSetOf<String>()
@@ -712,18 +928,32 @@ class AndroidImageImpl : AndroidBaseNativeImpl("androidx.appcompat.widget.AppCom
                 candidateIdentifiers.add(cleanName)
             }
 
+            resolveDrawableByIdentifiers(
+                context = context,
+                candidateIdentifiers = candidateIdentifiers,
+                matchedTableResId = matchedTableResId,
+                cacheKeyName = cleanName.ifEmpty { trimmed },
+                tintArgb = tintArgb
+            )
+        } catch (_: Throwable) {
+            null
+        }
+
+        private val SVG_PATH_ATTR_REGEX = Regex("""<path\b[^>]*\bd\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+        private val SVG_VIEWBOX_REGEX = Regex("""viewBox\s*=\s*["']\s*[\d.\-]+\s+[\d.\-]+\s+([\d.]+)\s+([\d.]+)\s*["']""", RegexOption.IGNORE_CASE)
+
+        private fun resolveDrawableByIdentifiers(
+            context: Context,
+            candidateIdentifiers: Iterable<String>,
+            matchedTableResId: ResourceID?,
+            cacheKeyName: String,
+            tintArgb: Int?
+        ): Drawable? {
+            val pkg = context.packageName.orEmpty()
             for (entryName in candidateIdentifiers) {
-                var resId = try {
-                    context.resources.getIdentifier(entryName, "drawable", context.packageName)
-                } catch (_: Throwable) {
-                    0
-                }
+                var resId = getCachedIdentifier(context.resources, entryName, "drawable", pkg)
                 if (resId == 0) {
-                    resId = try {
-                        context.resources.getIdentifier(entryName, "mipmap", context.packageName)
-                    } catch (_: Throwable) {
-                        0
-                    }
+                    resId = getCachedIdentifier(context.resources, entryName, "mipmap", pkg)
                 }
                 if (resId != 0) {
                     val d = try {
@@ -738,75 +968,86 @@ class AndroidImageImpl : AndroidBaseNativeImpl("androidx.appcompat.widget.AppCom
                 }
             }
 
-            val drawableRes = Resources.getDrawable(trimmed)
-                ?: Resources.getDrawable(cleanName)
-                ?: Resources.activeTable.getDrawableByName(cleanName)
-
-            if (drawableRes != null) {
-                val resKeyName = cleanName.ifEmpty { trimmed }
-                val b64 = drawableRes.base64Data
-                if (!b64.isNullOrBlank()) {
-                    val cacheKey = "b64res:$resKeyName"
-                    var bmp = decodedResourceBitmapCache[cacheKey]?.takeIf { !it.isRecycled }
-                    if (bmp == null) {
-                        val bytes = Base64.decode(b64, Base64.DEFAULT)
-                        bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                        if (bmp != null) {
-                            if (decodedResourceBitmapCache.size > 256) {
-                                decodedResourceBitmapCache.clear()
-                            }
-                            decodedResourceBitmapCache[cacheKey] = bmp
-                        }
-                    }
-                    if (bmp != null) {
-                        val d = BitmapDrawable(context.resources, bmp).mutate()
-                        if (tintArgb != null) DrawableCompat.setTint(d, tintArgb)
-                        return d
-                    }
-                }
-                if (drawableRes.svgPathDataList.isNotEmpty()) {
-                    val sizePx = AndroidViewHandle.dpToPx(24).coerceAtLeast(24)
-                    val effectiveSvgColor = tintArgb ?: if (AndroidViewHandle.isDarkTheme()) 0xFFECEFF4.toInt() else 0xFF1C1B1F.toInt()
-                    val cacheKey = "svg:$resKeyName:$sizePx:$effectiveSvgColor"
-                    var bmp = decodedResourceBitmapCache[cacheKey]?.takeIf { !it.isRecycled }
-                    if (bmp == null) {
-                        bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
-                        val canvas = Canvas(bmp)
-                        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                            style = Paint.Style.FILL
-                            color = effectiveSvgColor
-                        }
-                        val vbW = drawableRes.viewBoxWidth.takeIf { it > 0f } ?: 24f
-                        val vbH = drawableRes.viewBoxHeight.takeIf { it > 0f } ?: 24f
-                        val matrix = Matrix().apply {
-                            setRectToRect(
-                                RectF(0f, 0f, vbW, vbH),
-                                RectF(0f, 0f, sizePx.toFloat(), sizePx.toFloat()),
-                                Matrix.ScaleToFit.CENTER
-                            )
-                        }
-                        for (pathData in drawableRes.svgPathDataList) {
-                            val path = try {
-                                PathParser.createPathFromPathData(pathData)
-                            } catch (_: Throwable) {
-                                null
-                            }
-                            if (path != null) {
-                                path.transform(matrix)
-                                canvas.drawPath(path, paint)
-                            }
-                        }
-                        if (decodedResourceBitmapCache.size > 256) {
-                            decodedResourceBitmapCache.clear()
-                        }
-                        decodedResourceBitmapCache[cacheKey] = bmp
-                    }
-                    return BitmapDrawable(context.resources, bmp).mutate()
-                }
+            val targetResId = matchedTableResId ?: return null
+            val bytes = ResourceResolver.getBytes(targetResId)?.takeIf { it.isNotEmpty() } ?: return null
+            val decodedBmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            if (decodedBmp != null) {
+                val d = BitmapDrawable(context.resources, decodedBmp).mutate()
+                if (tintArgb != null) DrawableCompat.setTint(d, tintArgb)
+                return d
             }
-            null
-        } catch (_: Throwable) {
-            null
+
+            val sizePx = AndroidViewHandle.dpToPx(24).coerceAtLeast(24)
+            val decodedBuffer = try {
+                ImageLoader.loadFromBytes(bytes, ImageDecodeOptions(targetWidth = sizePx, targetHeight = sizePx, antialiasing = true))
+            } catch (_: Throwable) {
+                null
+            }
+            if (decodedBuffer != null && decodedBuffer.width > 0 && decodedBuffer.height > 0) {
+                val rgba = decodedBuffer.toRgba8888()
+                val pixels = IntArray(rgba.width * rgba.height)
+                for (i in pixels.indices) {
+                    val o = i * 4
+                    val r = rgba.bytes[o].toInt() and 0xFF
+                    val g = rgba.bytes[o + 1].toInt() and 0xFF
+                    val b = rgba.bytes[o + 2].toInt() and 0xFF
+                    val a = rgba.bytes[o + 3].toInt() and 0xFF
+                    pixels[i] = (a shl 24) or (r shl 16) or (g shl 8) or b
+                }
+                val bmp = Bitmap.createBitmap(rgba.width, rgba.height, Bitmap.Config.ARGB_8888)
+                bmp.setPixels(pixels, 0, rgba.width, 0, 0, rgba.width, rgba.height)
+                val d = BitmapDrawable(context.resources, bmp).mutate()
+                if (tintArgb != null) DrawableCompat.setTint(d, tintArgb)
+                return d
+            }
+
+            val text = bytes.decodeToString()
+            val pathMatches = SVG_PATH_ATTR_REGEX.findAll(text).map { it.groupValues[1] }.toList()
+            if (pathMatches.isNotEmpty()) {
+                val effectiveSvgColor = tintArgb ?: if (AndroidViewHandle.isDarkTheme()) 0xFFECEFF4.toInt() else 0xFF1C1B1F.toInt()
+                val cacheKey = "svg:$cacheKeyName:$sizePx:$effectiveSvgColor"
+                var bmp = decodedResourceBitmapCache[cacheKey]?.takeIf { !it.isRecycled }
+                if (bmp == null) {
+                    bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+                    val canvas = Canvas(bmp)
+                    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        style = Paint.Style.FILL
+                        color = effectiveSvgColor
+                    }
+                    val drawableMeta = Resources.getDrawable(targetResId)
+                    val vbMatch = SVG_VIEWBOX_REGEX.find(text)
+                    val vbW = vbMatch?.groupValues?.get(1)?.toFloatOrNull()?.takeIf { it > 0f }
+                        ?: drawableMeta?.viewBoxWidth?.takeIf { it > 0f }
+                        ?: 24f
+                    val vbH = vbMatch?.groupValues?.get(2)?.toFloatOrNull()?.takeIf { it > 0f }
+                        ?: drawableMeta?.viewBoxHeight?.takeIf { it > 0f }
+                        ?: 24f
+                    val matrix = Matrix().apply {
+                        setRectToRect(
+                            RectF(0f, 0f, vbW, vbH),
+                            RectF(0f, 0f, sizePx.toFloat(), sizePx.toFloat()),
+                            Matrix.ScaleToFit.CENTER
+                        )
+                    }
+                    for (pathData in pathMatches) {
+                        val path = try {
+                            PathParser.createPathFromPathData(pathData)
+                        } catch (_: Throwable) {
+                            null
+                        }
+                        if (path != null) {
+                            path.transform(matrix)
+                            canvas.drawPath(path, paint)
+                        }
+                    }
+                    if (decodedResourceBitmapCache.size > 256) {
+                        decodedResourceBitmapCache.clear()
+                    }
+                    decodedResourceBitmapCache[cacheKey] = bmp
+                }
+                return BitmapDrawable(context.resources, bmp).mutate()
+            }
+            return null
         }
     }
 }

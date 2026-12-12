@@ -97,7 +97,7 @@ open class AndroidBaseContainerNativeImpl(
                     flexView.alignItems = nativeWidget.alignItems
                     flexView.justifyContent = nativeWidget.justifyContent
                     flexView.gapPx = nativeWidget.gapPx
-                    flexView.setOverflowPolicy(nativeWidget.overflowX, nativeWidget.overflowY)
+                    applyFlexOverflowPolicy(flexView)
                     val listener = nativeWidget.onScrollListener
                     flexView.onScrollListener = if (listener != null) {
                         { sxPx, syPx ->
@@ -136,6 +136,7 @@ open class AndroidBaseContainerNativeImpl(
             (childImpl as? AndroidBaseNativeImpl)?.ensureAndroidView(ctx)
         }
         nativeWidget.addChild(childHandle, index)
+        (childImpl as? AndroidBaseNativeImpl)?.onStyleEngineModeChanged()
         syncAndroidView()
     }
 
@@ -264,6 +265,13 @@ open class AndroidBaseContainerNativeImpl(
                 )
             } catch (_: Throwable) {
             }
+        }
+    }
+
+    override fun onStyleEngineModeChanged() {
+        super.onStyleEngineModeChanged()
+        for (child in snapshotChildNativeImpls()) {
+            (child as? AndroidBaseNativeImpl)?.onStyleEngineModeChanged()
         }
     }
 }

@@ -82,7 +82,17 @@ class AndroidTreeViewImpl : AndroidBaseNativeImpl("androidx.recyclerview.widget.
             addView(trailingSpacer, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0))
         }
 
-        return ScrollView(context).apply {
+        return object : ScrollView(context) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val constrainedH = if (MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.UNSPECIFIED) {
+                    val fallbackH = context.resources.displayMetrics.heightPixels.coerceAtLeast(1)
+                    MeasureSpec.makeMeasureSpec(fallbackH, MeasureSpec.AT_MOST)
+                } else {
+                    heightMeasureSpec
+                }
+                super.onMeasure(widthMeasureSpec, constrainedH)
+            }
+        }.apply {
             isVerticalScrollBarEnabled = true
             isFillViewport = true
             setOnScrollChangeListener { v, _, scrollY, _, _ ->
@@ -96,7 +106,7 @@ class AndroidTreeViewImpl : AndroidBaseNativeImpl("androidx.recyclerview.widget.
                 val h = bottom - top
                 val oldW = oldRight - oldLeft
                 val oldH = oldBottom - oldTop
-                if (w != oldW || h != oldH) {
+                if (w > 0 && h > 0 && (w != oldW || h != oldH)) {
                     val density = v.resources.displayMetrics.density.coerceAtLeast(1f)
                     nativeWidget.bounds = nativeWidget.bounds.copy(
                         width = (w / density).roundToInt(),
@@ -121,7 +131,7 @@ class AndroidTreeViewImpl : AndroidBaseNativeImpl("androidx.recyclerview.widget.
             !GenericUiThreading.isOnLogicThread()
         ) {
             if (pendingLogicViewportSync.compareAndSet(false, true)) {
-                GenericUiThreading.runOnLogic {
+                GenericUiThreading.postToLogic {
                     pendingLogicViewportSync.set(false)
                     val latestScroll = nativeWidget.scrollY.coerceAtLeast(0).toFloat()
                     val latestExtent = nativeWidget.bounds.height.coerceAtLeast(rowHeightPx).toFloat()
@@ -161,10 +171,21 @@ class AndroidTreeViewImpl : AndroidBaseNativeImpl("androidx.recyclerview.widget.
 
     override fun setSelectedNodeId(nodeId: String?) {
         selectedNodeId = nodeId
-        val matched = flattenedVisibleRows.firstOrNull { it.node.id == nodeId }?.node
-        if (matched != null) {
-            onNodeSelectedListener?.invoke(matched)
+        if (nodeId != null) {
+            val matched = flattenedVisibleRows.firstOrNull { it.node.id == nodeId }?.node
+                ?: findNodeById(rootNodes, nodeId)
+            if (matched != null) {
+                onNodeSelectedListener?.invoke(matched)
+            }
         }
+    }
+
+    private fun findNodeById(nodes: List<TreeNode<*>>, nodeId: String): TreeNode<*>? {
+        for (node in nodes) {
+            if (node.id == nodeId) return node
+            findNodeById(node.children, nodeId)?.let { return it }
+        }
+        return null
     }
 
     override fun setOnNodeSelected(listener: ((TreeNode<*>) -> Unit)?) {

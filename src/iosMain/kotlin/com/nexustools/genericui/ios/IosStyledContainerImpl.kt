@@ -143,6 +143,11 @@ class IosStyledContainerImpl(
         visualController.lastComputedStyle = rawLayoutComputedStyle
     }
 
+    override fun onStyleEngineModeChanged() {
+        super.onStyleEngineModeChanged()
+        applyStyledVisuals()
+    }
+
     private fun applyStyledVisuals() {
         val v = resolveCurrentVisuals()
         IosStyledVisualUtil.applyLayerChrome(

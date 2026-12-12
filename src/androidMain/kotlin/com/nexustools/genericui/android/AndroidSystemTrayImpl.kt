@@ -1,40 +1,51 @@
 package com.nexustools.genericui.android
 
+import com.nexustools.genericui.exception.SystemTrayUnsupportedException
 import com.nexustools.genericui.nativeimpl.shell.ContextMenuNativeImpl
 import com.nexustools.genericui.nativeimpl.system.SystemTrayNativeImpl
 
 /**
  * Android [SystemTrayNativeImpl] reporting `isSupported = false` and failing fast with
- * [UnsupportedOperationException] on system tray mutation calls.
+ * [SystemTrayUnsupportedException] on system tray mutation calls.
  */
 class AndroidSystemTrayImpl : SystemTrayNativeImpl {
     override val isSupported: Boolean = false
+    override var isDisposed: Boolean = false
+        private set
 
     override fun setIcon(iconPathOrUrl: String?) {
-        throw UnsupportedOperationException("SystemTray is not supported on Android")
+        throw SystemTrayUnsupportedException("Android")
+    }
+
+    override fun setMacosIcon(iconPathOrUrl: String?) {
+        throw SystemTrayUnsupportedException("Android")
     }
 
     override fun setTooltip(tooltip: String?) {
-        throw UnsupportedOperationException("SystemTray is not supported on Android")
+        throw SystemTrayUnsupportedException("Android")
     }
 
     override fun setBadgeText(badge: String?) {
-        throw UnsupportedOperationException("SystemTray is not supported on Android")
+        throw SystemTrayUnsupportedException("Android")
     }
 
     override fun setContextMenu(menuImpl: ContextMenuNativeImpl<*>?) {
-        throw UnsupportedOperationException("SystemTray is not supported on Android")
+        throw SystemTrayUnsupportedException("Android")
     }
 
-    override fun setOnTrayIconClicked(listener: (() -> Unit)?) {}
+    override fun setOnTrayIconClicked(listener: (() -> Unit)?) {
+        throw SystemTrayUnsupportedException("Android")
+    }
 
     fun show() {
-        throw UnsupportedOperationException("SystemTray is not supported on Android")
+        throw SystemTrayUnsupportedException("Android")
     }
 
     fun hide() {
-        throw UnsupportedOperationException("SystemTray is not supported on Android")
+        throw SystemTrayUnsupportedException("Android")
     }
 
-    override fun dispose() {}
+    override fun dispose() {
+        isDisposed = true
+    }
 }

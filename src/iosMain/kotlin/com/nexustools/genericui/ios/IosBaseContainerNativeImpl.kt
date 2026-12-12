@@ -245,4 +245,11 @@ open class IosBaseContainerNativeImpl(
             }
         }
     }
+
+    override fun onStyleEngineModeChanged() {
+        super.onStyleEngineModeChanged()
+        for (child in childImpls.toList()) {
+            (child as? IosBaseNativeImpl)?.onStyleEngineModeChanged()
+        }
+    }
 }

@@ -40,6 +40,7 @@ import com.nexustools.genericui.style.css.ComputedStyle
 import com.nexustools.genericui.style.color.RgbaColor
 import com.nexustools.genericui.style.css.CssCursorValue
 import com.nexustools.genericui.style.css.CssLength
+import com.nexustools.genericui.style.css.CssProperty
 import com.nexustools.genericui.style.css.CssResolveContext
 import com.nexustools.genericui.style.css.CssTransform
 import com.nexustools.genericui.style.css.CssTransformOp
@@ -47,6 +48,7 @@ import com.nexustools.genericui.style.css.StyledVisualSpec
 import com.nexustools.genericui.style.gradient.Gradient.Gradient
 import com.nexustools.genericui.style.mapper.BootstrapStyleSnapshot
 import com.nexustools.genericui.style.policy.AestheticStylePolicy
+import com.nexustools.genericui.style.policy.StyleEngineMode
 import com.nexustools.genericui.style.theme.SystemThemeDetector
 import com.nexustools.genericui.style.transition.CssTimingFunction
 import com.nexustools.genericui.style.transition.CssTransitionSpec
@@ -63,6 +65,7 @@ import platform.CoreGraphics.CGRectMake
 import platform.CoreGraphics.CGSizeMake
 import platform.Foundation.NSThread
 import platform.Foundation.setValue
+import platform.UIKit.UIColor
 import platform.UIKit.UIControl
 import platform.UIKit.UICubicTimingParameters
 import platform.UIKit.UIHoverGestureRecognizer
@@ -110,15 +113,34 @@ open class IosBaseNativeImpl(
 
     protected open val allowsTypographyStyleOverrides: Boolean get() = false
     protected open val allowsAestheticStyleSkinning: Boolean
-        get() = AestheticStylePolicy.isExplicitlyStyledTagOrPrefix(componentTagName, componentClassPrefix) ||
-            isInCustomStyleEngineSubtree()
+        get() = if (resolveExplicitStyleEngineMode() == StyleEngineMode.NATIVE) {
+            false
+        } else {
+            AestheticStylePolicy.isExplicitlyStyledTagOrPrefix(componentTagName, componentClassPrefix) ||
+                isInCustomStyleEngineSubtree()
+        }
+
+    internal fun resolveExplicitStyleEngineMode(
+        rawValue: String? = attributesMap["data-style-engine"]
+    ): StyleEngineMode = when (rawValue?.trim()?.lowercase()) {
+        "custom" -> StyleEngineMode.CUSTOM
+        "native" -> StyleEngineMode.NATIVE
+        else -> StyleEngineMode.INHERIT
+    }
 
     internal fun isInCustomStyleEngineSubtree(): Boolean {
-        if (attributesMap["data-style-engine"] == "custom") return true
+        when (resolveExplicitStyleEngineMode()) {
+            StyleEngineMode.CUSTOM -> return true
+            StyleEngineMode.NATIVE -> return false
+            StyleEngineMode.INHERIT -> Unit
+        }
         var cur: UIView? = nativeWidget.uiView.superview
         while (cur != null) {
-            if (UikitViewLayoutRegistry.get(cur).customStyleEngine) return true
-            cur = cur.superview
+            when (UikitViewLayoutRegistry.get(cur).styleEngineMode) {
+                StyleEngineMode.CUSTOM -> return true
+                StyleEngineMode.NATIVE -> return false
+                StyleEngineMode.INHERIT -> cur = cur.superview
+            }
         }
         return false
     }
@@ -240,9 +262,14 @@ open class IosBaseNativeImpl(
     private var enabledState: Boolean = true
     private var focusableState: Boolean = true
     private var pointerEventsNoneState: Boolean = false
+    private var explicitPointerEventsAutoState: Boolean = false
+    private var bootstrapPointerEvents: BootstrapPointerEvents? = null
     private val attributesMap = linkedMapOf<String, String>()
     protected var rawLayoutComponentStyle: ComponentStyle? = null
     protected var rawLayoutComputedStyle: ComputedStyle? = null
+    private var hasAppliedCustomAestheticStyling: Boolean = false
+    private var savedNativeBackgroundColor: UIColor? = null
+    private var savedNativeClipsToBounds: Boolean = false
     private var customCursor: CssCursorValue? = null
     private var configuredTransitions: List<CssTransitionSpec> = emptyList()
     private val activeAnimators = linkedMapOf<String, UIViewPropertyAnimator>()
@@ -345,15 +372,62 @@ open class IosBaseNativeImpl(
 
     internal fun getBorderTypeInternal(): BootstrapType? = borderType
 
+    protected fun captureNativeAestheticBaselineIfNeeded() {
+        if (!hasAppliedCustomAestheticStyling) {
+            savedNativeBackgroundColor = uiView.backgroundColor
+            savedNativeClipsToBounds = uiView.clipsToBounds
+            hasAppliedCustomAestheticStyling = true
+        }
+    }
+
+    protected open fun resetCustomStylingForNativeEngine() {
+        if (hasAppliedCustomAestheticStyling) {
+            uiView.backgroundColor = savedNativeBackgroundColor
+            uiView.clipsToBounds = savedNativeClipsToBounds
+            hasAppliedCustomAestheticStyling = false
+            savedNativeBackgroundColor = null
+        }
+        uiView.layer.borderColor = null
+        uiView.layer.borderWidth = 0.0
+        uiView.layer.cornerRadius = 0.0
+        uiView.layer.shadowColor = null
+        uiView.layer.shadowOpacity = 0f
+        uiView.layer.shadowRadius = 0.0
+        uiView.layer.shadowOffset = CGSizeMake(0.0, 0.0)
+        backgroundGradient = null
+    }
+
+    internal open fun onStyleEngineModeChanged() {
+        syncLayoutMetadataToUikit()
+        if (!allowsAestheticStyleSkinning) {
+            resetCustomStylingForNativeEngine()
+        }
+        val compStyle = rawLayoutComponentStyle
+        val computedStyle = rawLayoutComputedStyle
+        if (compStyle != null) {
+            applyComponentStyle(compStyle)
+        } else if (computedStyle != null) {
+            applyComputedStyle(computedStyle)
+        }
+        onBootstrapAppearanceChanged()
+    }
+
     protected open fun onBootstrapAppearanceChanged() {
         val allowBsColor = allowsBootstrapNonControlColor() || isInCustomStyleEngineSubtree()
-        if (!allowBsColor) return
+        if (!allowBsColor) {
+            if (!allowsAestheticStyleSkinning && hasAppliedCustomAestheticStyling) {
+                resetCustomStylingForNativeEngine()
+            }
+            return
+        }
         val bg = UikitGeometryAndColorUtil.resolveBootstrapColor(bgType ?: getTypeInternal())
         if (bg != null) {
+            captureNativeAestheticBaselineIfNeeded()
             uiView.backgroundColor = bg.toUiColor()
         }
         val border = UikitGeometryAndColorUtil.resolveBootstrapColor(borderType)
         if (border != null) {
+            captureNativeAestheticBaselineIfNeeded()
             uiView.layer.borderColor = border.toCgColor()
             if (uiView.layer.borderWidth <= 0.0) {
                 uiView.layer.borderWidth = 1.0
@@ -388,6 +462,7 @@ open class IosBaseNativeImpl(
     protected open fun applyBorderRadiusInternal(radius: BorderRadiusStyle?) {
         borderRadius = radius
         if (allowsAestheticStyleSkinning && radius != null) {
+            captureNativeAestheticBaselineIfNeeded()
             uiView.layer.cornerRadius = UikitGeometryAndColorUtil.resolveBorderRadiusPt(radius)
             if (radius != BorderRadiusStyle.NONE) {
                 uiView.clipsToBounds = true
@@ -400,6 +475,7 @@ open class IosBaseNativeImpl(
     protected open fun applyShadowInternal(shadow: ShadowElevation?) {
         shadowElevation = shadow
         if (allowsAestheticStyleSkinning) {
+            captureNativeAestheticBaselineIfNeeded()
             val (opacity, radius, offsetY) = UikitGeometryAndColorUtil.resolveShadow(shadow)
             uiView.layer.shadowOpacity = opacity
             uiView.layer.shadowRadius = radius
@@ -516,17 +592,35 @@ open class IosBaseNativeImpl(
 
     override fun isVisible(): Boolean = !uiView.hidden
 
-    private fun isPointerEventsNoneFromAttributesOrClasses(): Boolean {
-        if (attributesMap["pointer-events"]?.equals("none", ignoreCase = true) == true) return true
-        if (attributesMap["layerPassThrough"]?.equals("true", ignoreCase = true) == true) return true
-        if (classTokens.contains("gui-layer-pass-through")) return true
-        if (rawLayoutComponentStyle?.getPointerEvents() == CssPointerEvents.NONE) return true
-        if (rawLayoutComputedStyle?.pointerEventsEnabled == false) return true
-        return false
+    private fun hasLayerPassThroughFlag(): Boolean =
+        attributesMap["layerPassThrough"]?.equals("true", ignoreCase = true) == true ||
+            classTokens.contains("gui-layer-pass-through")
+
+    private fun resolveEffectivePointerEvents(): String? {
+        val comp = rawLayoutComponentStyle
+        val sheet = rawLayoutComputedStyle
+        val sheetPeImportant = sheet != null &&
+            sheet.isImportant(CssProperty.POINTER_EVENTS) &&
+            (sheet.hasProperty(CssProperty.POINTER_EVENTS) || sheet.pointerEvents != null || !sheet.pointerEventsEnabled)
+        val compPeImportant = comp?.pointerEvents != null && comp.isImportant(CssProperty.POINTER_EVENTS)
+        return when {
+            sheetPeImportant && !compPeImportant ->
+                if (sheet!!.pointerEventsEnabled && sheet.pointerEvents != CssPointerEvents.NONE) "auto" else "none"
+            comp?.pointerEvents == CssPointerEvents.NONE -> "none"
+            comp?.pointerEvents == CssPointerEvents.AUTO -> "auto"
+            sheet != null && (sheet.hasProperty(CssProperty.POINTER_EVENTS) || sheet.pointerEvents != null || !sheet.pointerEventsEnabled) ->
+                if (sheet.pointerEventsEnabled && sheet.pointerEvents != CssPointerEvents.NONE) "auto" else "none"
+            bootstrapPointerEvents == BootstrapPointerEvents.NONE || classTokens.contains("pe-none") -> "none"
+            bootstrapPointerEvents == BootstrapPointerEvents.AUTO || classTokens.contains("pe-auto") -> "auto"
+            else -> attributesMap["pointer-events"]?.trim()?.lowercase()?.takeIf { it == "none" || it == "auto" }
+        }
     }
 
     protected fun syncUserInteractionEnabled() {
-        pointerEventsNoneState = isPointerEventsNoneFromAttributesOrClasses()
+        val passThrough = hasLayerPassThroughFlag()
+        val resolved = resolveEffectivePointerEvents()
+        pointerEventsNoneState = passThrough || resolved == "none"
+        explicitPointerEventsAutoState = !passThrough && resolved == "auto"
         uiView.userInteractionEnabled = enabledState && !pointerEventsNoneState
     }
 
@@ -540,6 +634,16 @@ open class IosBaseNativeImpl(
     override fun isEnabled(): Boolean = enabledState
 
     protected open fun resolveFocusTargetUiView(): UIView = uiView
+
+    private fun resignFirstResponderRecursively(view: UIView) {
+        if (view.isFirstResponder) {
+            view.resignFirstResponder()
+        }
+        for (sub in view.subviews) {
+            val subView = sub as? UIView ?: continue
+            resignFirstResponderRecursively(subView)
+        }
+    }
 
     override fun setFocusable(focusable: Boolean) {
         focusableState = focusable
@@ -556,9 +660,7 @@ open class IosBaseNativeImpl(
                 if (target.isFirstResponder) {
                     target.resignFirstResponder()
                 }
-                if (uiView.isFirstResponder) {
-                    uiView.resignFirstResponder()
-                }
+                resignFirstResponderRecursively(uiView)
                 uiView.setNeedsFocusUpdate()
             }
         } else {
@@ -617,7 +719,8 @@ open class IosBaseNativeImpl(
                 syncUserInteractionEnabled()
                 syncLayoutMetadataToUikit()
             }
-            "z-index", "zindex", "layerzindex", "data-style-engine" -> syncLayoutMetadataToUikit()
+            "z-index", "zindex", "layerzindex" -> syncLayoutMetadataToUikit()
+            "data-style-engine" -> onStyleEngineModeChanged()
         }
     }
 
@@ -709,7 +812,8 @@ open class IosBaseNativeImpl(
                 zIndex = z,
                 transform = tf,
                 pointerEventsNone = pointerEventsNoneState,
-                customStyleEngine = attributesMap["data-style-engine"] == "custom"
+                explicitPointerEventsAuto = explicitPointerEventsAutoState,
+                styleEngineMode = resolveExplicitStyleEngineMode()
             )
         }
         uiView.layer.zPosition = z.toDouble()
@@ -776,22 +880,32 @@ open class IosBaseNativeImpl(
                     if (pendingBg != null) {
                         cancelNativeAnimator("background-color")
                     }
+                    captureNativeAestheticBaselineIfNeeded()
                     uiView.backgroundColor = bg.toUiColor()
                 }
             }
-            filtered.borderColor?.let { uiView.layer.borderColor = it.toCgColor() }
+            filtered.borderColor?.let {
+                captureNativeAestheticBaselineIfNeeded()
+                uiView.layer.borderColor = it.toCgColor()
+            }
             (filtered.borderWidth?.top ?: filtered.borderTopWidth)?.resolvePx(resolveCtx)?.let {
+                captureNativeAestheticBaselineIfNeeded()
                 uiView.layer.borderWidth = it.toDouble()
             }
             filtered.borderRadius?.topLeft?.resolvePx(resolveCtx)?.let { radiusPt ->
+                captureNativeAestheticBaselineIfNeeded()
                 uiView.layer.cornerRadius = radiusPt.toDouble()
                 if (radiusPt > 0f) {
                     uiView.clipsToBounds = true
                 }
             }
-            filtered.backgroundImage?.gradient?.let { applyBackgroundGradientInternal(it) }
+            filtered.backgroundImage?.gradient?.let {
+                captureNativeAestheticBaselineIfNeeded()
+                applyBackgroundGradientInternal(it)
+            }
             filtered.cursor?.let { applyCustomCursorInternal(it) }
             filtered.boxShadow?.shadows?.firstOrNull()?.let { shadow ->
+                captureNativeAestheticBaselineIfNeeded()
                 uiView.layer.shadowColor = shadow.color.toCgColor()
                 uiView.layer.shadowOpacity = 0.25f
                 uiView.layer.shadowRadius = (shadow.blurRadius.resolvePx(resolveCtx) ?: 0f).toDouble()
@@ -800,6 +914,8 @@ open class IosBaseNativeImpl(
                     (shadow.offsetY.resolvePx(resolveCtx) ?: 0f).toDouble()
                 )
             }
+        } else if (hasAppliedCustomAestheticStyling) {
+            resetCustomStylingForNativeEngine()
         }
         applyTypographyFromStyle(filtered)
     }
@@ -818,13 +934,7 @@ open class IosBaseNativeImpl(
     }
 
     override fun applyComponentBootstrap(bootstrap: ComponentBootstrap) {
-        bootstrap.getPointerEvents()?.let { pe ->
-            if (pe == BootstrapPointerEvents.NONE) {
-                attributesMap["pointer-events"] = "none"
-            } else {
-                attributesMap.remove("pointer-events")
-            }
-        }
+        bootstrapPointerEvents = bootstrap.getPointerEvents()
         applyTypeInternal(bootstrap.getType())
         applyOutlineInternal(bootstrap.isOutline())
         applySizeInternal(bootstrap.getSize())

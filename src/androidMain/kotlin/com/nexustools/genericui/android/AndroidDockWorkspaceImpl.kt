@@ -33,7 +33,27 @@ class AndroidDockWorkspaceImpl : AndroidBaseContainerNativeImpl("androidx.drawer
     private var rightDrawerSlot: FrameLayout? = null
 
     override fun createDefaultAndroidView(context: Context): View? {
-        val drawerRoot = DrawerLayout(context).also { drawerLayoutView = it }
+        val drawerRoot = object : DrawerLayout(context) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val exactWSpec = if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.EXACTLY) {
+                    widthMeasureSpec
+                } else {
+                    val w = MeasureSpec.getSize(widthMeasureSpec).takeIf { it > 0 }
+                        ?: nativeWidget.bounds.width.takeIf { it > 0 }
+                        ?: resources.displayMetrics.widthPixels.coerceAtLeast(1)
+                    MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY)
+                }
+                val exactHSpec = if (MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.EXACTLY) {
+                    heightMeasureSpec
+                } else {
+                    val h = MeasureSpec.getSize(heightMeasureSpec).takeIf { it > 0 }
+                        ?: nativeWidget.bounds.height.takeIf { it > 0 }
+                        ?: resources.displayMetrics.heightPixels.coerceAtLeast(1)
+                    MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY)
+                }
+                super.onMeasure(exactWSpec, exactHSpec)
+            }
+        }.also { drawerLayoutView = it }
 
         val mainColumn = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL

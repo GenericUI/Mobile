@@ -1,23 +1,28 @@
 package com.nexustools.genericui.android
 
 import android.content.Context
+import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.os.Build
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.widget.TextView
 import com.nexustools.genericui.component.layout.LayoutBackendTarget
-import com.nexustools.genericui.enums.ui.ThemeMode
+import com.nexustools.genericui.enums.bootstrap.BootstrapSize
+import com.nexustools.genericui.enums.bootstrap.BootstrapType
+import com.nexustools.genericui.enums.bootstrap.FontWeight
+import com.nexustools.genericui.enums.css.CssFontStyle
+import com.nexustools.genericui.geometry.EdgeInsets
 import com.nexustools.genericui.geometry.Rect
 import com.nexustools.genericui.nativeimpl.action.StyledButtonNativeImpl
 import com.nexustools.genericui.style.bootstrap.ComponentBootstrap
-import com.nexustools.genericui.style.color.RgbaColor
+import com.nexustools.genericui.style.color.BootstrapColorPalette
 import com.nexustools.genericui.style.css.ComponentStyle
 import com.nexustools.genericui.style.css.ComputedStyle
 import com.nexustools.genericui.style.css.CssFilter
-import com.nexustools.genericui.style.css.CssLength
 import com.nexustools.genericui.style.css.StyledVisualSpec
-import com.nexustools.genericui.style.theme.SystemThemeDetector
+import com.nexustools.genericui.style.theme.ThemeConfig
 
 /**
  * Android implementation of [StyledButtonNativeImpl] supporting base, `:hover`, `:focus`,
@@ -40,12 +45,33 @@ class AndroidStyledButtonImpl(
     private var focused: Boolean = false
     private var activePressed: Boolean = false
     private var isSyncingVisuals: Boolean = false
+    private var lastResolvedStyledPadding: EdgeInsets? = null
 
     internal var resolvedStyledIconDrawable: Drawable? = null
         private set
+    internal var resolvedInlineIconSizePx: Int = 0
+        private set
+    internal var resolvedInlineIconGapPx: Int = 0
+        private set
+    private var appliedIconViewIdentity: Int = 0
+    private var appliedIconKey: String? = null
 
     init {
         nativeWidget.attributes["antialiasing"] = "true"
+    }
+
+    override fun hasExplicitStyledPadding(): Boolean =
+        lastResolvedStyledPadding != null || resolveCurrentVisuals().padding != null
+
+    override fun resolveExplicitPaddingPx(): EdgeInsets {
+        val raw = lastResolvedStyledPadding ?: resolveCurrentVisuals().padding ?: getPadding()
+        if (raw == EdgeInsets.ZERO) return EdgeInsets.ZERO
+        return EdgeInsets(
+            top = AndroidViewHandle.dpToPx(raw.top),
+            right = AndroidViewHandle.dpToPx(raw.right),
+            bottom = AndroidViewHandle.dpToPx(raw.bottom),
+            left = AndroidViewHandle.dpToPx(raw.left)
+        )
     }
 
     override fun createDefaultAndroidView(context: Context): View =
@@ -78,6 +104,7 @@ class AndroidStyledButtonImpl(
 
     private fun syncCurrentVisualsLocked() {
         val current = resolveCurrentVisuals()
+        lastResolvedStyledPadding = current.padding
         nativeWidget.attributes["styledButtonVisuals"] = current.toString()
         current.backgroundColor?.let { nativeWidget.attributes["backgroundColor"] = it.toCssRgbaString() }
         current.backgroundGradient?.let { nativeWidget.attributes["backgroundGradient"] = it.toCssString() }
@@ -130,22 +157,148 @@ class AndroidStyledButtonImpl(
             current.heightPx?.let { nativeWidget.attributes["heightPx"] = it.toString() }
         }
 
-        val effectiveFgArgb = (current.textColor ?: RgbaColor.WHITE).toArgbInt()
+        val isDark = AndroidViewHandle.isDarkTheme()
+        val activeTheme = BootstrapColorPalette.activeThemeConfig
+        val buttonType = styleSnapshot.type ?: BootstrapType.NONE
+        val isLink = buttonType == BootstrapType.LINK
+        val effectiveFgColor = current.textColor
+            ?: when {
+                isLink -> BootstrapColorPalette.resolveColor(BootstrapType.PRIMARY, isDark, activeTheme)
+                current.backgroundColor != null && current.backgroundColor.a > 0 ->
+                    ThemeConfig.autoContrastForeground(current.backgroundColor, darkBackdrop = isDark)
+                else -> AndroidControlTintRenderUtil.resolveContrastingForeground(
+                    type = buttonType,
+                    darkMode = isDark,
+                    outline = styleSnapshot.outline,
+                    themeConfig = activeTheme
+                )
+            }
+        val effectiveFgArgb = effectiveFgColor.toArgbInt()
         AndroidViewHandle.runOnMainThread {
             try {
                 val tv = nativeWidget.androidView as? TextView ?: return@runOnMainThread
                 if (Build.VERSION.SDK_INT >= 31) {
                     tv.setRenderEffect(null)
                 }
-                if (current.boxShadowBlurPx != null && current.boxShadowBlurPx > 0f) {
-                    tv.elevation = AndroidViewHandle.dpToPxFloat(current.boxShadowBlurPx)
+                tv.stateListAnimator = null
+                tv.elevation = if (current.boxShadowBlurPx != null && current.boxShadowBlurPx > 0f) {
+                    AndroidViewHandle.dpToPxFloat(current.boxShadowBlurPx)
+                } else {
+                    0f
                 }
                 tv.isAllCaps = false
                 tv.gravity = Gravity.CENTER
-                tv.minWidth = 0
-                tv.minimumWidth = 0
-                tv.minHeight = 0
-                tv.minimumHeight = 0
+                tv.includeFontPadding = false
+
+                val defaultMinHeightDp = when (styleSnapshot.size) {
+                    BootstrapSize.SM -> 32f
+                    BootstrapSize.LG -> 46f
+                    else -> 38f
+                }
+                val minHPx = when {
+                    current.minHeightPx != null -> AndroidViewHandle.dpToPx(current.minHeightPx).coerceAtLeast(0)
+                    current.heightPx != null -> 0
+                    isLink -> 0
+                    else -> AndroidViewHandle.dpToPx(defaultMinHeightDp)
+                }
+                val minWPx = when {
+                    current.minWidthPx != null -> AndroidViewHandle.dpToPx(current.minWidthPx).coerceAtLeast(0)
+                    current.widthPx == null && !isLink && nativeWidget.text.isEmpty() && !getIcon().isNullOrBlank() -> minHPx
+                    else -> 0
+                }
+                tv.minWidth = minWPx
+                tv.minimumWidth = minWPx
+                tv.minHeight = minHPx
+                tv.minimumHeight = minHPx
+
+                val defaultSp = when (styleSnapshot.size) {
+                    BootstrapSize.SM -> 12f
+                    BootstrapSize.LG -> 15f
+                    else -> 13f
+                }
+                val spSize = current.fontSizePx?.takeIf { it > 0f }
+                    ?: customStyleFontSizePx?.takeIf { it > 0f }
+                    ?: defaultSp
+                tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, spSize)
+
+                val weight = current.fontWeightNumeric ?: customStyleFontWeightNumeric
+                val isBold = (weight != null && weight >= 600) ||
+                    styleSnapshot.fontWeight == FontWeight.BOLD ||
+                    styleSnapshot.fontWeight == FontWeight.SEMIBOLD ||
+                    styleSnapshot.fontWeight == FontWeight.BOLDER
+                val isItalic = (baseComponentStyle?.fontStyle ?: baseComputedStyle?.fontStyle) == CssFontStyle.ITALIC
+                val tfStyle = when {
+                    isBold && isItalic -> Typeface.BOLD_ITALIC
+                    isBold -> Typeface.BOLD
+                    isItalic -> Typeface.ITALIC
+                    else -> Typeface.NORMAL
+                }
+                val family = current.fontFamily?.takeIf { it.isNotBlank() }
+                    ?: (baseComponentStyle?.fontFamily ?: baseComputedStyle?.fontFamily)?.resolvedPrimaryName()
+                val baseTf = if (!family.isNullOrBlank()) Typeface.create(family, tfStyle) else null
+                tv.setTypeface(baseTf, tfStyle)
+
+                val rawText = nativeWidget.text
+                val icon = getIcon()
+                val resId = iconResId
+                val ctx = tv.context ?: AndroidViewHandle.activeContext
+                val viewId = System.identityHashCode(tv)
+                val iconSizePx = AndroidViewHandle.dpToPx(18)
+                val iconKey = if ((resId != null || !icon.isNullOrBlank()) && ctx != null) {
+                    "${resId?.id ?: icon}|$effectiveFgArgb|${rawText.isEmpty()}|$iconSizePx|$isDark"
+                } else {
+                    ""
+                }
+                val iconAlreadyApplied = appliedIconViewIdentity == viewId &&
+                    appliedIconKey == iconKey &&
+                    ((resId == null && icon.isNullOrBlank()) || resolvedStyledIconDrawable != null)
+                val iconDrawable = if (iconAlreadyApplied) {
+                    resolvedStyledIconDrawable
+                } else {
+                    val resolved = when {
+                        resId != null && ctx != null -> AndroidImageImpl.resolveDrawable(ctx, resId, effectiveFgArgb)
+                        !icon.isNullOrBlank() && ctx != null -> AndroidImageImpl.resolveDrawable(ctx, icon, effectiveFgArgb)
+                        else -> null
+                    }
+                    appliedIconViewIdentity = viewId
+                    appliedIconKey = iconKey
+                    resolvedStyledIconDrawable = resolved
+                    resolved
+                }
+                val displayText = if (
+                    iconDrawable == null &&
+                    resId == null &&
+                    !icon.isNullOrBlank() &&
+                    !icon.startsWith("res://") &&
+                    !icon.startsWith("http")
+                ) {
+                    if (rawText.isNotEmpty()) "$icon $rawText" else icon
+                } else {
+                    rawText
+                }
+                if (iconDrawable != null && displayText.isNotEmpty()) {
+                    resolvedInlineIconSizePx = iconSizePx
+                    resolvedInlineIconGapPx = AndroidViewHandle.dpToPx(6)
+                } else {
+                    resolvedInlineIconSizePx = 0
+                    resolvedInlineIconGapPx = 0
+                }
+                tv.setCompoundDrawables(null, null, null, null)
+                tv.compoundDrawablePadding = 0
+
+                val effPad = resolveDefaultPaddingPx()
+                val targetPadLeft = effPad.left + if (resolvedInlineIconSizePx > 0) {
+                    resolvedInlineIconSizePx + resolvedInlineIconGapPx
+                } else {
+                    0
+                }
+                if (tv.paddingLeft != targetPadLeft ||
+                    tv.paddingTop != effPad.top ||
+                    tv.paddingRight != effPad.right ||
+                    tv.paddingBottom != effPad.bottom
+                ) {
+                    tv.setPadding(targetPadLeft, effPad.top, effPad.right, effPad.bottom)
+                }
 
                 if (nativeWidget.layerPassThrough) {
                     tv.setOnClickListener(null)
@@ -178,30 +331,8 @@ class AndroidStyledButtonImpl(
                 }
                 tv.setTextColor(effectiveFgArgb)
 
-                val displayText = nativeWidget.text
                 if (tv.text?.toString() != displayText) {
                     tv.text = displayText
-                }
-
-                val icon = getIcon()
-                val ctx = tv.context ?: AndroidViewHandle.activeContext
-                val iconDrawable = if (!icon.isNullOrBlank() && ctx != null) {
-                    AndroidImageImpl.resolveDrawable(ctx, icon, effectiveFgArgb)
-                } else {
-                    null
-                }
-                if (iconDrawable != null && displayText.isEmpty()) {
-                    resolvedStyledIconDrawable = iconDrawable
-                    tv.setCompoundDrawables(null, null, null, null)
-                } else if (iconDrawable != null) {
-                    resolvedStyledIconDrawable = null
-                    val iconSizePx = AndroidViewHandle.dpToPx(16)
-                    iconDrawable.setBounds(0, 0, iconSizePx, iconSizePx)
-                    tv.setCompoundDrawables(iconDrawable, null, null, null)
-                    tv.compoundDrawablePadding = AndroidViewHandle.dpToPx(6)
-                } else {
-                    resolvedStyledIconDrawable = null
-                    tv.setCompoundDrawablesWithIntrinsicBounds(0, 0, 0, 0)
                 }
 
                 val parentVg = tv.parent
@@ -210,8 +341,8 @@ class AndroidStyledButtonImpl(
                         ?: AndroidFlexContainerView.buildLayoutParamsFor(nativeWidget)
                     AndroidFlexContainerView.applyHandleToLayoutParams(nativeWidget, lp)
                     tv.layoutParams = lp
-                    tv.requestLayout()
                 }
+                tv.requestLayout()
                 tv.invalidate()
                 nativeWidget.onViewMutated?.invoke()
             } catch (_: Throwable) {
@@ -322,7 +453,7 @@ class AndroidStyledButtonImpl(
     }
 
     override fun resolveCurrentVisuals(): StyledVisualSpec {
-        val isDark = SystemThemeDetector.detectSystemTheme() == ThemeMode.DARK
+        val isDark = AndroidViewHandle.isDarkTheme()
         val computedBase = StyledVisualSpec.fromComponentAndComputed(
             componentStyle = lastComponentStyle,
             computedStyle = getComputedStyle(),
@@ -343,5 +474,14 @@ class AndroidStyledButtonImpl(
             activeVisuals = activeVisuals,
             disabledVisuals = disabledVisuals
         )
+    }
+
+    override fun dispose() {
+        appliedIconViewIdentity = 0
+        appliedIconKey = null
+        resolvedStyledIconDrawable = null
+        resolvedInlineIconSizePx = 0
+        resolvedInlineIconGapPx = 0
+        super.dispose()
     }
 }

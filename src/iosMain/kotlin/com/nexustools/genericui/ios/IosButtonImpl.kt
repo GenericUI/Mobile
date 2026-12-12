@@ -7,8 +7,12 @@ import com.nexustools.genericui.enums.bootstrap.BorderRadiusStyle
 import com.nexustools.genericui.enums.bootstrap.BootstrapSize
 import com.nexustools.genericui.enums.bootstrap.BootstrapType
 import com.nexustools.genericui.enums.ui.ThemeMode
+import com.nexustools.genericui.image.ImageDecodeOptions
+import com.nexustools.genericui.image.ImageLoader
 import com.nexustools.genericui.ios.UikitGeometryAndColorUtil.toUiColor
 import com.nexustools.genericui.nativeimpl.action.ButtonNativeImpl
+import com.nexustools.genericui.resources.ResourceID
+import com.nexustools.genericui.resources.ResourceResolver
 import com.nexustools.genericui.style.color.BootstrapColorPalette
 import com.nexustools.genericui.style.theme.SystemThemeDetector
 import platform.CoreGraphics.CGRectMake
@@ -44,6 +48,8 @@ class IosButtonImpl(
 
     private var buttonText: String = ""
     private var buttonIcon: String? = null
+    private var buttonIconRes: ResourceID? = null
+    private var buttonIconUiImage: platform.UIKit.UIImage? = null
     private val defaultTintColor = button.tintColor
     private val defaultTitleColor = button.titleColorForState(UIControlStateNormal)
     private val systemThemeListener: (ThemeMode) -> Unit = {
@@ -68,13 +74,27 @@ class IosButtonImpl(
     override fun getText(): String = buttonText
 
     override fun setIcon(icon: String?) {
+        buttonIconRes = null
+        buttonIconUiImage = null
         buttonIcon = icon
+        applyButtonAppearance()
+    }
+
+    override fun setIconResource(resId: ResourceID?) {
+        buttonIconRes = resId
+        buttonIcon = resId?.let { ResourceResolver.getUrl(it).takeIf { u -> u.isNotBlank() } }
+        buttonIconUiImage = resId?.let { id ->
+            ResourceResolver.getBytes(id)?.takeIf { it.isNotEmpty() }?.let { bytes ->
+                ImageLoader.loadFromBytes(bytes, ImageDecodeOptions(targetWidth = 20, targetHeight = 20, antialiasing = true))
+                    ?.let { UikitGeometryAndColorUtil.imageBufferToUiImage(it) }
+            }
+        }
         applyButtonAppearance()
     }
 
     override fun getIcon(): String? = buttonIcon
 
-    override fun isIconOnly(): Boolean = buttonText.isEmpty() && !buttonIcon.isNullOrEmpty()
+    override fun isIconOnly(): Boolean = buttonText.isEmpty() && (buttonIconRes != null || !buttonIcon.isNullOrEmpty())
 
     override fun applyBorderRadiusInternal(radius: BorderRadiusStyle?) {
         super.applyBorderRadiusInternal(radius)
@@ -102,7 +122,8 @@ class IosButtonImpl(
         val type = getTypeInternal() ?: BootstrapType.NONE
         val outline = isOutlineInternal()
         val borderRadius = getBorderRadiusInternal()
-        val iconImage = UikitGeometryAndColorUtil.systemIconImage(buttonIcon)
+        val iconImage = buttonIconUiImage
+            ?: (if (buttonIconRes == null) UikitGeometryAndColorUtil.systemIconImage(buttonIcon) else null)
 
         if (type == BootstrapType.NONE &&
             !outline &&

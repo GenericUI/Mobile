@@ -363,6 +363,11 @@ class IosStyledTextInputImpl(
         visualController.lastComputedStyle = rawLayoutComputedStyle
     }
 
+    override fun onStyleEngineModeChanged() {
+        super.onStyleEngineModeChanged()
+        applyResolvedVisuals()
+    }
+
     private fun applyResolvedVisuals() {
         if (!styledInitialized || isSyncingLayoutChrome) return
         isSyncingLayoutChrome = true

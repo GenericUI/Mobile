@@ -32,10 +32,19 @@ class AndroidCheckboxImpl(
     }
 
     override fun createDefaultAndroidView(context: Context): View {
+        val themedCtx = AndroidViewHandle.resolveThemedUiContext(context) ?: context
+        val isSwitch = switchStyle ||
+            componentClassPrefix.contains("form-switch") ||
+            nativeWidget.viewClassName.contains("Switch")
+        val isRadio = radioStyle || nativeWidget.viewClassName.contains("RadioButton")
         val button: CompoundButton = when {
-            switchStyle -> SwitchCompat(context)
-            radioStyle -> AppCompatRadioButton(context)
-            else -> AppCompatCheckBox(context)
+            isSwitch -> SwitchCompat(themedCtx).apply {
+                showText = false
+                textOn = ""
+                textOff = ""
+            }
+            isRadio -> AppCompatRadioButton(themedCtx)
+            else -> AppCompatCheckBox(themedCtx)
         }
         button.setOnCheckedChangeListener { _, isChecked ->
             if (suppressCheckedListener) return@setOnCheckedChangeListener

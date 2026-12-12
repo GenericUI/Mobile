@@ -31,6 +31,8 @@ import com.nexustools.genericui.image.ImageLoader
 import com.nexustools.genericui.image.ImageSource
 import com.nexustools.genericui.image.MonocolorImageRecolorProcessor
 import com.nexustools.genericui.nativeimpl.tabs.TabNativeImpl
+import com.nexustools.genericui.resources.ResourceID
+import com.nexustools.genericui.resources.ResourceResolver
 import com.nexustools.genericui.style.color.ImageTintMode
 import com.nexustools.genericui.style.color.RgbaColor
 import kotlinx.coroutines.Job
@@ -49,6 +51,8 @@ class AndroidTabImpl(
     var titleVal: String = ""
         private set
     var iconVal: String? = null
+        private set
+    var iconResIdVal: ResourceID? = null
         private set
     var iconSizePxVal: Int = 20
         private set
@@ -294,10 +298,31 @@ class AndroidTabImpl(
     }
 
     override fun setIconNative(icon: String?) {
+        iconResIdVal = null
         iconVal = icon
+        nativeWidget.attributes.remove("iconResourceId")
         if (icon != null) {
             nativeWidget.attributes["icon"] = icon
         } else {
+            nativeWidget.attributes.remove("icon")
+        }
+        syncAndroidView()
+        onTabUpdated?.invoke()
+    }
+
+    override fun setIconResourceNative(resId: ResourceID?) {
+        iconResIdVal = resId
+        val resolved = resId?.let { ResourceResolver.getUrl(it).takeIf { u -> u.isNotBlank() } }
+        iconVal = resolved
+        if (resId != null) {
+            nativeWidget.attributes["iconResourceId"] = resId.flatName
+            if (resolved != null) {
+                nativeWidget.attributes["icon"] = resolved
+            } else {
+                nativeWidget.attributes.remove("icon")
+            }
+        } else {
+            nativeWidget.attributes.remove("iconResourceId")
             nativeWidget.attributes.remove("icon")
         }
         syncAndroidView()
@@ -430,19 +455,33 @@ class AndroidTabImpl(
                 }
 
                 val icon = iconVal
+                val iconResId = iconResIdVal
                 val iv = iconView
                 if (iv != null) {
-                    if (!icon.isNullOrBlank() && ctx != null) {
+                    if ((iconResId != null || !icon.isNullOrBlank()) && ctx != null) {
                         val tintArgb = if (tintImageToThemeVal) textColor else null
                         val px = AndroidViewHandle.dpToPx(iconSizePxVal).coerceAtLeast(1)
-                        val drawable = resolveTabIconDrawableSync(ctx, icon, px, tintArgb, isDark)
+                        val drawable = when {
+                            iconResId != null -> resolveTabIconDrawableSync(ctx, iconResId, px, tintArgb, isDark)
+                            icon != null -> resolveTabIconDrawableSync(ctx, icon, px, tintArgb, isDark)
+                            else -> null
+                        }
                         if (drawable != null) {
                             iv.layoutParams = LinearLayout.LayoutParams(px, px).apply {
                                 rightMargin = AndroidViewHandle.dpToPx(6)
                             }
                             iv.setImageDrawable(drawable)
                             iv.visibility = View.VISIBLE
-                        } else {
+                        } else if (iconResId != null) {
+                            iv.visibility = View.GONE
+                            launchAsyncIconResourceLoad(ctx, iconResId, px, tintArgb, isDark) { loadedDrawable ->
+                                iv.layoutParams = LinearLayout.LayoutParams(px, px).apply {
+                                    rightMargin = AndroidViewHandle.dpToPx(6)
+                                }
+                                iv.setImageDrawable(loadedDrawable)
+                                iv.visibility = View.VISIBLE
+                            }
+                        } else if (icon != null) {
                             iv.visibility = View.GONE
                             launchAsyncIconLoad(ctx, icon, px, tintArgb, isDark) { loadedDrawable ->
                                 iv.layoutParams = LinearLayout.LayoutParams(px, px).apply {
@@ -484,14 +523,72 @@ class AndroidTabImpl(
 
     internal fun resolveTabIconDrawableSync(
         ctx: Context,
+        resId: ResourceID,
+        targetPx: Int,
+        tintArgb: Int?,
+        isDark: Boolean
+    ): Drawable? {
+        AndroidImageImpl.resolveDrawable(ctx, resId, tintArgb)?.let { d ->
+            val finalDrawable = if (tintArgb != null) {
+                AndroidImageImpl.bakeTintedDrawable(ctx, d, targetPx, tintArgb)
+            } else {
+                d
+            }
+            finalDrawable.setBounds(0, 0, targetPx, targetPx)
+            return finalDrawable
+        }
+        val specKey = "res:${resId.id}"
+        val cached = if (loadedAsyncSpec == specKey) loadedAsyncBuffer else null
+        return cached?.let { bufferToDrawable(ctx, it, targetPx, tintArgb, isDark) }
+    }
+
+    internal fun launchAsyncIconResourceLoad(
+        ctx: Context,
+        resId: ResourceID,
+        targetPx: Int,
+        tintArgb: Int?,
+        isDark: Boolean,
+        onDrawableReady: (Drawable) -> Unit
+    ) {
+        if (ImageLoader.activeNativeCodec == null) {
+            ImageLoader.activeNativeCodec = AndroidBitmapImageCodecImpl(ctx)
+        }
+        val specKey = "res:${resId.id}"
+        activeIconLoadJob?.cancel()
+        loadedAsyncSpec = specKey
+        loadedAsyncBuffer = null
+        activeIconLoadJob = ImageLoader.launchLoad(
+            source = ImageSource.fromResource(resId),
+            options = ImageDecodeOptions(targetWidth = targetPx, targetHeight = targetPx, antialiasing = true),
+            onLoaded = { buf ->
+                if (loadedAsyncSpec != specKey) return@launchLoad
+                loadedAsyncBuffer = buf
+                val d = bufferToDrawable(ctx, buf, targetPx, tintArgb, isDark) ?: return@launchLoad
+                AndroidViewHandle.runOnMainThread {
+                    if (loadedAsyncSpec == specKey && iconResIdVal?.id == resId.id) {
+                        onDrawableReady(d)
+                    }
+                }
+            },
+            onError = {}
+        )
+    }
+
+    internal fun resolveTabIconDrawableSync(
+        ctx: Context,
         iconSpec: String,
         targetPx: Int,
         tintArgb: Int?,
         isDark: Boolean
     ): Drawable? {
         AndroidImageImpl.resolveDrawable(ctx, iconSpec, tintArgb)?.let { d ->
-            d.setBounds(0, 0, targetPx, targetPx)
-            return d
+            val finalDrawable = if (tintArgb != null) {
+                AndroidImageImpl.bakeTintedDrawable(ctx, d, targetPx, tintArgb)
+            } else {
+                d
+            }
+            finalDrawable.setBounds(0, 0, targetPx, targetPx)
+            return finalDrawable
         }
         val cached = if (loadedAsyncSpec == iconSpec.trim()) loadedAsyncBuffer else null
         return cached?.let { bufferToDrawable(ctx, it, targetPx, tintArgb, isDark) }

@@ -146,6 +146,7 @@ class AndroidTextImpl(
                             setStroke(AndroidViewHandle.dpToPx(bw).coerceAtLeast(1), bc.toArgbInt())
                         }
                     }
+                    tv.backgroundTintList = null
                     tv.background = pill
                     val p = getPadding()
                     if (p.left == 0 && p.top == 0 && p.right == 0 && p.bottom == 0 && getPaddingScale() == null) {
@@ -199,7 +200,8 @@ class AndroidTextImpl(
                     }
                     tv.paintFlags = flags
 
-                    val letterSpacingPx = (compStyle?.letterSpacing ?: computed?.letterSpacing)?.resolvePx(AndroidViewHandle.resolveContext())
+                    val letterSpacingPx = (compStyle?.letterSpacing ?: computed?.letterSpacing)
+                        ?.resolvePx(AndroidViewHandle.resolveDpContext(tv.context))
                     if (letterSpacingPx != null && spSize > 0f) {
                         tv.letterSpacing = (letterSpacingPx / spSize).coerceIn(-0.2f, 1.0f)
                     }
@@ -221,6 +223,7 @@ class AndroidTextImpl(
                                 setStroke(AndroidViewHandle.dpToPx(bw).coerceAtLeast(1), bc.toArgbInt())
                             }
                         }
+                        tv.backgroundTintList = null
                         tv.background = surface
                         val pad = getPadding()
                         if (pad.left != 0 || pad.top != 0 || pad.right != 0 || pad.bottom != 0) {

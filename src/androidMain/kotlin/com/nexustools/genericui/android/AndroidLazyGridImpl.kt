@@ -35,6 +35,9 @@ class AndroidLazyGridImpl : AndroidBaseContainerNativeImpl("androidx.recyclervie
     private var trailingSpacerView: View? = null
     private var gridHostView: AndroidFlexContainerView? = null
     private var isUpdatingFromMetrics: Boolean = false
+    private var explicitViewportWindowProvided: Boolean = false
+    private var explicitFirstActiveIndex: Int = 0
+    private var explicitLastActiveIndex: Int = -1
 
     var estimatedRowHeightPx: Int = 120
 
@@ -79,7 +82,17 @@ class AndroidLazyGridImpl : AndroidBaseContainerNativeImpl("androidx.recyclervie
             addView(trailingSpacer, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0))
         }
 
-        return ScrollView(context).apply {
+        return object : ScrollView(context) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val constrainedH = if (MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.UNSPECIFIED) {
+                    val fallbackH = context.resources.displayMetrics.heightPixels.coerceAtLeast(1)
+                    MeasureSpec.makeMeasureSpec(fallbackH, MeasureSpec.AT_MOST)
+                } else {
+                    heightMeasureSpec
+                }
+                super.onMeasure(widthMeasureSpec, constrainedH)
+            }
+        }.apply {
             isVerticalScrollBarEnabled = true
             isFillViewport = true
             setOnScrollChangeListener { v, _, scrollY, _, _ ->
@@ -93,13 +106,14 @@ class AndroidLazyGridImpl : AndroidBaseContainerNativeImpl("androidx.recyclervie
                 val h = bottom - top
                 val oldW = oldRight - oldLeft
                 val oldH = oldBottom - oldTop
-                if (w != oldW || h != oldH) {
+                if (w > 0 && h > 0 && (w != oldW || h != oldH)) {
                     val density = v.resources.displayMetrics.density.coerceAtLeast(1f)
                     nativeWidget.bounds = nativeWidget.bounds.copy(
                         width = (w / density).roundToInt(),
                         height = (h / density).roundToInt()
                     )
-                    dispatchViewportSync(v.scrollY / density, h / density)
+                    val logicalScroll = if (v.scrollY > 0) v.scrollY / density else nativeWidget.scrollY.coerceAtLeast(0).toFloat()
+                    dispatchViewportSync(logicalScroll, h / density)
                 }
             }
             addView(
@@ -118,7 +132,7 @@ class AndroidLazyGridImpl : AndroidBaseContainerNativeImpl("androidx.recyclervie
             !GenericUiThreading.isOnLogicThread()
         ) {
             if (pendingLogicViewportSync.compareAndSet(false, true)) {
-                GenericUiThreading.runOnLogic {
+                GenericUiThreading.postToLogic {
                     pendingLogicViewportSync.set(false)
                     val latestScroll = nativeWidget.scrollY.coerceAtLeast(0).toFloat()
                     val latestExtent = nativeWidget.bounds.height.coerceAtLeast(estimatedRowHeightPx).toFloat()
@@ -191,6 +205,9 @@ class AndroidLazyGridImpl : AndroidBaseContainerNativeImpl("androidx.recyclervie
         nativeWidget.attributes["trailingSpacerPx"] = trailingSpacerPx.toString()
         nativeWidget.attributes["totalContentExtentPx"] = totalContentExtentPx.toString()
         nativeWidget.scrollY = scrollOffsetPx.roundToInt().coerceAtLeast(0)
+        explicitViewportWindowProvided = firstActiveIndex <= lastActiveIndex && totalItemCount > 0
+        explicitFirstActiveIndex = firstActiveIndex.coerceAtLeast(0)
+        explicitLastActiveIndex = lastActiveIndex.coerceAtLeast(-1)
         AndroidViewHandle.runOnMainThread {
             try {
                 isUpdatingFromMetrics = true
@@ -211,10 +228,12 @@ class AndroidLazyGridImpl : AndroidBaseContainerNativeImpl("androidx.recyclervie
             } catch (_: Throwable) {
             }
         }
+        recomputeVisibleWindow()
     }
 
     override fun setItemCount(count: Int, itemFactory: (index: Int) -> NativeImpl<*>) {
         synchronized(viewportLock) {
+            explicitViewportWindowProvided = false
             totalItemCount = count.coerceAtLeast(0)
             this.itemFactory = itemFactory
             viewportPool.clearAll { _, impl ->
@@ -226,6 +245,7 @@ class AndroidLazyGridImpl : AndroidBaseContainerNativeImpl("androidx.recyclervie
 
     override fun scrollToIndex(index: Int) {
         if (totalItemCount <= 0) return
+        explicitViewportWindowProvided = false
         val effectiveCols = resolveEffectiveColumns()
         val clamped = index.coerceIn(0, totalItemCount - 1)
         val targetRow = clamped / effectiveCols
@@ -241,8 +261,6 @@ class AndroidLazyGridImpl : AndroidBaseContainerNativeImpl("androidx.recyclervie
             }
         }
         recomputeVisibleWindow()
-        val extent = nativeWidget.bounds.height.coerceAtLeast(estimatedRowHeightPx).toFloat()
-        onViewportScrollChangedListener?.invoke(targetOffset.toFloat(), extent)
     }
 
     fun recomputeVisibleWindow() {
@@ -256,13 +274,19 @@ class AndroidLazyGridImpl : AndroidBaseContainerNativeImpl("androidx.recyclervie
             }
             val effectiveCols = resolveEffectiveColumns()
             val viewportHeight = nativeWidget.bounds.height.coerceAtLeast(estimatedRowHeightPx).toFloat()
-            val visibleRange = viewportPool.computeVisibleRange(
-                scrollOffsetPx = nativeWidget.scrollY.coerceAtLeast(0).toFloat(),
-                viewportSizePx = viewportHeight,
-                itemExtentPx = estimatedRowHeightPx.toFloat(),
-                totalItemCount = totalItemCount,
-                columns = effectiveCols
-            )
+            val visibleRange = if (explicitViewportWindowProvided && explicitFirstActiveIndex <= explicitLastActiveIndex) {
+                val lo = explicitFirstActiveIndex.coerceIn(0, totalItemCount - 1)
+                val hi = explicitLastActiveIndex.coerceIn(lo, totalItemCount - 1)
+                lo..hi
+            } else {
+                viewportPool.computeVisibleRange(
+                    scrollOffsetPx = nativeWidget.scrollY.coerceAtLeast(0).toFloat(),
+                    viewportSizePx = viewportHeight,
+                    itemExtentPx = estimatedRowHeightPx.toFloat(),
+                    totalItemCount = totalItemCount,
+                    columns = effectiveCols
+                )
+            }
             viewportPool.updateViewportWindow(
                 visibleRange = visibleRange,
                 itemFactory = factory,

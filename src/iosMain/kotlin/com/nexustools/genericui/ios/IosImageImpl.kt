@@ -9,6 +9,8 @@ import com.nexustools.genericui.image.ImageLoader
 import com.nexustools.genericui.image.ImageSource
 import com.nexustools.genericui.ios.UikitGeometryAndColorUtil.toUiColor
 import com.nexustools.genericui.nativeimpl.content.ImageNativeImpl
+import com.nexustools.genericui.resources.ResourceID
+import com.nexustools.genericui.resources.ResourceResolver
 import com.nexustools.genericui.style.color.ImageTintMode
 import com.nexustools.genericui.style.color.RgbaColor
 import com.nexustools.genericui.style.css.CssFilter
@@ -30,7 +32,9 @@ class IosImageImpl(
 ), ImageNativeImpl<UikitViewHandle> {
 
     private var sourceUrl: String? = null
+    private var sourceResId: ResourceID? = null
     private var placeholderUrl: String? = null
+    private var placeholderResId: ResourceID? = null
     private var fallbackText: String? = null
     private var objectFit: ObjectFit = ObjectFit.CONTAIN
     private var antialiasing: Boolean = true
@@ -49,6 +53,7 @@ class IosImageImpl(
     }
 
     override fun setSourceUrl(url: String?) {
+        sourceResId = null
         sourceUrl = url
         if (url.isNullOrBlank()) {
             rawDecodedImage = null
@@ -56,10 +61,28 @@ class IosImageImpl(
             loading = false
             return
         }
+        startSourceLoad(ImageSource.fromUrl(url))
+    }
+
+    override fun setSourceResource(resId: ResourceID?) {
+        sourceResId = resId
+        sourceUrl = resId?.let { ResourceResolver.getUrl(it).takeIf { u -> u.isNotBlank() } }
+        if (resId == null) {
+            rawDecodedImage = null
+            imageView.image = null
+            loading = false
+            return
+        }
+        startSourceLoad(ImageSource.fromResource(resId))
+    }
+
+    private fun startSourceLoad(imageSource: ImageSource) {
         loading = true
-        placeholderUrl?.let { ph ->
+        val phSource = placeholderResId?.let { ImageSource.fromResource(it) }
+            ?: placeholderUrl?.takeIf { it.isNotBlank() }?.let { ImageSource.fromUrl(it) }
+        if (phSource != null) {
             ImageLoader.loadAsync(
-                source = ImageSource.fromUrl(ph),
+                source = phSource,
                 options = ImageDecodeOptions(),
                 onLoaded = { buf ->
                     if (loading && !isDisposed) {
@@ -69,7 +92,7 @@ class IosImageImpl(
             )
         }
         ImageLoader.loadAsync(
-            source = ImageSource.fromUrl(url),
+            source = imageSource,
             options = ImageDecodeOptions(),
             onLoaded = { buffer ->
                 loading = false
@@ -98,7 +121,13 @@ class IosImageImpl(
     }
 
     override fun setPlaceholderUrl(url: String?) {
+        placeholderResId = null
         placeholderUrl = url
+    }
+
+    override fun setPlaceholderResource(resId: ResourceID?) {
+        placeholderResId = resId
+        placeholderUrl = resId?.let { ResourceResolver.getUrl(it).takeIf { u -> u.isNotBlank() } }
     }
 
     override fun getPlaceholderUrl(): String? = placeholderUrl

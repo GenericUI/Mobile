@@ -3,8 +3,12 @@
 package com.nexustools.genericui.ios
 
 import com.nexustools.genericui.component.layout.LayoutBackendTarget
+import com.nexustools.genericui.image.ImageDecodeOptions
+import com.nexustools.genericui.image.ImageLoader
 import com.nexustools.genericui.ios.UikitGeometryAndColorUtil.toUiColor
 import com.nexustools.genericui.nativeimpl.action.StyledButtonNativeImpl
+import com.nexustools.genericui.resources.ResourceID
+import com.nexustools.genericui.resources.ResourceResolver
 import com.nexustools.genericui.style.bootstrap.ComponentBootstrap
 import com.nexustools.genericui.style.css.ComponentStyle
 import com.nexustools.genericui.style.css.ComputedStyle
@@ -56,6 +60,7 @@ class IosStyledButtonImpl(
 
     private var buttonText: String = ""
     private var buttonIcon: String? = null
+    private var buttonIconRes: ResourceID? = null
     private val visualController = StyledWidgetVisualController(
         allowsBootstrapTypeTint = true
     ).apply {
@@ -86,13 +91,26 @@ class IosStyledButtonImpl(
     override fun getText(): String = buttonText
 
     override fun setIcon(icon: String?) {
+        buttonIconRes = null
         buttonIcon = icon
         button.setImage(UikitGeometryAndColorUtil.systemIconImage(icon), forState = UIControlStateNormal)
     }
 
+    override fun setIconResource(resId: ResourceID?) {
+        buttonIconRes = resId
+        buttonIcon = resId?.let { ResourceResolver.getUrl(it).takeIf { u -> u.isNotBlank() } }
+        val img = resId?.let { id ->
+            ResourceResolver.getBytes(id)?.takeIf { it.isNotEmpty() }?.let { bytes ->
+                ImageLoader.loadFromBytes(bytes, ImageDecodeOptions(targetWidth = 20, targetHeight = 20, antialiasing = true))
+                    ?.let { UikitGeometryAndColorUtil.imageBufferToUiImage(it) }
+            } ?: UikitGeometryAndColorUtil.systemIconImage(id.name)
+        }
+        button.setImage(img, forState = UIControlStateNormal)
+    }
+
     override fun getIcon(): String? = buttonIcon
 
-    override fun isIconOnly(): Boolean = buttonText.isEmpty() && !buttonIcon.isNullOrEmpty()
+    override fun isIconOnly(): Boolean = buttonText.isEmpty() && (buttonIconRes != null || !buttonIcon.isNullOrEmpty())
 
     override fun setBaseVisuals(visuals: StyledVisualSpec) {
         syncControllerMetadata()
@@ -230,6 +248,11 @@ class IosStyledButtonImpl(
         visualController.activePressed = isActivePressedState()
         visualController.lastComponentStyle = rawLayoutComponentStyle
         visualController.lastComputedStyle = rawLayoutComputedStyle
+    }
+
+    override fun onStyleEngineModeChanged() {
+        super.onStyleEngineModeChanged()
+        applyResolvedVisuals()
     }
 
     private fun applyResolvedVisuals() {

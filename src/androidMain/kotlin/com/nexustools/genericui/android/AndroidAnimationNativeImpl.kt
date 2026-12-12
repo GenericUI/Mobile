@@ -36,19 +36,35 @@ class AndroidAnimationNativeImpl(
     private val vblankLock = Any()
     private var wantsVBlankActive: Boolean = false
     private var frameScheduled: Boolean = false
+    private var pendingDelayedPost: Runnable? = null
     private var lastFrameWallNs: Long = 0L
     private var rapidSyntheticFrameCount: Int = 0
+
+    private val isRobolectricRuntime: Boolean by lazy {
+        val fingerprintMatch = try {
+            Build.FINGERPRINT?.equals("robolectric", ignoreCase = true) == true
+        } catch (_: Throwable) {
+            false
+        }
+        if (fingerprintMatch) return@lazy true
+        try {
+            Class.forName("org.robolectric.RuntimeEnvironment")
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
 
     internal val isChoreographerFrameScheduled: Boolean
         get() = synchronized(vblankLock) { frameScheduled }
 
     private val frameCallback = Choreographer.FrameCallback { frameTimeNanos ->
         val nowWallNs = System.nanoTime()
-        var deferNextFrame = false
+        var deferNextFrame = isRobolectricRuntime
         val shouldTick = synchronized(vblankLock) {
             frameScheduled = false
             val wallDelta = nowWallNs - lastFrameWallNs
-            if (lastFrameWallNs != 0L && wallDelta in 0L until 250_000L) {
+            if (!deferNextFrame && lastFrameWallNs != 0L && wallDelta in 0L until 250_000L) {
                 rapidSyntheticFrameCount++
                 if (rapidSyntheticFrameCount >= 64) {
                     rapidSyntheticFrameCount = 0
@@ -267,9 +283,28 @@ class AndroidAnimationNativeImpl(
         }
 
         if (delayedFallback) {
-            val delayMs = (1000.0 / getRefreshRateHz().coerceAtLeast(1.0)).toLong().coerceAtLeast(1L)
+            val minDelay = if (isRobolectricRuntime) 17L else 1L
+            val delayMs = (1000.0 / getRefreshRateHz().coerceAtLeast(1.0)).toLong().coerceAtLeast(minDelay)
             try {
-                Handler(mainLooper).postDelayed(postCallback, delayMs)
+                val handler = Handler(mainLooper)
+                val prev = synchronized(vblankLock) {
+                    val existing = pendingDelayedPost
+                    pendingDelayedPost = null
+                    existing
+                }
+                if (prev != null) {
+                    handler.removeCallbacks(prev)
+                }
+                val delayedRunnable = Runnable {
+                    synchronized(vblankLock) {
+                        pendingDelayedPost = null
+                    }
+                    postCallback()
+                }
+                synchronized(vblankLock) {
+                    pendingDelayedPost = delayedRunnable
+                }
+                handler.postDelayed(delayedRunnable, delayMs)
             } catch (_: Throwable) {
             }
         } else if (Looper.myLooper() === mainLooper) {
@@ -283,12 +318,23 @@ class AndroidAnimationNativeImpl(
     }
 
     private fun removeChoreographerCallback() {
+        val pending = synchronized(vblankLock) {
+            val p = pendingDelayedPost
+            pendingDelayedPost = null
+            p
+        }
         val mainLooper = try {
             Looper.getMainLooper()
         } catch (_: Throwable) {
             null
         } ?: return
         val removeAction: () -> Unit = {
+            if (pending != null) {
+                try {
+                    Handler(mainLooper).removeCallbacks(pending)
+                } catch (_: Throwable) {
+                }
+            }
             try {
                 Choreographer.getInstance().removeFrameCallback(frameCallback)
             } catch (_: Throwable) {
@@ -315,14 +361,15 @@ class AndroidAnimationNativeImpl(
     }
 
     override fun dispose() {
-        val wasScheduled = synchronized(vblankLock) {
+        val needsCleanup = synchronized(vblankLock) {
             wantsVBlankActive = false
-            val prev = frameScheduled
+            val prevScheduled = frameScheduled
+            val hasPending = pendingDelayedPost != null
             frameScheduled = false
-            prev
+            prevScheduled || hasPending
         }
         super.dispose()
-        if (wasScheduled) {
+        if (needsCleanup) {
             removeChoreographerCallback()
         }
     }

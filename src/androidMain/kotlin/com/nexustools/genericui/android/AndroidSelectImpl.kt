@@ -1,13 +1,17 @@
 package com.nexustools.genericui.android
 
 import android.content.Context
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.view.View
+import android.view.ViewGroup
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Spinner
+import android.widget.TextView
 import androidx.appcompat.widget.AppCompatSpinner
 import com.nexustools.genericui.nativeimpl.form.SelectNativeImpl
+import com.nexustools.genericui.style.color.BootstrapColorPalette
 
 /**
  * Android `androidx.appcompat.widget.AppCompatSpinner` implementation of [SelectNativeImpl].
@@ -18,6 +22,7 @@ class AndroidSelectImpl : AndroidBaseNativeImpl("androidx.appcompat.widget.AppCo
     private var onSelectionChangedListener: ((String) -> Unit)? = null
     private var suppressSelectionListener: Boolean = false
     private var lastSyncedLabels: List<String> = emptyList()
+    private var lastSyncedIsDark: Boolean? = null
 
     init {
         syncAndroidView()
@@ -63,6 +68,24 @@ class AndroidSelectImpl : AndroidBaseNativeImpl("androidx.appcompat.widget.AppCo
         onSelectionChangedListener = listener
     }
 
+    override fun onThemeChanged() {
+        super<AndroidBaseNativeImpl>.onThemeChanged()
+        syncAndroidView()
+    }
+
+    private fun resolveSelectTextArgb(isDark: Boolean): Int {
+        val colors = BootstrapColorPalette.activeThemeConfig.resolveEffectiveColors(isDark)
+        return customStyleTextColor?.toArgbInt()
+            ?: (colors.onSurface ?: colors.onBackground)?.toArgbInt()
+            ?: if (isDark) 0xFFECEFF4.toInt() else 0xFF14171F.toInt()
+    }
+
+    private fun resolveDropdownBgArgb(isDark: Boolean): Int {
+        val colors = BootstrapColorPalette.activeThemeConfig.resolveEffectiveColors(isDark)
+        return colors.surface?.toArgbInt()
+            ?: if (isDark) 0xFF1E222A.toInt() else 0xFFFFFFFF.toInt()
+    }
+
     override fun syncAndroidView() {
         super.syncAndroidView()
         AndroidViewHandle.runOnMainThread {
@@ -91,15 +114,33 @@ class AndroidSelectImpl : AndroidBaseNativeImpl("androidx.appcompat.widget.AppCo
                 }
 
                 val labels = optionsList.map { it.second }
+                val themeChanged = lastSyncedIsDark != isDark
+                spinner.setPopupBackgroundDrawable(ColorDrawable(resolveDropdownBgArgb(isDark)))
                 suppressSelectionListener = true
                 try {
-                    if (labels != lastSyncedLabels || spinner.adapter == null) {
+                    if (labels != lastSyncedLabels || themeChanged || spinner.adapter == null) {
                         lastSyncedLabels = labels
-                        val adapter = ArrayAdapter(
+                        lastSyncedIsDark = isDark
+                        val adapter = object : ArrayAdapter<String>(
                             spinner.context,
                             android.R.layout.simple_spinner_item,
                             labels
-                        )
+                        ) {
+                            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                                val view = super.getView(position, convertView, parent)
+                                val darkNow = AndroidViewHandle.isDarkTheme()
+                                (view as? TextView)?.setTextColor(resolveSelectTextArgb(darkNow))
+                                return view
+                            }
+
+                            override fun getDropDownView(position: Int, convertView: View?, parent: ViewGroup): View {
+                                val view = super.getDropDownView(position, convertView, parent)
+                                val darkNow = AndroidViewHandle.isDarkTheme()
+                                view.setBackgroundColor(resolveDropdownBgArgb(darkNow))
+                                (view as? TextView)?.setTextColor(resolveSelectTextArgb(darkNow))
+                                return view
+                            }
+                        }
                         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
                         spinner.adapter = adapter
                     }

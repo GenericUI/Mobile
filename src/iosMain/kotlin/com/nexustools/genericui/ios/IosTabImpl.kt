@@ -10,6 +10,8 @@ import com.nexustools.genericui.image.ImageDecodeOptions
 import com.nexustools.genericui.image.ImageLoader
 import com.nexustools.genericui.image.ImageSource
 import com.nexustools.genericui.nativeimpl.tabs.TabNativeImpl
+import com.nexustools.genericui.resources.ResourceID
+import com.nexustools.genericui.resources.ResourceResolver
 import kotlinx.coroutines.Job
 import platform.CoreGraphics.CGRectMake
 import platform.UIKit.UIButton
@@ -66,6 +68,7 @@ class IosTabImpl(
     private var tabId: String = ""
     private var tabTitle: String = ""
     private var tabIcon: String? = null
+    private var tabIconRes: ResourceID? = null
     private var iconSizePxVal: Int = 20
     private var iconPlacementVal: TabIconPlacement = TabIconPlacement.START
     private var tintImageToThemeVal: Boolean = true
@@ -94,7 +97,9 @@ class IosTabImpl(
     internal fun currentBadgeText(): String? = badgeTextVal
 
     internal fun resolvedTabUiImage(): UIImage? {
-        val base = loadedBaseIconImage ?: UikitGeometryAndColorUtil.systemIconImage(tabIcon) ?: return null
+        val base = loadedBaseIconImage
+            ?: (if (tabIconRes == null) UikitGeometryAndColorUtil.systemIconImage(tabIcon) else null)
+            ?: return null
         val mode = if (tintImageToThemeVal) {
             UIImageRenderingMode.UIImageRenderingModeAlwaysTemplate
         } else {
@@ -148,6 +153,7 @@ class IosTabImpl(
     }
 
     override fun setIconNative(icon: String?) {
+        tabIconRes = null
         tabIcon = icon
         activeIconLoadJob?.cancel()
         activeIconLoadJob = null
@@ -195,10 +201,46 @@ class IosTabImpl(
         )
     }
 
+    override fun setIconResourceNative(resId: ResourceID?) {
+        tabIconRes = resId
+        tabIcon = resId?.let { ResourceResolver.getUrl(it).takeIf { u -> u.isNotBlank() } }
+        activeIconLoadJob?.cancel()
+        activeIconLoadJob = null
+        loadedBaseIconImage = null
+        val gen = ++iconLoadGeneration
+        if (resId == null) {
+            applyResolvedSelectButtonIcon()
+            onTabUpdated?.invoke()
+            return
+        }
+        applyResolvedSelectButtonIcon()
+        onTabUpdated?.invoke()
+        val px = iconSizePxVal.coerceIn(12, 32)
+        activeIconLoadJob = ImageLoader.launchLoad(
+            source = ImageSource.fromResource(resId),
+            options = ImageDecodeOptions(targetWidth = px, targetHeight = px, antialiasing = true),
+            onLoaded = { buf ->
+                val img = UikitGeometryAndColorUtil.imageBufferToUiImage(buf) ?: return@launchLoad
+                dispatch_async(dispatch_get_main_queue()) {
+                    if (gen != iconLoadGeneration || isDisposed) return@dispatch_async
+                    loadedBaseIconImage = img
+                    applyResolvedSelectButtonIcon()
+                    onTabUpdated?.invoke()
+                }
+            },
+            onError = {}
+        )
+    }
+
     override fun setIconSizePxNative(sizePx: Int) {
         val next = sizePx.coerceAtLeast(1)
         if (iconSizePxVal != next) {
             iconSizePxVal = next
+            val currentRes = tabIconRes
+            if (currentRes != null) {
+                setIconResourceNative(currentRes)
+                return
+            }
             if (!tabIcon.isNullOrBlank()) {
                 setIconNative(tabIcon)
                 return

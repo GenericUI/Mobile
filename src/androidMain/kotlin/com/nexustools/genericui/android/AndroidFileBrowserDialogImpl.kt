@@ -76,8 +76,10 @@ class AndroidFileBrowserDialogImpl(
                     putExtra(Intent.EXTRA_TITLE, defaultName)
                 }
             }
-            @Suppress("DEPRECATION")
-            host.startActivityForResult(intent, REQUEST_CODE_FILE_BROWSER)
+            AndroidViewHandle.runOnMainThread {
+                @Suppress("DEPRECATION")
+                host.startActivityForResult(intent, REQUEST_CODE_FILE_BROWSER)
+            }
         }
     }
 

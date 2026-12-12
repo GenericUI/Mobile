@@ -50,6 +50,9 @@ open class AndroidTextInputImpl(
     protected var activeEditText: EditText? = null
     protected var isShowingLabeledMode: Boolean = false
     protected var initialized: Boolean = false
+    private var configuredEditText: EditText? = null
+    private var configuredPasswordState: Boolean? = null
+    private var configuredMultilineState: Boolean? = null
 
     init {
         initialized = true
@@ -146,7 +149,31 @@ open class AndroidTextInputImpl(
             if (wantLabeled) {
                 val nextLabeled = try {
                     val matCtx = resolveMaterialContext(container.context, isDark)
-                    val til = textInputLayout ?: TextInputLayout(matCtx).also { layout ->
+                    val til = textInputLayout ?: run {
+                        val tv = TypedValue()
+                        val hasOutlinedAttr = try {
+                            matCtx.theme.resolveAttribute(
+                                com.google.android.material.R.attr.textInputOutlinedStyle,
+                                tv,
+                                true
+                            )
+                        } catch (_: Throwable) {
+                            false
+                        }
+                        if (hasOutlinedAttr) {
+                            TextInputLayout(
+                                matCtx,
+                                null,
+                                com.google.android.material.R.attr.textInputOutlinedStyle
+                            )
+                        } else {
+                            val outlinedCtx = ContextThemeWrapper(
+                                matCtx,
+                                com.google.android.material.R.style.Widget_MaterialComponents_TextInputLayout_OutlinedBox
+                            )
+                            TextInputLayout(outlinedCtx)
+                        }
+                    }.also { layout ->
                         layout.boxBackgroundMode = TextInputLayout.BOX_BACKGROUND_OUTLINE
                         layout.isHintEnabled = true
                         textInputLayout = layout
@@ -155,7 +182,8 @@ open class AndroidTextInputImpl(
                         wireEditTextListeners(input)
                         labeledEditText = input
                     }
-                    if (edit.parent !== til) {
+                    val newlyAttached = edit.parent !== til
+                    if (newlyAttached) {
                         (edit.parent as? ViewGroup)?.removeView(edit)
                         til.addView(
                             edit,
@@ -164,6 +192,10 @@ open class AndroidTextInputImpl(
                                 LinearLayout.LayoutParams.WRAP_CONTENT
                             )
                         )
+                    }
+                    til.boxBackgroundMode = TextInputLayout.BOX_BACKGROUND_OUTLINE
+                    if (newlyAttached) {
+                        applyLabeledEditTextDefaultPaddingAndGravity(edit)
                     }
                     (til.parent as? ViewGroup)?.removeView(til)
                     container.addView(
@@ -307,6 +339,47 @@ open class AndroidTextInputImpl(
         syncAndroidView()
     }
 
+    protected open fun hasExplicitEditTextPadding(): Boolean {
+        val p = getPadding()
+        if (p.left != 0 || p.top != 0 || p.right != 0 || p.bottom != 0) return true
+        if (getPaddingScale() != null) return true
+        return baseComponentStyle?.let {
+            it.padding != null ||
+                it.paddingTop != null ||
+                it.paddingRight != null ||
+                it.paddingBottom != null ||
+                it.paddingLeft != null
+        } == true || baseComputedStyle?.let {
+            it.padding != null ||
+                it.paddingTop != null ||
+                it.paddingRight != null ||
+                it.paddingBottom != null ||
+                it.paddingLeft != null
+        } == true
+    }
+
+    protected open fun applyLabeledEditTextDefaultPaddingAndGravity(edit: EditText) {
+        if (!hasExplicitEditTextPadding()) {
+            val hPad = AndroidViewHandle.dpToPx(14)
+            val vPad = AndroidViewHandle.dpToPx(12)
+            edit.setPadding(hPad, vPad, hPad, vPad)
+        }
+        if (!multilineState) {
+            edit.gravity = Gravity.CENTER_VERTICAL or Gravity.START
+        }
+    }
+
+    protected open fun applyEditTextTypeface(editText: EditText) = Unit
+
+    protected open fun resolveEndIconTintColorStateList(isDark: Boolean, focusAccentArgb: Int): ColorStateList {
+        val defaultIconArgb = customStyleTextColor?.toArgbInt()
+            ?: if (isDark) 0xFF9AA4B8.toInt() else 0xFF5F6676.toInt()
+        return ColorStateList(
+            arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()),
+            intArrayOf(focusAccentArgb, defaultIconArgb)
+        )
+    }
+
     protected open fun applyEditTextVisualStyling(
         container: FrameLayout,
         editText: EditText,
@@ -350,6 +423,7 @@ open class AndroidTextInputImpl(
             if (editText.hint != null) {
                 editText.hint = null
             }
+            applyLabeledEditTextDefaultPaddingAndGravity(editText)
         } else {
             if (editText.hint?.toString() != nativeWidget.hint) {
                 editText.hint = nativeWidget.hint
@@ -402,25 +476,58 @@ open class AndroidTextInputImpl(
 
                 applyEditTextVisualStyling(container, editText, isDark)
 
-                when {
-                    passwordState -> {
-                        editText.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-                        editText.transformationMethod = PasswordTransformationMethod.getInstance()
-                        editText.setSingleLine(true)
+                val needsInputModeReconfig = configuredEditText !== editText ||
+                    configuredPasswordState != passwordState ||
+                    configuredMultilineState != multilineState
+                if (needsInputModeReconfig) {
+                    val preservedTypeface = editText.typeface
+                    when {
+                        passwordState -> {
+                            editText.setSingleLine(true)
+                            editText.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                            editText.transformationMethod = PasswordTransformationMethod.getInstance()
+                            editText.gravity = Gravity.CENTER_VERTICAL or Gravity.START
+                            editText.imeOptions = EditorInfo.IME_ACTION_DONE
+                            if (preservedTypeface != null) {
+                                editText.typeface = preservedTypeface
+                            }
+                        }
+                        multilineState -> {
+                            editText.setSingleLine(false)
+                            editText.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                            editText.transformationMethod = null
+                            editText.minLines = 3
+                            editText.gravity = Gravity.TOP or Gravity.START
+                        }
+                        else -> {
+                            editText.setSingleLine(true)
+                            editText.inputType = InputType.TYPE_CLASS_TEXT
+                            editText.transformationMethod = null
+                            editText.gravity = Gravity.CENTER_VERTICAL or Gravity.START
+                            editText.imeOptions = EditorInfo.IME_ACTION_DONE
+                        }
                     }
-                    multilineState -> {
-                        editText.setSingleLine(false)
-                        editText.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
-                        editText.transformationMethod = null
-                        editText.minLines = 3
-                        editText.gravity = Gravity.TOP or Gravity.START
+                    configuredEditText = editText
+                    configuredPasswordState = passwordState
+                    configuredMultilineState = multilineState
+                    applyEditTextTypeface(editText)
+                }
+
+                val til = textInputLayout
+                if (isShowingLabeledMode && til != null) {
+                    val targetEndIconMode = if (passwordState) {
+                        TextInputLayout.END_ICON_PASSWORD_TOGGLE
+                    } else {
+                        TextInputLayout.END_ICON_NONE
                     }
-                    else -> {
-                        editText.setSingleLine(true)
-                        editText.inputType = InputType.TYPE_CLASS_TEXT
-                        editText.transformationMethod = null
-                        editText.gravity = Gravity.CENTER_VERTICAL or Gravity.START
-                        editText.imeOptions = EditorInfo.IME_ACTION_DONE
+                    if (til.endIconMode != targetEndIconMode) {
+                        til.endIconMode = targetEndIconMode
+                    }
+                    if (targetEndIconMode == TextInputLayout.END_ICON_PASSWORD_TOGGLE) {
+                        val focusAccentArgb = BootstrapColorPalette
+                            .resolveColor(BootstrapType.PRIMARY, isDark, BootstrapColorPalette.activeThemeConfig)
+                            .toArgbInt()
+                        til.setEndIconTintList(resolveEndIconTintColorStateList(isDark, focusAccentArgb))
                     }
                 }
 

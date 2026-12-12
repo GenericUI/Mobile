@@ -5,7 +5,6 @@ package com.nexustools.genericui.ios
 import com.nexustools.genericui.apple.AppleDatabaseNativeImpl
 import com.nexustools.genericui.apple.AppleImageIoCodecNativeImpl
 import com.nexustools.genericui.apple.AppleNetworkMonitorNativeImpl
-import com.nexustools.genericui.apple.AppleNotificationManagerNativeImpl
 import com.nexustools.genericui.apple.ApplePreferenceStoreNativeImpl
 import com.nexustools.genericui.apple.AppleResourceResolverNativeImpl
 import com.nexustools.genericui.apple.AppleUiThreadDispatcherNativeImpl
@@ -61,15 +60,18 @@ import com.nexustools.genericui.nativeimpl.shell.WindowNativeImpl
 import com.nexustools.genericui.nativeimpl.system.AnimationNativeImpl
 import com.nexustools.genericui.nativeimpl.system.DatabaseNativeImpl
 import com.nexustools.genericui.nativeimpl.system.NetworkMonitorNativeImpl
-import com.nexustools.genericui.nativeimpl.system.NotificationManagerNativeImpl
 import com.nexustools.genericui.nativeimpl.system.PermissionManagerNativeImpl
 import com.nexustools.genericui.nativeimpl.system.PreferenceStoreNativeImpl
+import com.nexustools.genericui.nativeimpl.system.ScreenWakeLockNativeImpl
+import com.nexustools.genericui.nativeimpl.system.SecureCredentialStoreNativeImpl
 import com.nexustools.genericui.nativeimpl.system.SystemTrayNativeImpl
 import com.nexustools.genericui.nativeimpl.system.UiTimerNativeImpl
 import com.nexustools.genericui.nativeimpl.system.UserDirectoryNativeImpl
+import com.nexustools.genericui.system.credential.AppleSecureCredentialStoreNativeImpl
 import com.nexustools.genericui.nativeimpl.typography.MarkdownViewNativeImpl
 import com.nexustools.genericui.nativeimpl.typography.TextNativeImpl
 import com.nexustools.genericui.resources.ResourceResolverNativeImpl
+import com.nexustools.genericui.system.ClipboardService
 import com.nexustools.genericui.system.SystemKNodeBootstrap
 import com.nexustools.genericui.threading.UiThreadDispatcherNativeImpl
 import com.nexustools.genericui.window.TitleCapabilities
@@ -113,6 +115,9 @@ open class IosNativeFactory(
     override val supportsMultipleWindows: Boolean get() = false
     override val supportsToolModalWindows: Boolean get() = false
     override val supportsSystemTray: Boolean get() = false
+    override val supportsScreenWakeLock: Boolean get() = true
+    override val supportsClipboardService: Boolean get() = true
+    override val supportsSecureCredentialStore: Boolean get() = true
 
     init {
         ImageLoader.activeNativeCodec = AppleImageIoCodecNativeImpl()
@@ -221,8 +226,14 @@ open class IosNativeFactory(
     override fun createSystemTray(): SystemTrayNativeImpl =
         IosSystemTrayImpl()
 
-    override fun createNotificationManager(): NotificationManagerNativeImpl =
-        AppleNotificationManagerNativeImpl()
+    override fun createScreenWakeLock(): ScreenWakeLockNativeImpl =
+        IosScreenWakeLockNativeImpl()
+
+    override fun createClipboardService(): ClipboardService =
+        IosClipboardService()
+
+    override fun createSecureCredentialStore(serviceName: String): SecureCredentialStoreNativeImpl =
+        AppleSecureCredentialStoreNativeImpl(serviceName)
 
     override fun createNetworkMonitor(): NetworkMonitorNativeImpl =
         AppleNetworkMonitorNativeImpl()

@@ -48,7 +48,8 @@ open class GenericUiAndroidApplication : Application() {
             null
         }
         if (resolvedContext != null) {
-            AndroidViewHandle.activeContext = resolvedContext
+            com.nexustools.knode.mobile.android.KNodeAndroidRuntime.init(resolvedContext)
+            AndroidViewHandle.updateActiveContextIfAppropriate(resolvedContext)
             AndroidPreferenceStoreImpl.applicationContext = resolvedContext
         }
         GenericUI.initialize(AndroidNativeFactory(resolvedContext))

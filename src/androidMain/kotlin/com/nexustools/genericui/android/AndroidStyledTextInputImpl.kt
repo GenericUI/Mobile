@@ -9,13 +9,14 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.os.Build
 import android.util.TypedValue
+import android.view.Gravity
 import android.view.MotionEvent
 import android.widget.EditText
 import android.widget.FrameLayout
 import com.nexustools.genericui.component.layout.LayoutBackendTarget
 import com.nexustools.genericui.enums.bootstrap.FontWeight
 import com.nexustools.genericui.enums.css.CssBorderStyle
-import com.nexustools.genericui.enums.ui.ThemeMode
+import com.nexustools.genericui.enums.css.CssFontStyle
 import com.nexustools.genericui.geometry.EdgeInsets
 import com.nexustools.genericui.geometry.Rect
 import com.nexustools.genericui.nativeimpl.form.StyledTextInputNativeImpl
@@ -26,7 +27,6 @@ import com.nexustools.genericui.style.css.ComputedStyle
 import com.nexustools.genericui.style.css.CssFilter
 import com.nexustools.genericui.style.css.CssLength
 import com.nexustools.genericui.style.css.StyledVisualSpec
-import com.nexustools.genericui.style.theme.SystemThemeDetector
 import kotlin.math.min
 
 /**
@@ -291,6 +291,22 @@ class AndroidStyledTextInputImpl(
             if (editText.hint != null) {
                 editText.hint = null
             }
+            val effPad = current.padding ?: getPadding().takeIf { it != EdgeInsets.ZERO }
+            if (effPad != null) {
+                editText.setPadding(
+                    AndroidViewHandle.dpToPx(effPad.left),
+                    AndroidViewHandle.dpToPx(effPad.top),
+                    AndroidViewHandle.dpToPx(effPad.right),
+                    AndroidViewHandle.dpToPx(effPad.bottom)
+                )
+            } else if (!hasExplicitEditTextPadding()) {
+                val hPad = AndroidViewHandle.dpToPx(14)
+                val vPad = AndroidViewHandle.dpToPx(12)
+                editText.setPadding(hPad, vPad, hPad, vPad)
+            }
+            if (!multilineState) {
+                editText.gravity = Gravity.CENTER_VERTICAL or Gravity.START
+            }
             if (hostView != null) {
                 if (current.hasBackdropFilter) {
                     container.background = null
@@ -362,17 +378,43 @@ class AndroidStyledTextInputImpl(
             ?: customStyleFontSizePx?.takeIf { it > 0f }
             ?: 14f
         editText.setTextSize(TypedValue.COMPLEX_UNIT_SP, spSize)
+        applyResolvedTypeface(editText, current)
+    }
 
+    private fun applyResolvedTypeface(editText: EditText, current: StyledVisualSpec) {
         val weight = current.fontWeightNumeric ?: customStyleFontWeightNumeric
         val isBold = (weight != null && weight >= 600) ||
             styleSnapshot.fontWeight == FontWeight.BOLD ||
             styleSnapshot.fontWeight == FontWeight.SEMIBOLD ||
             styleSnapshot.fontWeight == FontWeight.BOLDER
-        val tfStyle = if (isBold) Typeface.BOLD else Typeface.NORMAL
+        val isItalic = (baseComponentStyle?.fontStyle ?: baseComputedStyle?.fontStyle) == CssFontStyle.ITALIC
+        val tfStyle = when {
+            isBold && isItalic -> Typeface.BOLD_ITALIC
+            isBold -> Typeface.BOLD
+            isItalic -> Typeface.ITALIC
+            else -> Typeface.NORMAL
+        }
         val family = current.fontFamily?.takeIf { it.isNotBlank() }
             ?: (baseComponentStyle?.fontFamily ?: baseComputedStyle?.fontFamily)?.resolvedPrimaryName()
         val tf = if (!family.isNullOrBlank()) Typeface.create(family, tfStyle) else null
         editText.setTypeface(tf, tfStyle)
+    }
+
+    override fun applyEditTextTypeface(editText: EditText) {
+        if (!styledInitialized) return
+        applyResolvedTypeface(editText, resolveCurrentVisuals())
+    }
+
+    override fun resolveEndIconTintColorStateList(isDark: Boolean, focusAccentArgb: Int): ColorStateList {
+        val current = if (styledInitialized) resolveCurrentVisuals() else null
+        val defaultIconArgb = current?.textColor?.toArgbInt()
+            ?: customStyleTextColor?.toArgbInt()
+            ?: if (isDark) 0xFF9AA4B8.toInt() else 0xFF5F6676.toInt()
+        val focusedArgb = current?.focusRingColor?.toArgbInt() ?: focusAccentArgb
+        return ColorStateList(
+            arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()),
+            intArrayOf(focusedArgb, defaultIconArgb)
+        )
     }
 
     override fun setBaseVisuals(visuals: StyledVisualSpec) {
@@ -473,7 +515,7 @@ class AndroidStyledTextInputImpl(
     }
 
     override fun resolveCurrentVisuals(): StyledVisualSpec {
-        val isDark = SystemThemeDetector.detectSystemTheme() == ThemeMode.DARK
+        val isDark = AndroidViewHandle.isDarkTheme()
         val computedBase = StyledVisualSpec.fromComponentAndComputed(
             componentStyle = lastComponentStyle,
             computedStyle = baseComputedStyle,

@@ -41,13 +41,13 @@ class AndroidResourceResolverImpl(
             val candidateNames = linkedSetOf(resId.flatName, resId.name).filter { it.isNotBlank() }
             var matched = 0
             for (entryName in candidateNames) {
-                val found = ctx.resources.getIdentifier(entryName, defType, pkg)
+                val found = AndroidImageImpl.getCachedIdentifier(ctx.resources, entryName, defType, pkg)
                 if (found != 0) {
                     matched = found
                     break
                 }
                 if (defType == "drawable") {
-                    val mipmap = ctx.resources.getIdentifier(entryName, "mipmap", pkg)
+                    val mipmap = AndroidImageImpl.getCachedIdentifier(ctx.resources, entryName, "mipmap", pkg)
                     if (mipmap != 0) {
                         matched = mipmap
                         break
