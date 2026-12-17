@@ -9,7 +9,7 @@ import com.nexustools.genericui.nativeimpl.overlay.PopoverNativeImpl
 /**
  * Android `android.widget.PopupWindow` implementation of [PopoverNativeImpl].
  */
-class AndroidPopoverImpl : AndroidBaseContainerNativeImpl("android.widget.PopupWindow", "popover"), PopoverNativeImpl<AndroidViewHandle> {
+internal class AndroidPopoverImpl : AndroidBaseContainerNativeImpl("android.widget.PopupWindow", "popover"), PopoverNativeImpl<AndroidViewHandle> {
     private var placement: Placement = Placement.BOTTOM
     private var activePopupWindow: PopupWindow? = null
 
@@ -42,7 +42,10 @@ class AndroidPopoverImpl : AndroidBaseContainerNativeImpl("android.widget.PopupW
                 activePopupWindow?.dismiss()
                 activePopupWindow = popup
                 popup.showAsDropDown(anchorView, AndroidViewHandle.dpToPx(x), AndroidViewHandle.dpToPx(y))
-            } catch (_: Throwable) {
+            } catch (err: android.view.WindowManager.BadTokenException) {
+                android.util.Log.w("GenericUI", "Popover window token unavailable", err)
+            } catch (err: IllegalStateException) {
+                android.util.Log.w("GenericUI", "Unable to show Popover", err)
             }
         }
     }
@@ -52,9 +55,12 @@ class AndroidPopoverImpl : AndroidBaseContainerNativeImpl("android.widget.PopupW
         AndroidViewHandle.runOnMainThread {
             try {
                 activePopupWindow?.dismiss()
-                activePopupWindow = null
-            } catch (_: Throwable) {
+            } catch (err: IllegalArgumentException) {
+                android.util.Log.d("GenericUI", "Popover already detached during dismiss", err)
+            } catch (err: IllegalStateException) {
+                android.util.Log.d("GenericUI", "Popover dismiss skipped", err)
             }
+            activePopupWindow = null
         }
     }
 }

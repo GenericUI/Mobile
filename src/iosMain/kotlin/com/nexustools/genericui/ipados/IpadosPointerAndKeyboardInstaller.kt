@@ -62,7 +62,7 @@ object IpadosPointerAndKeyboardInstaller {
         return null
     }
 
-    fun installContextMenu(view: UIView, contextMenu: IosContextMenuImpl) {
+    internal fun installContextMenu(view: UIView, contextMenu: IosContextMenuImpl) {
         contextMenu.attachToView(view)
     }
 

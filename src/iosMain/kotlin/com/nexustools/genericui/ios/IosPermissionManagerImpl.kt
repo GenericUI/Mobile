@@ -34,6 +34,7 @@ import platform.UserNotifications.UNAuthorizationStatusAuthorized
 import platform.UserNotifications.UNAuthorizationStatusDenied
 import platform.UserNotifications.UNAuthorizationStatusProvisional
 import platform.UserNotifications.UNUserNotificationCenter
+import platform.Foundation.NSBundle
 import platform.darwin.dispatch_async
 import platform.darwin.dispatch_get_main_queue
 
@@ -41,7 +42,7 @@ import platform.darwin.dispatch_get_main_queue
  * Genuine Apple iOS/iPadOS permission manager querying `AVCaptureDevice`, `PHPhotoLibrary`,
  * `CLLocationManager`, and `UNUserNotificationCenter`.
  */
-class IosPermissionManagerImpl : PermissionManagerNativeImpl {
+internal class IosPermissionManagerImpl : PermissionManagerNativeImpl {
     override var isDisposed: Boolean = false
     private var lastNotificationStatus: PermissionStatus = PermissionStatus.PROMPT_REQUIRED
 
@@ -85,17 +86,20 @@ class IosPermissionManagerImpl : PermissionManagerNativeImpl {
                 }
             )
             "notifications" -> {
-                try {
-                    UNUserNotificationCenter.currentNotificationCenter().getNotificationSettingsWithCompletionHandler { settings ->
-                        if (settings != null) {
-                            lastNotificationStatus = when (settings.authorizationStatus) {
-                                UNAuthorizationStatusAuthorized, UNAuthorizationStatusProvisional -> PermissionStatus.GRANTED
-                                UNAuthorizationStatusDenied -> PermissionStatus.PERMANENTLY_DENIED
-                                else -> PermissionStatus.PROMPT_REQUIRED
+                if (NSBundle.mainBundle.bundleIdentifier != null) {
+                    try {
+                        UNUserNotificationCenter.currentNotificationCenter().getNotificationSettingsWithCompletionHandler { settings ->
+                            if (settings != null) {
+                                lastNotificationStatus = when (settings.authorizationStatus) {
+                                    UNAuthorizationStatusAuthorized, UNAuthorizationStatusProvisional -> PermissionStatus.GRANTED
+                                    UNAuthorizationStatusDenied -> PermissionStatus.PERMANENTLY_DENIED
+                                    else -> PermissionStatus.PROMPT_REQUIRED
+                                }
                             }
                         }
+                    } catch (err: Throwable) {
+                        println("[GenericUI:iOS] Notification permission query failed: ${err.message ?: err}")
                     }
-                } catch (_: Throwable) {
                 }
                 lastNotificationStatus
             }

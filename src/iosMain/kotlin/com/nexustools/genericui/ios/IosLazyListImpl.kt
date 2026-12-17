@@ -4,6 +4,7 @@ package com.nexustools.genericui.ios
 
 import com.nexustools.genericui.core.NativeImpl
 import com.nexustools.genericui.enums.ui.Orientation
+import com.nexustools.genericui.geometry.EdgeInsets
 import com.nexustools.genericui.mobile.system.MobileLazyViewportPool
 import com.nexustools.genericui.nativeimpl.lazy.LazyListNativeImpl
 import kotlinx.cinterop.useContents
@@ -14,13 +15,14 @@ import platform.UIKit.UICollectionViewCell
 import platform.UIKit.UICollectionViewFlowLayout
 import platform.UIKit.UICollectionViewScrollDirection
 import platform.UIKit.UICollectionViewScrollPositionNone
+import platform.UIKit.UIScrollViewContentInsetAdjustmentBehavior
 import platform.UIKit.indexPathForRow
 
 /**
  * Virtualized UIKit `UICollectionView` + `UICollectionViewFlowLayout` list driven by
  * [MobileLazyViewportPool] with live `scrollViewDidScroll` viewport recomputation.
  */
-class IosLazyListImpl : IosBaseContainerNativeImpl(
+internal class IosLazyListImpl : IosBaseContainerNativeImpl(
     nativeWidget = UikitViewHandle(
         UICollectionView(
             frame = CGRectMake(0.0, 0.0, 360.0, 480.0),
@@ -44,8 +46,13 @@ class IosLazyListImpl : IosBaseContainerNativeImpl(
     private var estimatedItemExtentPx: Float = 48f
     private var itemFactory: ((Int) -> NativeImpl<*>)? = null
     private var viewportListener: ((scrollOffsetPx: Float, viewportExtentPx: Float) -> Unit)? = null
+    private var explicitScrollInsets: EdgeInsets = EdgeInsets.ZERO
+
+    override val participatesInGlassUnderscroll: Boolean get() = true
 
     init {
+        collectionView.contentInsetAdjustmentBehavior =
+            UIScrollViewContentInsetAdjustmentBehavior.UIScrollViewContentInsetAdjustmentNever
         collectionView.registerClass(
             cellClass = UICollectionViewCell,
             forCellWithReuseIdentifier = UikitCollectionViewBridge.REUSE_IDENTIFIER
@@ -151,6 +158,22 @@ class IosLazyListImpl : IosBaseContainerNativeImpl(
             onUnmountItem = { _, impl ->
                 (impl.nativeWidget as? UikitViewHandle)?.uiView?.removeFromSuperview()
             }
+        )
+    }
+
+    override fun setScrollContentInsets(insets: EdgeInsets) {
+        if (explicitScrollInsets == insets) return
+        explicitScrollInsets = insets
+        syncGlassContentInsetsIfNeeded()
+    }
+
+    override fun getScrollContentInsets(): EdgeInsets = explicitScrollInsets
+
+    override fun syncGlassContentInsetsIfNeeded() {
+        syncUikitScrollViewGlassContentInsets(
+            scrollView = collectionView,
+            explicitInsets = explicitScrollInsets,
+            includeHorizontalAutoInsets = true
         )
     }
 

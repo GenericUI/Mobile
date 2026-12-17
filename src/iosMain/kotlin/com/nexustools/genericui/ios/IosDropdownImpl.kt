@@ -16,7 +16,7 @@ import platform.UIKit.UIView
  * Native UIKit dropdown menu button backed by unmodified `UIButton(UIButtonTypeSystem)` with
  * `showsMenuAsPrimaryAction = true` and a live `UIMenu` / `UIAction` hierarchy.
  */
-class IosDropdownImpl(
+internal class IosDropdownImpl(
     val button: UIButton = UIButton.buttonWithType(UIButtonTypeSystem).apply {
         setFrame(CGRectMake(0.0, 0.0, 140.0, 44.0))
     }

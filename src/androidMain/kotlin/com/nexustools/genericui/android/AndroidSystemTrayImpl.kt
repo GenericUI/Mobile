@@ -8,7 +8,7 @@ import com.nexustools.genericui.nativeimpl.system.SystemTrayNativeImpl
  * Android [SystemTrayNativeImpl] reporting `isSupported = false` and failing fast with
  * [SystemTrayUnsupportedException] on system tray mutation calls.
  */
-class AndroidSystemTrayImpl : SystemTrayNativeImpl {
+internal class AndroidSystemTrayImpl : SystemTrayNativeImpl {
     override val isSupported: Boolean = false
     override var isDisposed: Boolean = false
         private set

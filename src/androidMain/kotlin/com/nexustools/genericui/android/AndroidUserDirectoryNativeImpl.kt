@@ -3,6 +3,7 @@ package com.nexustools.genericui.android
 import android.content.Context
 import com.nexustools.genericui.nativeimpl.system.UserDirectoryNativeImpl
 import java.io.File
+import java.io.IOException
 
 /**
  * Android (`:mobile:android`) implementation of [UserDirectoryNativeImpl] backed by
@@ -10,7 +11,7 @@ import java.io.File
  * (for [com.nexustools.genericui.util.CacheDirectory]), with an in-memory fallback when running
  * in unit tests without an attached Android `Context`.
  */
-class AndroidUserDirectoryNativeImpl(
+internal class AndroidUserDirectoryNativeImpl(
     override val appName: String = "GenericUI",
     override val subdirectory: String = "",
     val isCache: Boolean = false,
@@ -23,26 +24,13 @@ class AndroidUserDirectoryNativeImpl(
         get() = targetDir != null
 
     private val targetDir: File? = context?.let { ctx ->
-        val root = if (isCache) {
-            try {
-                ctx.cacheDir
-            } catch (_: Throwable) {
-                null
-            }
-        } else {
-            try {
-                ctx.filesDir
-            } catch (_: Throwable) {
-                null
-            }
-        }
-        if (root == null) return@let null
+        val root = (if (isCache) ctx.cacheDir else ctx.filesDir)
+            ?: throw IllegalStateException("Android Context returned null ${if (isCache) "cacheDir" else "filesDir"}")
         val appDir = File(root, sanitizeName(appName))
         val cleanSub = subdirectory.trim().trim('/', '\\')
         val resolved = if (cleanSub.isEmpty()) appDir else File(appDir, cleanSub)
-        try {
-            resolved.mkdirs()
-        } catch (_: Throwable) {
+        if (!resolved.exists() && !resolved.mkdirs() && !resolved.isDirectory) {
+            throw IOException("Failed to create Android user directory at ${resolved.absolutePath}")
         }
         resolved
     }
@@ -81,10 +69,14 @@ class AndroidUserDirectoryNativeImpl(
         val dir = targetDir
         if (dir != null) {
             return try {
-                dir.mkdirs()
+                if (!dir.exists() && !dir.mkdirs() && !dir.isDirectory) {
+                    return false
+                }
                 File(dir, clean).writeBytes(bytes)
                 true
-            } catch (_: Throwable) {
+            } catch (_: IOException) {
+                false
+            } catch (_: SecurityException) {
                 false
             }
         }
@@ -101,7 +93,9 @@ class AndroidUserDirectoryNativeImpl(
             if (!f.isFile || !f.exists()) return null
             return try {
                 f.readBytes()
-            } catch (_: Throwable) {
+            } catch (_: IOException) {
+                null
+            } catch (_: SecurityException) {
                 null
             }
         }

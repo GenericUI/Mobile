@@ -26,6 +26,7 @@ import platform.UIKit.UIGraphicsGetCurrentContext
 import platform.UIKit.UIGraphicsGetImageFromCurrentImageContext
 import platform.UIKit.UIScreen
 import platform.UIKit.UIView
+import platform.UIKit.UIVisualEffectView
 import platform.UIKit.UIViewAutoresizingFlexibleHeight
 import platform.UIKit.UIViewAutoresizingFlexibleWidth
 import kotlin.math.roundToInt
@@ -63,12 +64,32 @@ class UikitBackdropBlurController(
     val isUsingCoreImageUnderlay: Boolean
         get() = filteredBackdropView != null
 
+    private fun isDisallowedNativeGlassOrNonBackdropHost(): Boolean {
+        if (hostView is UIVisualEffectView) return true
+        val subs = hostView.subviews
+        for (i in 0 until subs.size) {
+            val sub = subs[i] as? UIView ?: continue
+            if (!sameObjCObject(sub, filteredBackdropView) && sub is UIVisualEffectView) {
+                return true
+            }
+        }
+        val impl = IosBaseNativeImpl.resolveImplForView(hostView) ?: return false
+        return impl !is IosStyledContainerImpl &&
+            impl !is IosStyledComponentImpl &&
+            impl !is IosStyledButtonImpl &&
+            impl !is IosStyledTextInputImpl
+    }
+
     fun apply(
         visuals: StyledVisualSpec,
         cornerRadiusPt: Double,
         clipsToBounds: Boolean,
         effectiveFilter: CssFilter? = null
     ): Boolean {
+        if (isDisallowedNativeGlassOrNonBackdropHost()) {
+            clear()
+            return false
+        }
         val effFilter = effectiveFilter
             ?: CssFilter.backdropBlurOrFilter(
                 visuals.backdropBlurPx ?: visuals.backdropFilter?.blur?.resolvePx(),
@@ -91,6 +112,10 @@ class UikitBackdropBlurController(
         effectiveFilter: CssFilter? = null
     ) {
         if (!isActive || capturingUnderlay) return
+        if (isDisallowedNativeGlassOrNonBackdropHost()) {
+            clear()
+            return
+        }
         val effFilter = effectiveFilter
             ?: CssFilter.backdropBlurOrFilter(
                 visuals.backdropBlurPx ?: visuals.backdropFilter?.blur?.resolvePx(),
@@ -125,7 +150,7 @@ class UikitBackdropBlurController(
         }
 
         val root = resolveRootView()
-        if (root === hostView) {
+        if (sameObjCObject(root, hostView)) {
             needsCaptureRetry = true
             return
         }
@@ -179,7 +204,7 @@ class UikitBackdropBlurController(
         if (w > 0.0 || h > 0.0) {
             backdropView.setFrame(hostView.bounds)
         }
-        if (backdropView.superview !== hostView) {
+        if (!sameObjCObject(backdropView.superview, hostView)) {
             hostView.insertSubview(backdropView, atIndex = 0L)
         }
         backdropView.layer.zPosition = -1000.0
@@ -225,7 +250,7 @@ class UikitBackdropBlurController(
         heightPt: Double
     ) {
         val root = resolveRootView()
-        if (root === hostView) {
+        if (sameObjCObject(root, hostView)) {
             needsCaptureRetry = true
             return
         }
@@ -263,14 +288,14 @@ class UikitBackdropBlurController(
             tempHide(targetView)
             // Preceding-paint-order isolation: hide all siblings/branches painted AFTER hostView
             var cur: UIView = hostView
-            while (cur !== root) {
+            while (!sameObjCObject(cur, root)) {
                 val parent = cur.superview ?: break
                 val subs = parent.subviews
                 val curIdx = subs.indexOf(cur)
                 val curZ = cur.layer.zPosition
                 for (i in subs.indices) {
                     val sib = subs[i] as? UIView ?: continue
-                    if (sib === cur) continue
+                    if (sameObjCObject(sib, cur)) continue
                     val sibZ = sib.layer.zPosition
                     if (sibZ > curZ || (sibZ == curZ && i > curIdx)) {
                         tempHide(sib)
@@ -365,7 +390,7 @@ class UikitBackdropBlurController(
         filteredTintOverlayView?.removeFromSuperview()
         filteredTintOverlayView = null
         val existing = filteredBackdropView
-        if (hostView is UikitFlexContainerView && hostView.backdropChromeView === existing) {
+        if (hostView is UikitFlexContainerView && sameObjCObject(hostView.backdropChromeView, existing)) {
             hostView.backdropChromeView = null
         }
         existing?.layer?.contents = null

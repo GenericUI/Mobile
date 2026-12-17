@@ -80,6 +80,14 @@ object AndroidActivityRegistry : FragmentPlatformLauncher {
     internal var pendingLaunchBundle: FragmentBundle? = null
 
     internal fun setActiveFragmentActivity(activity: GenericUiFragmentActivity?) {
+        val previous = activeFragmentActivityRef?.get()
+        if (activity != null && previous != null && previous !== activity &&
+            !previous.activityWindow.isDisposed &&
+            previous.activityWindow.isWindowShown &&
+            previous.activityWindow.isVisible
+        ) {
+            previous.activityWindow.hide()
+        }
         activeFragmentActivityRef = activity?.let { WeakReference(it) }
     }
 
@@ -428,7 +436,12 @@ object AndroidActivityRegistry : FragmentPlatformLauncher {
         if (context != null && intent != null) {
             try {
                 context.startActivity(intent)
-            } catch (_: Throwable) {
+            } catch (err: android.content.ActivityNotFoundException) {
+                android.util.Log.w("GenericUI", "Activity not registered for launch: ${activityClass.name}", err)
+            } catch (err: SecurityException) {
+                android.util.Log.w("GenericUI", "Permission denied launching activity: ${activityClass.name}", err)
+            } catch (err: android.util.AndroidRuntimeException) {
+                android.util.Log.w("GenericUI", "Unable to start activity from current context: ${activityClass.name}", err)
             }
         }
         return true
@@ -487,23 +500,20 @@ object AndroidActivityRegistry : FragmentPlatformLauncher {
      */
     fun putFragmentBundleExtras(intent: Intent, fragmentBundle: FragmentBundle) {
         val json = serializeFragmentBundleToJson(fragmentBundle)
-        try {
-            intent.putExtra(EXTRA_FRAGMENT_BUNDLE_JSON, json)
-            val keys = fragmentBundle.keys().toTypedArray()
-            intent.putExtra(EXTRA_FRAGMENT_BUNDLE_KEYS, keys)
-            for (key in keys) {
-                val prefixedKey = "$EXTRA_KEY_PREFIX$key"
-                when (val value = fragmentBundle[key]) {
-                    is String -> intent.putExtra(prefixedKey, value)
-                    is Int -> intent.putExtra(prefixedKey, value)
-                    is Long -> intent.putExtra(prefixedKey, value)
-                    is Double -> intent.putExtra(prefixedKey, value)
-                    is Boolean -> intent.putExtra(prefixedKey, value)
-                    is List<*> -> intent.putExtra(prefixedKey, value.filterIsInstance<String>().toTypedArray())
-                    is Array<*> -> intent.putExtra(prefixedKey, value.filterIsInstance<String>().toTypedArray())
-                }
+        intent.putExtra(EXTRA_FRAGMENT_BUNDLE_JSON, json)
+        val keys = fragmentBundle.keys().toTypedArray()
+        intent.putExtra(EXTRA_FRAGMENT_BUNDLE_KEYS, keys)
+        for (key in keys) {
+            val prefixedKey = "$EXTRA_KEY_PREFIX$key"
+            when (val value = fragmentBundle[key]) {
+                is String -> intent.putExtra(prefixedKey, value)
+                is Int -> intent.putExtra(prefixedKey, value)
+                is Long -> intent.putExtra(prefixedKey, value)
+                is Double -> intent.putExtra(prefixedKey, value)
+                is Boolean -> intent.putExtra(prefixedKey, value)
+                is List<*> -> intent.putExtra(prefixedKey, value.filterIsInstance<String>().toTypedArray())
+                is Array<*> -> intent.putExtra(prefixedKey, value.filterIsInstance<String>().toTypedArray())
             }
-        } catch (_: Throwable) {
         }
     }
 
@@ -512,22 +522,19 @@ object AndroidActivityRegistry : FragmentPlatformLauncher {
      */
     fun putFragmentBundleToAndroidBundle(outBundle: Bundle, fragmentBundle: FragmentBundle) {
         val json = serializeFragmentBundleToJson(fragmentBundle)
-        try {
-            outBundle.putString(EXTRA_FRAGMENT_BUNDLE_JSON, json)
-            val keys = fragmentBundle.keys().toTypedArray()
-            outBundle.putStringArray(EXTRA_FRAGMENT_BUNDLE_KEYS, keys)
-            for (key in keys) {
-                when (val value = fragmentBundle[key]) {
-                    is String -> outBundle.putString(key, value)
-                    is Int -> outBundle.putInt(key, value)
-                    is Long -> outBundle.putLong(key, value)
-                    is Double -> outBundle.putDouble(key, value)
-                    is Boolean -> outBundle.putBoolean(key, value)
-                    is List<*> -> outBundle.putStringArray(key, value.filterIsInstance<String>().toTypedArray())
-                    is Array<*> -> outBundle.putStringArray(key, value.filterIsInstance<String>().toTypedArray())
-                }
+        outBundle.putString(EXTRA_FRAGMENT_BUNDLE_JSON, json)
+        val keys = fragmentBundle.keys().toTypedArray()
+        outBundle.putStringArray(EXTRA_FRAGMENT_BUNDLE_KEYS, keys)
+        for (key in keys) {
+            when (val value = fragmentBundle[key]) {
+                is String -> outBundle.putString(key, value)
+                is Int -> outBundle.putInt(key, value)
+                is Long -> outBundle.putLong(key, value)
+                is Double -> outBundle.putDouble(key, value)
+                is Boolean -> outBundle.putBoolean(key, value)
+                is List<*> -> outBundle.putStringArray(key, value.filterIsInstance<String>().toTypedArray())
+                is Array<*> -> outBundle.putStringArray(key, value.filterIsInstance<String>().toTypedArray())
             }
-        } catch (_: Throwable) {
         }
     }
 

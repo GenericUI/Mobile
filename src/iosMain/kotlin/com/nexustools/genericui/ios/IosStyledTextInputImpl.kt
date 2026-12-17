@@ -24,7 +24,6 @@ import platform.UIKit.UIHoverGestureRecognizer
 import platform.UIKit.UILabel
 import platform.UIKit.UITextBorderStyle
 import platform.UIKit.UIView
-import platform.UIKit.clearColor
 import kotlin.math.max
 import kotlin.math.min
 
@@ -35,7 +34,7 @@ import kotlin.math.min
  * normalized linear/radial gradients, pill corner radii, state visuals (`base`, `hover`, `focus`,
  * `active`, `disabled`), custom fonts, placeholder colors, focus rings, and [UikitBackdropBlurController].
  */
-class IosStyledTextInputImpl(
+internal class IosStyledTextInputImpl(
     multiline: Boolean = false,
     classPrefix: String = if (multiline) "styled-textarea" else "styled-textfield",
     val layoutTarget: LayoutBackendTarget = LayoutBackendTarget.IOS
@@ -123,7 +122,7 @@ class IosStyledTextInputImpl(
         if (captionLabel != null) labeledSurfaceView else hostContainer
 
     private fun backdropControllerFor(surface: UikitFlexContainerView): UikitBackdropBlurController {
-        if (surface === labeledSurfaceView) {
+        if (sameObjCObject(surface, labeledSurfaceView)) {
             labeledBackdropController?.let { return it }
             return UikitBackdropBlurController(labeledSurfaceView).also { labeledBackdropController = it }
         }
@@ -154,16 +153,8 @@ class IosStyledTextInputImpl(
             super.rebuildInputSubviews()
             return
         }
-        for (sub in hostContainer.subviews.filterIsInstance<UIView>()) {
-            if (sub !== hostContainer.backdropChromeView) {
-                sub.removeFromSuperview()
-            }
-        }
-        for (sub in labeledSurfaceView.subviews.filterIsInstance<UIView>()) {
-            if (sub !== labeledSurfaceView.backdropChromeView) {
-                sub.removeFromSuperview()
-            }
-        }
+        hostContainer.clearManagedChildren()
+        labeledSurfaceView.clearManagedChildren()
         hostContainer.removeChildMetadata(textField)
         hostContainer.removeChildMetadata(textView)
         hostContainer.removeChildMetadata(labeledSurfaceView)
@@ -180,31 +171,46 @@ class IosStyledTextInputImpl(
         val caption = captionLabel
         if (caption != null) {
             clearChromeFromView(hostContainer, hostBackdropController)
-            hostContainer.addSubview(caption)
-            hostContainer.setChildPreferredSize(caption, explicitW ?: 240.0, 18.0)
+            hostContainer.addManagedChild(caption)
+            if (explicitW != null) {
+                hostContainer.setChildPreferredSize(caption, explicitW, 18.0)
+            }
+            UikitViewLayoutRegistry.update(caption) { it.copy(preferredHeightPt = 18.0) }
 
-            labeledSurfaceView.addSubview(inputView)
+            labeledSurfaceView.addManagedChild(inputView)
             val surfH = explicitH ?: max(minInputH, defaultInputH)
+            val surfPad = current.padding ?: getPaddingInternal().takeIf { it != EdgeInsets.ZERO } ?: EdgeInsets(8, 12, 8, 12)
+            val innerH = max(20.0, surfH - surfPad.top - surfPad.bottom)
             if (explicitW != null) {
                 hostContainer.setChildPreferredSize(labeledSurfaceView, explicitW, surfH)
             }
-            hostContainer.addSubview(labeledSurfaceView)
+            UikitViewLayoutRegistry.update(labeledSurfaceView) { it.copy(preferredHeightPt = surfH) }
+            UikitViewLayoutRegistry.update(inputView) {
+                it.copy(preferredHeightPt = innerH, fillMaxWidth = true, fillMaxHeight = true)
+            }
+            hostContainer.addManagedChild(labeledSurfaceView)
             val outerH = surfH + 22.0
             hostContainer.frame.useContents {
-                val w = explicitW ?: size.width.coerceAtLeast(240.0)
+                val w = explicitW ?: (size.width.takeIf { it > 0.0 } ?: 120.0)
                 hostContainer.setFrame(CGRectMake(origin.x, origin.y, w, outerH))
             }
         } else {
             clearChromeFromView(labeledSurfaceView, labeledBackdropController)
-            hostContainer.addSubview(inputView)
+            hostContainer.addManagedChild(inputView)
             val surfH = explicitH ?: max(minInputH, defaultInputH)
+            val surfPad = current.padding ?: getPaddingInternal().takeIf { it != EdgeInsets.ZERO } ?: EdgeInsets(8, 12, 8, 12)
+            val innerH = max(20.0, surfH - surfPad.top - surfPad.bottom)
+            if (explicitW != null) {
+                hostContainer.setChildPreferredSize(inputView, explicitW - surfPad.left - surfPad.right, innerH)
+            }
+            UikitViewLayoutRegistry.update(inputView) { it.copy(preferredHeightPt = innerH) }
             hostContainer.frame.useContents {
-                val w = explicitW ?: size.width.coerceAtLeast(240.0)
+                val w = explicitW ?: (size.width.takeIf { it > 0.0 } ?: 120.0)
                 hostContainer.setFrame(CGRectMake(origin.x, origin.y, w, surfH))
             }
         }
         updateMultilinePlaceholderLayout()
-        hostContainer.setNeedsLayout()
+        invalidateUikitLayoutHierarchy(hostContainer)
         labeledSurfaceView.setNeedsLayout()
         applyResolvedVisuals()
     }

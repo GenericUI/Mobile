@@ -22,7 +22,7 @@ import platform.UIKit.secondarySystemBackgroundColor
 /**
  * Native UIKit `UIPopoverPresentationController`-backed popover implementation of [PopoverNativeImpl].
  */
-class IosPopoverImpl : IosBaseContainerNativeImpl(
+internal class IosPopoverImpl : IosBaseContainerNativeImpl(
     nativeWidget = run {
         val root = UikitFlexContainerView(CGRectMake(0.0, 0.0, 260.0, 180.0)).apply {
             flexDirection = FlexDirection.COLUMN

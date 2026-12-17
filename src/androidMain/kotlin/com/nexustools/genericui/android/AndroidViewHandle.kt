@@ -187,10 +187,7 @@ class AndroidViewHandle(
         }
         if (!deferNativeChildMutationsToOwner) {
             runOnMainThread {
-                try {
-                    attachChildViewOnMainThread(child)
-                } catch (_: Throwable) {
-                }
+                attachChildViewOnMainThread(child)
             }
         }
         onViewMutated?.invoke()
@@ -210,15 +207,12 @@ class AndroidViewHandle(
         if (removed) {
             if (!deferNativeChildMutationsToOwner) {
                 runOnMainThread {
-                    try {
-                        if (child.parentHandle !== this) {
-                            val vg = childHostViewGroup ?: (androidView as? ViewGroup)
-                            val cv = child.androidView
-                            if (vg != null && cv != null && cv.parent === vg) {
-                                vg.removeView(cv)
-                            }
+                    if (child.parentHandle !== this) {
+                        val vg = childHostViewGroup ?: (androidView as? ViewGroup)
+                        val cv = child.androidView
+                        if (vg != null && cv != null && cv.parent === vg) {
+                            vg.removeView(cv)
                         }
-                    } catch (_: Throwable) {
                     }
                 }
             }
@@ -246,16 +240,13 @@ class AndroidViewHandle(
         }
         if (!deferNativeChildMutationsToOwner) {
             runOnMainThread {
-                try {
-                    val vg = childHostViewGroup ?: (androidView as? ViewGroup)
-                    if (vg != null) {
-                        vg.removeAllViews()
-                        val snapshot = synchronized(childrenLock) { _children.toList() }
-                        for (c in snapshot) {
-                            attachChildViewOnMainThread(c)
-                        }
+                val vg = childHostViewGroup ?: (androidView as? ViewGroup)
+                if (vg != null) {
+                    vg.removeAllViews()
+                    val snapshot = synchronized(childrenLock) { _children.toList() }
+                    for (c in snapshot) {
+                        attachChildViewOnMainThread(c)
                     }
-                } catch (_: Throwable) {
                 }
             }
         }

@@ -15,7 +15,6 @@ import android.graphics.Shader
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.os.Build
-import android.util.Base64
 import android.view.View
 import android.widget.ImageView
 import androidx.appcompat.content.res.AppCompatResources
@@ -33,6 +32,7 @@ import com.nexustools.genericui.image.ImageSource
 import com.nexustools.genericui.image.PixelFormat
 import com.nexustools.genericui.jvm.style.JvmBackdropCapturePlanner
 import com.nexustools.genericui.nativeimpl.content.ImageNativeImpl
+import com.nexustools.genericui.res.DataUrlCodec
 import com.nexustools.genericui.res.Resources
 import com.nexustools.genericui.resources.ResourceID
 import com.nexustools.genericui.resources.ResourceResolver
@@ -252,9 +252,8 @@ class AndroidImageImpl : AndroidBaseNativeImpl("androidx.appcompat.widget.AppCom
     override fun syncAndroidView() {
         super.syncAndroidView()
         AndroidViewHandle.runOnMainThread {
-            try {
-                val iv = nativeWidget.androidView as? ImageView ?: return@runOnMainThread
-                val viewId = System.identityHashCode(iv)
+            val iv = nativeWidget.androidView as? ImageView ?: return@runOnMainThread
+            val viewId = System.identityHashCode(iv)
                 if (viewId != appliedViewIdentity) {
                     appliedViewIdentity = viewId
                     appliedBitmapRef = null
@@ -308,8 +307,6 @@ class AndroidImageImpl : AndroidBaseNativeImpl("androidx.appcompat.widget.AppCom
                     appliedDrawableKey = null
                 }
                 applyFilterEffects(iv)
-            } catch (_: Throwable) {
-            }
         }
     }
 
@@ -434,19 +431,16 @@ class AndroidImageImpl : AndroidBaseNativeImpl("androidx.appcompat.widget.AppCom
                 nativeWidget.attributes["imageWidth"] = resolvedDrawable.intrinsicWidth.coerceAtLeast(1).toString()
                 nativeWidget.attributes["imageHeight"] = resolvedDrawable.intrinsicHeight.coerceAtLeast(1).toString()
                 AndroidViewHandle.runOnMainThread {
-                    try {
-                        val iv = nativeWidget.androidView as? ImageView ?: return@runOnMainThread
-                        appliedViewIdentity = System.identityHashCode(iv)
-                        ImageViewCompat.setImageTintList(
-                            iv,
-                            effectiveTint?.let { ColorStateList.valueOf(it) }
-                        )
-                        iv.setImageDrawable(resolvedDrawable)
-                        appliedBitmapRef = null
-                        appliedDrawableKey = "src|${displayUri ?: sourceResId?.id}|$effectiveTint|${AndroidViewHandle.isDarkTheme()}"
-                        applyFilterEffects(iv)
-                    } catch (_: Throwable) {
-                    }
+                    val iv = nativeWidget.androidView as? ImageView ?: return@runOnMainThread
+                    appliedViewIdentity = System.identityHashCode(iv)
+                    ImageViewCompat.setImageTintList(
+                        iv,
+                        effectiveTint?.let { ColorStateList.valueOf(it) }
+                    )
+                    iv.setImageDrawable(resolvedDrawable)
+                    appliedBitmapRef = null
+                    appliedDrawableKey = "src|${displayUri ?: sourceResId?.id}|$effectiveTint|${AndroidViewHandle.isDarkTheme()}"
+                    applyFilterEffects(iv)
                 }
                 onLoadCallback?.invoke()
                 return
@@ -477,13 +471,10 @@ class AndroidImageImpl : AndroidBaseNativeImpl("androidx.appcompat.widget.AppCom
                             effectiveTint?.let { ColorStateList.valueOf(it) }
                         )
                         if (bmp != null) {
-                            try {
-                                imageView.setImageBitmap(bmp)
-                                appliedBitmapRef = bmp
-                                appliedDrawableKey = null
-                                applyFilterEffects(imageView)
-                            } catch (_: Throwable) {
-                            }
+                            imageView.setImageBitmap(bmp)
+                            appliedBitmapRef = bmp
+                            appliedDrawableKey = null
+                            applyFilterEffects(imageView)
                         }
                     }
                     onLoadCallback?.invoke()
@@ -503,21 +494,18 @@ class AndroidImageImpl : AndroidBaseNativeImpl("androidx.appcompat.widget.AppCom
             val placeholder = placeholderUrl?.takeIf { it.isNotBlank() }
             if ((phRes != null || placeholder != null) && ctx != null) {
                 AndroidViewHandle.runOnMainThread {
-                    try {
-                        val iv = nativeWidget.androidView as? ImageView ?: return@runOnMainThread
-                        appliedViewIdentity = System.identityHashCode(iv)
-                        val phDrawable = when {
-                            phRes != null -> resolveDrawable(ctx, phRes, effectiveTint)
-                            placeholder != null -> resolveDrawable(ctx, placeholder, effectiveTint)
-                            else -> null
-                        }
-                        phDrawable?.let {
-                            iv.setImageDrawable(it)
-                            appliedBitmapRef = null
-                            appliedDrawableKey = "ph|${phRes?.id ?: placeholder}|$effectiveTint"
-                            applyFilterEffects(iv)
-                        }
-                    } catch (_: Throwable) {
+                    val iv = nativeWidget.androidView as? ImageView ?: return@runOnMainThread
+                    appliedViewIdentity = System.identityHashCode(iv)
+                    val phDrawable = when {
+                        phRes != null -> resolveDrawable(ctx, phRes, effectiveTint)
+                        placeholder != null -> resolveDrawable(ctx, placeholder, effectiveTint)
+                        else -> null
+                    }
+                    phDrawable?.let {
+                        iv.setImageDrawable(it)
+                        appliedBitmapRef = null
+                        appliedDrawableKey = "ph|${phRes?.id ?: placeholder}|$effectiveTint"
+                        applyFilterEffects(iv)
                     }
                 }
             }
@@ -539,13 +527,10 @@ class AndroidImageImpl : AndroidBaseNativeImpl("androidx.appcompat.widget.AppCom
                         (nativeWidget.androidView as? ImageView)?.let { imageView ->
                             appliedViewIdentity = System.identityHashCode(imageView)
                             if (bmp != null) {
-                                try {
-                                    imageView.setImageBitmap(bmp)
-                                    appliedBitmapRef = bmp
-                                    appliedDrawableKey = null
-                                    applyFilterEffects(imageView)
-                                } catch (_: Throwable) {
-                                }
+                                imageView.setImageBitmap(bmp)
+                                appliedBitmapRef = bmp
+                                appliedDrawableKey = null
+                                applyFilterEffects(imageView)
                             }
                         }
                         onLoadCallback?.invoke()
@@ -579,13 +564,10 @@ class AndroidImageImpl : AndroidBaseNativeImpl("androidx.appcompat.widget.AppCom
             AndroidViewHandle.runOnMainThread {
                 (nativeWidget.androidView as? ImageView)?.let { iv ->
                     appliedViewIdentity = System.identityHashCode(iv)
-                    try {
-                        iv.setImageDrawable(null)
-                        appliedBitmapRef = null
-                        appliedDrawableKey = null
-                        applyFilterEffects(iv)
-                    } catch (_: Throwable) {
-                    }
+                    iv.setImageDrawable(null)
+                    appliedBitmapRef = null
+                    appliedDrawableKey = null
+                    applyFilterEffects(iv)
                 }
             }
         }
@@ -616,12 +598,9 @@ class AndroidImageImpl : AndroidBaseNativeImpl("androidx.appcompat.widget.AppCom
             AndroidViewHandle.runOnMainThread {
                 (nativeWidget.androidView as? ImageView)?.let { iv ->
                     appliedViewIdentity = System.identityHashCode(iv)
-                    try {
-                        iv.setImageDrawable(null)
-                        appliedBitmapRef = null
-                        appliedDrawableKey = null
-                    } catch (_: Throwable) {
-                    }
+                    iv.setImageDrawable(null)
+                    appliedBitmapRef = null
+                    appliedDrawableKey = null
                 }
             }
             return
@@ -879,15 +858,15 @@ class AndroidImageImpl : AndroidBaseNativeImpl("androidx.appcompat.widget.AppCom
                 }
             }
 
-            if (trimmed.startsWith("data:image/", ignoreCase = true) && trimmed.contains(";base64,")) {
-                val b64 = trimmed.substringAfter(";base64,")
-                val bytes = Base64.decode(b64, Base64.DEFAULT)
-                val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                if (bmp != null) {
-                    val d = BitmapDrawable(context.resources, bmp)
-                    if (tintArgb != null) DrawableCompat.setTint(d, tintArgb)
-                    return d
-                }
+            if (DataUrlCodec.isDataUrl(trimmed)) {
+                val bytes = DataUrlCodec.decodeBytes(trimmed)?.takeIf { it.isNotEmpty() } ?: return null
+                return decodeBytesToDrawable(
+                    context = context,
+                    bytes = bytes,
+                    cacheKeyName = trimmed,
+                    targetResId = null,
+                    tintArgb = tintArgb
+                )
             }
 
             val normalizedPath = trimmed
@@ -970,6 +949,22 @@ class AndroidImageImpl : AndroidBaseNativeImpl("androidx.appcompat.widget.AppCom
 
             val targetResId = matchedTableResId ?: return null
             val bytes = ResourceResolver.getBytes(targetResId)?.takeIf { it.isNotEmpty() } ?: return null
+            return decodeBytesToDrawable(
+                context = context,
+                bytes = bytes,
+                cacheKeyName = cacheKeyName,
+                targetResId = targetResId,
+                tintArgb = tintArgb
+            )
+        }
+
+        private fun decodeBytesToDrawable(
+            context: Context,
+            bytes: ByteArray,
+            cacheKeyName: String,
+            targetResId: ResourceID?,
+            tintArgb: Int?
+        ): Drawable? {
             val decodedBmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
             if (decodedBmp != null) {
                 val d = BitmapDrawable(context.resources, decodedBmp).mutate()
@@ -1014,7 +1009,7 @@ class AndroidImageImpl : AndroidBaseNativeImpl("androidx.appcompat.widget.AppCom
                         style = Paint.Style.FILL
                         color = effectiveSvgColor
                     }
-                    val drawableMeta = Resources.getDrawable(targetResId)
+                    val drawableMeta = targetResId?.let { Resources.getDrawable(it) }
                     val vbMatch = SVG_VIEWBOX_REGEX.find(text)
                     val vbW = vbMatch?.groupValues?.get(1)?.toFloatOrNull()?.takeIf { it > 0f }
                         ?: drawableMeta?.viewBoxWidth?.takeIf { it > 0f }

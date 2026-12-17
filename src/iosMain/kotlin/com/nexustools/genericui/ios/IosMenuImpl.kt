@@ -11,7 +11,7 @@ import platform.UIKit.UIView
 /**
  * Native UIKit `UIMenu` container wrapping child [IosMenuItemImpl] and nested [IosMenuImpl] items.
  */
-class IosMenuImpl : IosBaseContainerNativeImpl(
+internal class IosMenuImpl : IosBaseContainerNativeImpl(
     nativeWidget = UikitViewHandle(UIView(frame = CGRectMake(0.0, 0.0, 0.0, 0.0))),
     componentClassPrefix = "menu"
 ), MenuNativeImpl<UikitViewHandle> {

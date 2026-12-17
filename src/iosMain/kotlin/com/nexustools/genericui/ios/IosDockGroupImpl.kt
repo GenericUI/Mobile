@@ -15,7 +15,7 @@ import platform.UIKit.UIView
  * Native UIKit dock group container switching between `TABBED` (`UISegmentedControl`),
  * `VERTICAL_SPLIT`, and `HORIZONTAL_SPLIT` child layouts.
  */
-class IosDockGroupImpl : IosBaseContainerNativeImpl(
+internal class IosDockGroupImpl : IosBaseContainerNativeImpl(
     nativeWidget = UikitViewHandle(
         UikitFlexContainerView(CGRectMake(0.0, 0.0, 280.0, 240.0)).apply {
             flexDirection = FlexDirection.COLUMN
@@ -35,9 +35,9 @@ class IosDockGroupImpl : IosBaseContainerNativeImpl(
 
     init {
         val host = uiView as UikitFlexContainerView
-        host.addSubview(segmentedTabs)
+        host.addManagedChild(segmentedTabs)
         host.setChildPreferredSize(segmentedTabs, 280.0, 32.0)
-        host.addSubview(groupContentHost)
+        host.addManagedChild(groupContentHost)
 
         segmentedTabs.addTarget(
             target = segmentTarget,

@@ -38,7 +38,15 @@ class UikitControlActionTarget(
 
     @ObjCAction
     fun handlePrimaryAction(sender: NSObject?) {
-        onPrimaryAction?.invoke()
+        val listener = onPrimaryAction
+        if (listener != null) {
+            listener.invoke()
+        } else {
+            val owner = hostView?.let { IosBaseNativeImpl.resolveImplForView(it) }
+            if (owner != null && owner.shouldBubblePrimaryActionFallback()) {
+                owner.dispatchClick()
+            }
+        }
     }
 
     @ObjCAction
@@ -59,14 +67,24 @@ class UikitControlActionTarget(
     @ObjCAction
     fun handleSingleTap(recognizer: UITapGestureRecognizer?) {
         if (recognizer?.state == UIGestureRecognizerStateEnded) {
-            onClick?.invoke()
+            val listener = onClick
+            if (listener != null) {
+                listener.invoke()
+            } else {
+                hostView?.let { IosBaseNativeImpl.resolveImplForView(it) }?.dispatchClick()
+            }
         }
     }
 
     @ObjCAction
     fun handleDoubleTap(recognizer: UITapGestureRecognizer?) {
         if (recognizer?.state == UIGestureRecognizerStateEnded) {
-            onDoubleClick?.invoke()
+            val listener = onDoubleClick
+            if (listener != null) {
+                listener.invoke()
+            } else {
+                hostView?.let { IosBaseNativeImpl.resolveImplForView(it) }?.dispatchDoubleClick()
+            }
         }
     }
 
@@ -77,16 +95,20 @@ class UikitControlActionTarget(
             val view = hostView ?: r.view
             val point = if (view != null) r.locationInView(view) else return
             point.useContents {
-                onContextMenu?.invoke(
-                    PointerEvent(
-                        x = x.toFloat(),
-                        y = y.toFloat(),
-                        screenX = x.toFloat(),
-                        screenY = y.toFloat(),
-                        button = 2,
-                        buttonsMask = 2
-                    )
+                val evt = PointerEvent(
+                    x = x.toFloat(),
+                    y = y.toFloat(),
+                    screenX = x.toFloat(),
+                    screenY = y.toFloat(),
+                    button = 2,
+                    buttonsMask = 2
                 )
+                val listener = onContextMenu
+                if (listener != null) {
+                    listener.invoke(evt)
+                } else {
+                    hostView?.let { IosBaseNativeImpl.resolveImplForView(it) }?.dispatchContextMenu(evt)
+                }
             }
         }
     }
@@ -114,7 +136,12 @@ class UikitControlActionTarget(
                 onPointerEnter?.invoke(evt)
             }
             UIGestureRecognizerStateChanged -> {
-                onPointerMove?.invoke(evt)
+                val listener = onPointerMove
+                if (listener != null) {
+                    listener.invoke(evt)
+                } else {
+                    hostView?.let { IosBaseNativeImpl.resolveImplForView(it) }?.dispatchPointerMove(evt)
+                }
             }
             UIGestureRecognizerStateEnded -> {
                 onHoveredChanged?.invoke(false)

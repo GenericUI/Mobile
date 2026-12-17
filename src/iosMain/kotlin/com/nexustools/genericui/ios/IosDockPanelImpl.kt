@@ -24,7 +24,7 @@ import platform.UIKit.tertiarySystemBackgroundColor
  * Native UIKit dock panel container with real header bar (`UILabel`, collapse chevron `UIButton`,
  * action buttons, and [TitleBar] instruction support) and collapsible body `UIView`.
  */
-class IosDockPanelImpl : IosBaseContainerNativeImpl(
+internal class IosDockPanelImpl : IosBaseContainerNativeImpl(
     nativeWidget = UikitViewHandle(
         UikitFlexContainerView(CGRectMake(0.0, 0.0, 280.0, 240.0)).apply {
             flexDirection = FlexDirection.COLUMN
@@ -65,12 +65,12 @@ class IosDockPanelImpl : IosBaseContainerNativeImpl(
 
     init {
         val host = uiView as UikitFlexContainerView
-        host.addSubview(headerBar)
+        host.addManagedChild(headerBar)
         host.setChildPreferredSize(headerBar, 280.0, 34.0)
-        host.addSubview(bodyHost)
-        headerBar.addSubview(collapseButton)
+        host.addManagedChild(bodyHost)
+        headerBar.addManagedChild(collapseButton)
         headerBar.setChildPreferredSize(collapseButton, 26.0, 26.0)
-        headerBar.addSubview(titleLabel)
+        headerBar.addManagedChild(titleLabel)
 
         collapseButton.addTarget(
             target = collapseTarget,
@@ -118,7 +118,7 @@ class IosDockPanelImpl : IosBaseContainerNativeImpl(
 
     override fun setHeaderActions(actions: List<DockHeaderAction>) {
         headerActions = actions
-        for (btn in actionButtons) btn.removeFromSuperview()
+        for (btn in actionButtons) headerBar.removeManagedChild(btn)
         actionButtons.clear()
         actionTargets.clear()
         for (action in actions) {
@@ -140,7 +140,7 @@ class IosDockPanelImpl : IosBaseContainerNativeImpl(
             }
             actionTargets += target
             actionButtons += btn
-            headerBar.addSubview(btn)
+            headerBar.addManagedChild(btn)
             headerBar.setChildPreferredSize(btn, 28.0, 26.0)
         }
         headerBar.setNeedsLayout()

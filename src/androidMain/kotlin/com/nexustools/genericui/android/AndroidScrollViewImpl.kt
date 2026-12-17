@@ -14,7 +14,7 @@ import com.nexustools.genericui.nativeimpl.layout.ScrollViewNativeImpl
  * Android `androidx.core.widget.NestedScrollView` implementation of [ScrollViewNativeImpl]
  * hosting an inner [AndroidFlexContainerView] so multiple children can be added safely.
  */
-class AndroidScrollViewImpl : AndroidBaseContainerNativeImpl("androidx.core.widget.NestedScrollView", "overflow-auto"), ScrollViewNativeImpl<AndroidViewHandle> {
+internal class AndroidScrollViewImpl : AndroidBaseContainerNativeImpl("androidx.core.widget.NestedScrollView", "overflow-auto"), ScrollViewNativeImpl<AndroidViewHandle> {
 
     private var innerContainerView: AndroidFlexContainerView? = null
 

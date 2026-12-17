@@ -133,12 +133,14 @@ object AndroidDocumentUriHelper {
         if (append) {
             try {
                 ctx.contentResolver.openOutputStream(uri, "wa")?.let { return it }
-            } catch (_: Throwable) {
+            } catch (err: Exception) {
+                android.util.Log.d("GenericUI", "SAF provider rejected 'wa' stream mode for $uri", err)
             }
         } else {
             try {
                 ctx.contentResolver.openOutputStream(uri, "wt")?.let { return it }
-            } catch (_: Throwable) {
+            } catch (err: Exception) {
+                android.util.Log.d("GenericUI", "SAF provider rejected 'wt' stream mode for $uri", err)
             }
         }
         return try {
@@ -174,11 +176,19 @@ object AndroidDocumentUriHelper {
                     }
                 }
             }
-        } catch (_: Throwable) {
+        } catch (err: SecurityException) {
+            android.util.Log.w("GenericUI", "Permission denied querying metadata for $uri", err)
+        } catch (err: IllegalArgumentException) {
+            android.util.Log.w("GenericUI", "Invalid URI querying metadata for $uri", err)
+        } catch (err: UnsupportedOperationException) {
+            android.util.Log.d("GenericUI", "Metadata query unsupported for $uri", err)
+        } catch (err: RuntimeException) {
+            android.util.Log.w("GenericUI", "SAF metadata query failed for $uri", err)
         }
         val mimeType = try {
             ctx.contentResolver.getType(uri)
-        } catch (_: Throwable) {
+        } catch (err: RuntimeException) {
+            android.util.Log.d("GenericUI", "SAF getType failed for $uri", err)
             null
         }
         return UriMetadata(displayName = displayName, sizeBytes = sizeBytes, mimeType = mimeType)
@@ -195,12 +205,14 @@ object AndroidDocumentUriHelper {
             } else {
                 DocumentsContract.getTreeDocumentId(treeUri)
             }
-        } catch (_: Throwable) {
+        } catch (err: RuntimeException) {
+            android.util.Log.d("GenericUI", "Failed to extract document ID for SAF tree $treeUri", err)
             return emptyList()
         }
         val childrenUri = try {
             DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, docId)
-        } catch (_: Throwable) {
+        } catch (err: RuntimeException) {
+            android.util.Log.d("GenericUI", "Failed to build child documents URI for SAF tree $treeUri", err)
             return emptyList()
         }
         val result = ArrayList<SelectedFile>()
@@ -249,7 +261,14 @@ object AndroidDocumentUriHelper {
                     )
                 }
             }
-        } catch (_: Throwable) {
+        } catch (err: SecurityException) {
+            android.util.Log.w("GenericUI", "Permission denied listing SAF tree $treeUri", err)
+        } catch (err: IllegalArgumentException) {
+            android.util.Log.w("GenericUI", "Invalid SAF tree URI $treeUri", err)
+        } catch (err: UnsupportedOperationException) {
+            android.util.Log.d("GenericUI", "SAF tree listing unsupported for $treeUri", err)
+        } catch (err: RuntimeException) {
+            android.util.Log.w("GenericUI", "SAF tree listing failed for $treeUri", err)
         }
         return result
     }
@@ -346,7 +365,8 @@ object AndroidDocumentUriHelper {
             if (closed.compareAndSet(false, true)) {
                 try {
                     inputStream.close()
-                } catch (_: Throwable) {
+                } catch (err: java.io.IOException) {
+                    android.util.Log.w("GenericUI", "Error closing content URI InputStream", err)
                 }
             }
         }
@@ -378,7 +398,8 @@ object AndroidDocumentUriHelper {
             if (closed.compareAndSet(false, true)) {
                 try {
                     outputStream.close()
-                } catch (_: Throwable) {
+                } catch (err: java.io.IOException) {
+                    android.util.Log.w("GenericUI", "Error closing content URI OutputStream", err)
                 }
             }
             return super.close()

@@ -42,7 +42,7 @@ import kotlinx.coroutines.Job
  * dirty indicator, title label + inline [AppCompatEditText] editor (`EditableTab`), badge pill,
  * close button (`CloseableTab`), and custom child component views.
  */
-class AndroidTabImpl(
+internal class AndroidTabImpl(
     initialClosable: Boolean = false
 ) : AndroidBaseContainerNativeImpl("com.google.android.material.tabs.TabLayout.TabView", "nav-item"), TabNativeImpl<AndroidViewHandle> {
 
@@ -425,98 +425,95 @@ class AndroidTabImpl(
     override fun syncAndroidView() {
         super.syncAndroidView()
         AndroidViewHandle.runOnMainThread {
-            try {
-                val row = rootTabRow ?: (nativeWidget.androidView as? LinearLayout)
-                if (row != null && row.parent is AndroidFlexContainerView) {
-                    row.visibility = View.GONE
-                }
-                val ctx = (nativeWidget.androidView?.context) ?: AndroidViewHandle.activeContext
-                val isDark = AndroidViewHandle.isDarkTheme()
-                val textColor = when {
-                    selectedVal -> if (isDark) 0xFFD0BCFF.toInt() else 0xFF6750A4.toInt()
-                    isDark -> 0xFFECEFF4.toInt()
-                    else -> 0xFF1C1B1F.toInt()
-                }
+            val row = rootTabRow ?: (nativeWidget.androidView as? LinearLayout)
+            if (row != null && row.parent is AndroidFlexContainerView) {
+                row.visibility = View.GONE
+            }
+            val ctx = (nativeWidget.androidView?.context) ?: AndroidViewHandle.activeContext
+            val isDark = AndroidViewHandle.isDarkTheme()
+            val textColor = when {
+                selectedVal -> if (isDark) 0xFFD0BCFF.toInt() else 0xFF6750A4.toInt()
+                isDark -> 0xFFECEFF4.toInt()
+                else -> 0xFF1C1B1F.toInt()
+            }
 
-                pinIndicatorView?.visibility = if (pinnedVal) View.VISIBLE else View.GONE
-                dirtyIndicatorView?.apply {
-                    visibility = if (dirtyVal) View.VISIBLE else View.GONE
-                    setTextColor(if (isDark) 0xFFF2B8B5.toInt() else 0xFF7D5260.toInt())
-                }
+            pinIndicatorView?.visibility = if (pinnedVal) View.VISIBLE else View.GONE
+            dirtyIndicatorView?.apply {
+                visibility = if (dirtyVal) View.VISIBLE else View.GONE
+                setTextColor(if (isDark) 0xFFF2B8B5.toInt() else 0xFF7D5260.toInt())
+            }
 
-                val hasCustom = customHeaderImpl != null
-                customHeaderHost?.visibility = if (hasCustom) View.VISIBLE else View.GONE
+            val hasCustom = customHeaderImpl != null
+            customHeaderHost?.visibility = if (hasCustom) View.VISIBLE else View.GONE
 
-                titleLabelView?.apply {
-                    text = titleVal
-                    setTextColor(textColor)
-                    setTypeface(null, if (selectedVal) Typeface.BOLD else Typeface.NORMAL)
-                    visibility = if (isEditingTitle || hasCustom) View.GONE else View.VISIBLE
-                }
+            titleLabelView?.apply {
+                text = titleVal
+                setTextColor(textColor)
+                setTypeface(null, if (selectedVal) Typeface.BOLD else Typeface.NORMAL)
+                visibility = if (isEditingTitle || hasCustom) View.GONE else View.VISIBLE
+            }
 
-                val icon = iconVal
-                val iconResId = iconResIdVal
-                val iv = iconView
-                if (iv != null) {
-                    if ((iconResId != null || !icon.isNullOrBlank()) && ctx != null) {
-                        val tintArgb = if (tintImageToThemeVal) textColor else null
-                        val px = AndroidViewHandle.dpToPx(iconSizePxVal).coerceAtLeast(1)
-                        val drawable = when {
-                            iconResId != null -> resolveTabIconDrawableSync(ctx, iconResId, px, tintArgb, isDark)
-                            icon != null -> resolveTabIconDrawableSync(ctx, icon, px, tintArgb, isDark)
-                            else -> null
+            val icon = iconVal
+            val iconResId = iconResIdVal
+            val iv = iconView
+            if (iv != null) {
+                if ((iconResId != null || !icon.isNullOrBlank()) && ctx != null) {
+                    val tintArgb = if (tintImageToThemeVal) textColor else null
+                    val px = AndroidViewHandle.dpToPx(iconSizePxVal).coerceAtLeast(1)
+                    val drawable = when {
+                        iconResId != null -> resolveTabIconDrawableSync(ctx, iconResId, px, tintArgb, isDark)
+                        icon != null -> resolveTabIconDrawableSync(ctx, icon, px, tintArgb, isDark)
+                        else -> null
+                    }
+                    if (drawable != null) {
+                        iv.layoutParams = LinearLayout.LayoutParams(px, px).apply {
+                            rightMargin = AndroidViewHandle.dpToPx(6)
                         }
-                        if (drawable != null) {
+                        iv.setImageDrawable(drawable)
+                        iv.visibility = View.VISIBLE
+                    } else if (iconResId != null) {
+                        iv.visibility = View.GONE
+                        launchAsyncIconResourceLoad(ctx, iconResId, px, tintArgb, isDark) { loadedDrawable ->
                             iv.layoutParams = LinearLayout.LayoutParams(px, px).apply {
                                 rightMargin = AndroidViewHandle.dpToPx(6)
                             }
-                            iv.setImageDrawable(drawable)
+                            iv.setImageDrawable(loadedDrawable)
                             iv.visibility = View.VISIBLE
-                        } else if (iconResId != null) {
-                            iv.visibility = View.GONE
-                            launchAsyncIconResourceLoad(ctx, iconResId, px, tintArgb, isDark) { loadedDrawable ->
-                                iv.layoutParams = LinearLayout.LayoutParams(px, px).apply {
-                                    rightMargin = AndroidViewHandle.dpToPx(6)
-                                }
-                                iv.setImageDrawable(loadedDrawable)
-                                iv.visibility = View.VISIBLE
-                            }
-                        } else if (icon != null) {
-                            iv.visibility = View.GONE
-                            launchAsyncIconLoad(ctx, icon, px, tintArgb, isDark) { loadedDrawable ->
-                                iv.layoutParams = LinearLayout.LayoutParams(px, px).apply {
-                                    rightMargin = AndroidViewHandle.dpToPx(6)
-                                }
-                                iv.setImageDrawable(loadedDrawable)
-                                iv.visibility = View.VISIBLE
-                            }
                         }
-                    } else {
+                    } else if (icon != null) {
                         iv.visibility = View.GONE
-                    }
-                }
-
-                badgeView?.let { bv ->
-                    val bText = badgeTextVal
-                    if (!bText.isNullOrEmpty()) {
-                        bv.text = bText
-                        bv.visibility = View.VISIBLE
-                        val pillColor = if (isDark) 0xFFD0BCFF.toInt() else 0xFF6750A4.toInt()
-                        bv.background = GradientDrawable().apply {
-                            shape = GradientDrawable.RECTANGLE
-                            cornerRadius = AndroidViewHandle.dpToPxFloat(10f)
-                            setColor(pillColor)
+                        launchAsyncIconLoad(ctx, icon, px, tintArgb, isDark) { loadedDrawable ->
+                            iv.layoutParams = LinearLayout.LayoutParams(px, px).apply {
+                                rightMargin = AndroidViewHandle.dpToPx(6)
+                            }
+                            iv.setImageDrawable(loadedDrawable)
+                            iv.visibility = View.VISIBLE
                         }
-                    } else {
-                        bv.visibility = View.GONE
                     }
+                } else {
+                    iv.visibility = View.GONE
                 }
+            }
 
-                closeButtonView?.apply {
-                    setTextColor(textColor)
-                    visibility = if (closableVal && !pinnedVal) View.VISIBLE else View.GONE
+            badgeView?.let { bv ->
+                val bText = badgeTextVal
+                if (!bText.isNullOrEmpty()) {
+                    bv.text = bText
+                    bv.visibility = View.VISIBLE
+                    val pillColor = if (isDark) 0xFFD0BCFF.toInt() else 0xFF6750A4.toInt()
+                    bv.background = GradientDrawable().apply {
+                        shape = GradientDrawable.RECTANGLE
+                        cornerRadius = AndroidViewHandle.dpToPxFloat(10f)
+                        setColor(pillColor)
+                    }
+                } else {
+                    bv.visibility = View.GONE
                 }
-            } catch (_: Throwable) {
+            }
+
+            closeButtonView?.apply {
+                setTextColor(textColor)
+                visibility = if (closableVal && !pinnedVal) View.VISIBLE else View.GONE
             }
         }
     }

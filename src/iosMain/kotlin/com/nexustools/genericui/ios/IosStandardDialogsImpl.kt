@@ -7,6 +7,8 @@ import com.nexustools.genericui.ios.UikitGeometryAndColorUtil.toUiColor
 import com.nexustools.genericui.nativeimpl.dialog.StandardDialogsNativeImpl
 import com.nexustools.genericui.nativeimpl.shell.WindowNativeImpl
 import com.nexustools.genericui.style.color.RgbaColor
+import com.nexustools.genericui.threading.GenericUiThreading
+import platform.Foundation.NSThread
 import platform.UIKit.UIAlertAction
 import platform.UIKit.UIAlertActionStyleCancel
 import platform.UIKit.UIAlertActionStyleDefault
@@ -17,12 +19,14 @@ import platform.UIKit.UIAlertControllerStyleAlert
 import platform.UIKit.UIColorPickerViewController
 import platform.UIKit.UIViewController
 import platform.UIKit.popoverPresentationController
+import platform.darwin.dispatch_async
+import platform.darwin.dispatch_get_main_queue
 
 /**
  * Native UIKit `UIAlertController` + `UIColorPickerViewController` implementation of
  * [StandardDialogsNativeImpl].
  */
-class IosStandardDialogsImpl : StandardDialogsNativeImpl {
+internal class IosStandardDialogsImpl : StandardDialogsNativeImpl {
     override var isDisposed: Boolean = false
     private var activeColorPickerDelegate: UikitColorPickerDelegate? = null
 
@@ -152,33 +156,71 @@ class IosStandardDialogsImpl : StandardDialogsNativeImpl {
             this.title = title
             selectedColor = initialColor.toUiColor()
         }
-        val delegate = UikitColorPickerDelegate { chosen ->
+        lateinit var delegateRef: UikitColorPickerDelegate
+        delegateRef = UikitColorPickerDelegate { chosen ->
             activeColorPickerDelegate = null
-            onResult(chosen)
+            retainedDelegates.remove(delegateRef)
+            dispatchResult { onResult(chosen) }
         }
-        activeColorPickerDelegate = delegate
-        picker.delegate = delegate
+        activeColorPickerDelegate = delegateRef
+        retainedDelegates.add(delegateRef)
+        picker.delegate = delegateRef
         if (!presentOnOwnerOrRoot(owner, picker)) {
             activeColorPickerDelegate = null
-            onResult(null)
+            retainedDelegates.remove(delegateRef)
+            dispatchResult { onResult(null) }
         }
     }
 
-    private fun resolvePresenter(owner: WindowNativeImpl<*>?): UIViewController? =
-        (owner?.nativeWidget as? UikitViewHandle)?.uiViewController
-            ?: UikitEnvironment.topMostViewController()
+    private fun dispatchResult(block: () -> Unit) {
+        if (GenericUiThreading.isSplitThreadingEnabled && !GenericUiThreading.isOnLogicThread()) {
+            GenericUiThreading.runOnLogic { block() }
+        } else {
+            block()
+        }
+    }
+
+    private fun runOnMain(block: () -> Unit) {
+        if (NSThread.isMainThread) {
+            block()
+        } else {
+            dispatch_async(dispatch_get_main_queue()) { block() }
+        }
+    }
+
+    private fun resolvePresenter(owner: WindowNativeImpl<*>?): UIViewController? {
+        var cur = (owner?.nativeWidget as? UikitViewHandle)?.uiViewController
+            ?: return UikitEnvironment.topMostViewController()
+        while (true) {
+            val next = cur.presentedViewController ?: break
+            cur = next
+        }
+        return cur
+    }
 
     private fun presentOnOwnerOrRoot(owner: WindowNativeImpl<*>?, vc: UIViewController): Boolean {
         val presenter = resolvePresenter(owner)
         if (presenter != null && (presenter.view.window != null || UikitEnvironment.registeredKeyWindow != null)) {
-            presenter.presentViewController(vc, animated = true, completion = null)
+            runOnMain {
+                presenter.presentViewController(vc, animated = true, completion = null)
+            }
             return true
         }
-        return UikitEnvironment.presentIfWindowAttached(vc, animated = true)
+        if (UikitEnvironment.topMostViewController()?.let { it.view.window != null || UikitEnvironment.registeredKeyWindow != null } == true) {
+            runOnMain {
+                UikitEnvironment.presentIfWindowAttached(vc, animated = true)
+            }
+            return true
+        }
+        return false
     }
 
     override fun dispose() {
         isDisposed = true
         activeColorPickerDelegate = null
+    }
+
+    private companion object {
+        val retainedDelegates = mutableSetOf<UikitColorPickerDelegate>()
     }
 }

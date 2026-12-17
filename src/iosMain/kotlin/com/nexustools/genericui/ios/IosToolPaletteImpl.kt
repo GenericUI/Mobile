@@ -23,7 +23,7 @@ import platform.UIKit.tertiarySystemBackgroundColor
  * Native UIKit multi-column tool button grid and foreground/background color swatch widget
  * implementing [ToolPaletteNativeImpl].
  */
-class IosToolPaletteImpl : IosBaseContainerNativeImpl(
+internal class IosToolPaletteImpl : IosBaseContainerNativeImpl(
     nativeWidget = UikitViewHandle(UIView(frame = CGRectMake(0.0, 0.0, 96.0, 320.0))),
     componentClassPrefix = "tool-palette"
 ), ToolPaletteNativeImpl<UikitViewHandle> {

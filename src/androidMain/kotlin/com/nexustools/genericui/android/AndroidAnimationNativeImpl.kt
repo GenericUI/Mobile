@@ -27,7 +27,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Gracefully falls back to [DefaultAnimationNativeImpl]'s VBlank/virtual clock when running in
  * headless JVM host tests without a main `Looper` or when system animators are disabled.
  */
-class AndroidAnimationNativeImpl(
+internal class AndroidAnimationNativeImpl(
     private val contextProvider: () -> Context? = {
         AndroidViewHandle.activeContext ?: AndroidPreferenceStoreImpl.applicationContext
     }
@@ -198,7 +198,8 @@ class AndroidAnimationNativeImpl(
                 val cancelAction: () -> Unit = {
                     try {
                         animator.cancel()
-                    } catch (_: Throwable) {
+                    } catch (err: IllegalStateException) {
+                        android.util.Log.d("GenericUI", "Animator cancel skipped", err)
                     }
                     if (finished.compareAndSet(false, true)) {
                         onFinished(true)
@@ -305,14 +306,16 @@ class AndroidAnimationNativeImpl(
                     pendingDelayedPost = delayedRunnable
                 }
                 handler.postDelayed(delayedRunnable, delayMs)
-            } catch (_: Throwable) {
+            } catch (err: IllegalStateException) {
+                android.util.Log.w("GenericUI", "Unable to schedule delayed Choreographer frame", err)
             }
         } else if (Looper.myLooper() === mainLooper) {
             postCallback()
         } else {
             try {
                 Handler(mainLooper).post(postCallback)
-            } catch (_: Throwable) {
+            } catch (err: IllegalStateException) {
+                android.util.Log.w("GenericUI", "Unable to post Choreographer frame callback", err)
             }
         }
     }
@@ -332,12 +335,14 @@ class AndroidAnimationNativeImpl(
             if (pending != null) {
                 try {
                     Handler(mainLooper).removeCallbacks(pending)
-                } catch (_: Throwable) {
+                } catch (err: IllegalStateException) {
+                    android.util.Log.d("GenericUI", "Unable to remove pending frame runnable", err)
                 }
             }
             try {
                 Choreographer.getInstance().removeFrameCallback(frameCallback)
-            } catch (_: Throwable) {
+            } catch (err: IllegalStateException) {
+                android.util.Log.d("GenericUI", "Unable to remove Choreographer callback", err)
             }
         }
         if (Looper.myLooper() === mainLooper) {
@@ -345,7 +350,8 @@ class AndroidAnimationNativeImpl(
         } else {
             try {
                 Handler(mainLooper).post(removeAction)
-            } catch (_: Throwable) {
+            } catch (err: IllegalStateException) {
+                android.util.Log.d("GenericUI", "Unable to post Choreographer callback removal", err)
             }
         }
     }

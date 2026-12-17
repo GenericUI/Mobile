@@ -13,7 +13,7 @@ import platform.UIKit.secondarySystemBackgroundColor
  * Native UIKit dock zone implementing [DockAreaNativeImpl], backing edge drawer collapse/slide-over
  * visibility for `DockMobileDrawerPolicy` and horizontal/vertical panel docking.
  */
-class IosDockAreaImpl : IosBaseContainerNativeImpl(
+internal class IosDockAreaImpl : IosBaseContainerNativeImpl(
     nativeWidget = UikitViewHandle(
         UikitFlexContainerView(CGRectMake(0.0, 0.0, 260.0, 260.0)).apply {
             flexDirection = FlexDirection.COLUMN

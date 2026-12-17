@@ -26,6 +26,7 @@ import com.nexustools.genericui.enums.ui.ThemeMode
 import com.nexustools.genericui.event.KeyEvent
 import com.nexustools.genericui.event.PointerDragManager
 import com.nexustools.genericui.event.PointerEvent
+import com.nexustools.genericui.event.PopupMouseCaptureManager
 import com.nexustools.genericui.event.WheelEvent
 import com.nexustools.genericui.geometry.EdgeInsets
 import com.nexustools.genericui.geometry.Rect
@@ -125,16 +126,19 @@ open class AndroidBaseNativeImpl(
 
     protected open fun allowsSystemAestheticStyles(): Boolean {
         if (resolveExplicitStyleEngineMode() == StyleEngineMode.NATIVE) return false
-        return this is AndroidStyledContainerImpl ||
+        if (isInCustomStyleEngineSubtree()) return true
+        if (this is AndroidStyledContainerImpl ||
             this is AndroidStyledComponentImpl ||
             this is AndroidStyledButtonImpl ||
-            this is AndroidStyledTextInputImpl ||
-            AestheticStylePolicy.isExplicitlyStyledTagOrPrefix(componentTagName, componentClassPrefix) ||
-            isCardComponent() ||
-            isToastComponent() ||
-            (this is AndroidTextImpl && nativeWidget.classes.contains("badge")) ||
-            isInCustomStyleEngineSubtree()
+            this is AndroidStyledTextInputImpl
+        ) {
+            return true
+        }
+        if (allowsBootstrapNonControlColor()) return false
+        return AestheticStylePolicy.isExplicitlyStyledTagOrPrefix(componentTagName, componentClassPrefix)
     }
+
+    protected open fun allowsSemanticSurfaceChrome(): Boolean = allowsBootstrapNonControlColor()
 
     protected open fun allowsBackdropBlur(): Boolean =
         this is AndroidStyledContainerImpl ||
@@ -190,7 +194,7 @@ open class AndroidBaseNativeImpl(
             val bsFg = textType?.let { BootstrapColorPalette.resolveColor(it, isDark) }
                 ?: semType?.let {
                     if (styleSnapshot.outline) BootstrapColorPalette.resolveColor(it, isDark)
-                    else BootstrapColorPalette.resolveForegroundOn(it)
+                    else BootstrapColorPalette.resolveForegroundOn(it, isDark)
                 }
             if (bsFg != null && sanitized.textColor == bsFg) {
                 sanitized = sanitized.copy(textColor = null)
@@ -234,7 +238,9 @@ open class AndroidBaseNativeImpl(
     }
 
     protected open fun allowsSystemTypographyStyles(): Boolean =
-        allowsSystemAestheticStyles() || this is AndroidTextImpl || this is AndroidMarkdownViewImpl
+        allowsSystemAestheticStyles() ||
+            (this is AndroidTextImpl && !isBadgeComponent()) ||
+            this is AndroidMarkdownViewImpl
 
     private var tooltipTextValue: String? = null
     protected var preferredSizeValue: Size? = null
@@ -281,12 +287,15 @@ open class AndroidBaseNativeImpl(
     }
 
     protected fun requestSyncAndroidView() {
+        if (!baseInitComplete) return
         if (batchAttachDepth > 0) {
             batchSyncDirty = true
         } else {
             syncAndroidView()
         }
     }
+
+    private var baseInitComplete: Boolean = false
 
     private var lastTouchX: Float = 0f
     private var lastTouchY: Float = 0f
@@ -296,6 +305,9 @@ open class AndroidBaseNativeImpl(
     private var longPressFiredForTouch: Boolean = false
     private var touchListenerAttachedView: View? = null
     private var hoverListenerAttachedView: View? = null
+    private var lastBubbledMotionIdentity: Int = 0
+    private var lastBubbledMotionAction: Int = -1
+    private var lastBubbledMotionTime: Long = -1L
 
     protected var onClickListener: (() -> Unit)? = null
     protected var onDoubleClickListener: (() -> Unit)? = null
@@ -318,6 +330,7 @@ open class AndroidBaseNativeImpl(
     protected open fun shouldApplyBaseBackgroundDrawable(): Boolean = true
 
     init {
+        registerHandleImpl(nativeWidget, this)
         if (initialView == null) {
             AndroidViewHandle.activeContext?.let { ctx ->
                 val resolvedCtx = AndroidViewHandle.resolveThemedUiContext(ctx) ?: ctx
@@ -334,16 +347,18 @@ open class AndroidBaseNativeImpl(
                 }
             }
         }
-        syncNativeBootstrapAppearance()
+        nativeWidget.androidView?.let { registerViewImpl(it, this) }
+        syncBaseBootstrapAppearance(syncView = false)
+        syncBaseLayoutAndViewProperties()
         gestureRecognizer.onLongPress = { x, y ->
             if (!longPressFiredForTouch) {
                 longPressFiredForTouch = true
                 lastTouchX = x
                 lastTouchY = y
-                nativeWidget.attributes["lastContextMenuEvent"] = "$x,$y"
-                onContextMenuListener?.invoke(PointerEvent(x = x, y = y, button = 2))
+                dispatchContextMenu(PointerEvent(x = x, y = y, button = 2))
             }
         }
+        baseInitComplete = true
     }
 
     protected fun ensureOwnAndroidView(context: Context? = AndroidViewHandle.activeContext): View? {
@@ -357,6 +372,7 @@ open class AndroidBaseNativeImpl(
                         null
                     }
                     if (nativeWidget.androidView != null) {
+                        nativeWidget.androidView?.let { registerViewImpl(it, this) }
                         syncNativeBootstrapAppearance()
                         syncAndroidView()
                         nativeWidget.parentHandle?.attachChildHandleOnMainThread(nativeWidget)
@@ -374,6 +390,7 @@ open class AndroidBaseNativeImpl(
                             null
                         }
                         if (nativeWidget.androidView != null) {
+                            nativeWidget.androidView?.let { registerViewImpl(it, this) }
                             syncNativeBootstrapAppearance()
                             syncAndroidView()
                             nativeWidget.parentHandle?.attachChildHandleOnMainThread(nativeWidget)
@@ -434,6 +451,10 @@ open class AndroidBaseNativeImpl(
     }
 
     protected open fun syncNativeBootstrapAppearance() {
+        syncBaseBootstrapAppearance(syncView = true)
+    }
+
+    private fun syncBaseBootstrapAppearance(syncView: Boolean) {
         val normalizedSnapshot = styleSnapshot.copy(type = styleSnapshot.type?.takeIf { it != BootstrapType.NONE })
         val enumClasses = BootstrapClassMapper.toEnumClassSet(normalizedSnapshot).filterNot { it.endsWith("-") }
         nativeWidget.attributes["enumClasses"] = enumClasses.joinToString(" ")
@@ -474,24 +495,14 @@ open class AndroidBaseNativeImpl(
             nativeWidget.attributes["useSystemControlAppearance"] = "true"
             nativeWidget.attributes.remove("bootstrapTintColor")
             AndroidViewHandle.runOnMainThread {
-                try {
-                    nativeWidget.androidView?.backgroundTintList = null
-                } catch (_: Throwable) {
-                }
+                nativeWidget.androidView?.backgroundTintList = null
             }
         } else {
             nativeWidget.attributes["useSystemControlAppearance"] = "false"
             nativeWidget.attributes["bootstrapTintColor"] = tintColor.toHex()
             AndroidViewHandle.runOnMainThread {
                 nativeWidget.androidView?.let { view ->
-                    try {
-                        view.backgroundTintList = ColorStateList.valueOf(tintColor.toArgbInt())
-                    } catch (_: Throwable) {
-                        try {
-                            view.setBackgroundColor(tintColor.toArgbInt())
-                        } catch (_: Throwable) {
-                        }
-                    }
+                    view.backgroundTintList = ColorStateList.valueOf(tintColor.toArgbInt())
                 }
             }
         }
@@ -499,10 +510,7 @@ open class AndroidBaseNativeImpl(
         if (fgColor != null) {
             nativeWidget.attributes["bootstrapForegroundColor"] = fgColor.toHex()
             AndroidViewHandle.runOnMainThread {
-                try {
-                    (nativeWidget.androidView as? TextView)?.setTextColor(fgColor.toArgbInt())
-                } catch (_: Throwable) {
-                }
+                (nativeWidget.androidView as? TextView)?.setTextColor(fgColor.toArgbInt())
             }
         } else {
             nativeWidget.attributes.remove("bootstrapForegroundColor")
@@ -567,20 +575,14 @@ open class AndroidBaseNativeImpl(
             BootstrapVisibility.INVISIBLE -> {
                 nativeWidget.attributes["visibility"] = "INVISIBLE"
                 AndroidViewHandle.runOnMainThread {
-                    try {
-                        nativeWidget.androidView?.visibility = View.INVISIBLE
-                    } catch (_: Throwable) {
-                    }
+                    nativeWidget.androidView?.visibility = View.INVISIBLE
                 }
             }
             BootstrapVisibility.VISIBLE -> {
                 nativeWidget.attributes["visibility"] = "VISIBLE"
                 if (nativeWidget.visible) {
                     AndroidViewHandle.runOnMainThread {
-                        try {
-                            nativeWidget.androidView?.visibility = View.VISIBLE
-                        } catch (_: Throwable) {
-                        }
+                        nativeWidget.androidView?.visibility = View.VISIBLE
                     }
                 }
             }
@@ -624,14 +626,13 @@ open class AndroidBaseNativeImpl(
             }
             nativeWidget.attributes["elevation"] = elev.toString()
             AndroidViewHandle.runOnMainThread {
-                try {
-                    nativeWidget.androidView?.elevation = elev
-                } catch (_: Throwable) {
-                }
+                nativeWidget.androidView?.elevation = elev
             }
         }
 
-        requestSyncAndroidView()
+        if (syncView) {
+            requestSyncAndroidView()
+        }
     }
 
     protected fun isCardComponent(): Boolean =
@@ -646,6 +647,12 @@ open class AndroidBaseNativeImpl(
         componentClassPrefix == "alert" ||
             componentClassPrefix.startsWith("alert ") ||
             nativeWidget.classes.contains("alert")
+
+    protected fun isBadgeComponent(): Boolean =
+        componentClassPrefix == "badge" ||
+            componentClassPrefix.split(' ').any { it.equals("badge", ignoreCase = true) } ||
+            nativeWidget.classes.contains("badge") ||
+            componentTagName.equals("badge", ignoreCase = true)
 
     protected open fun resolveDefaultPaddingPx(): EdgeInsets {
         val raw = nativeWidget.padding
@@ -682,9 +689,8 @@ open class AndroidBaseNativeImpl(
         }
     }
 
-    protected open fun syncAndroidView() {
-        try {
-            val resolveCtx = AndroidViewHandle.resolveDpContext()
+    private fun syncBaseLayoutAndViewProperties() {
+        val resolveCtx = AndroidViewHandle.resolveDpContext()
             val weightAttr = nativeWidget.attributes["data-stack-weight"]
                 ?: nativeWidget.attributes["layoutWeight"]
             val explicitWeight = baseComponentStyle?.flexGrow ?: baseComputedStyle?.flexGrow
@@ -919,8 +925,8 @@ open class AndroidBaseNativeImpl(
             nativeWidget.gapPx = AndroidViewHandle.dpToPx(gapDp)
 
             AndroidViewHandle.runOnMainThread {
-                try {
                     val view = nativeWidget.androidView ?: return@runOnMainThread
+                    registerViewImpl(view, this)
 
                     val targetVisibility = when {
                         !nativeWidget.visible || styleSnapshot.display == DisplayMode.NONE -> View.GONE
@@ -953,6 +959,18 @@ open class AndroidBaseNativeImpl(
                         selfFlex.isWindowRootHost = nativeWidget.isWindowRootHost
                         applyFlexOverflowPolicy(selfFlex)
                     }
+            }
+    }
+
+    private fun applyClickListenerToView(view: View, listener: View.OnClickListener?) {
+        if (view is android.widget.AdapterView<*>) return
+        view.setOnClickListener(listener)
+    }
+
+    protected open fun syncAndroidView() {
+        syncBaseLayoutAndViewProperties()
+        AndroidViewHandle.runOnMainThread {
+                    val view = nativeWidget.androidView ?: return@runOnMainThread
 
                     val effPad = resolveDefaultPaddingPx()
                     val padTarget = nativeWidget.childHostViewGroup ?: view
@@ -963,7 +981,7 @@ open class AndroidBaseNativeImpl(
                     }
 
                     if (nativeWidget.layerPassThrough) {
-                        view.setOnClickListener(null)
+                        applyClickListenerToView(view, null)
                         view.isClickable = false
                         view.setOnLongClickListener(null)
                         view.isLongClickable = false
@@ -974,8 +992,10 @@ open class AndroidBaseNativeImpl(
                         }
                     } else {
                         if (onClickListener != null) {
-                            view.isClickable = true
-                            view.setOnClickListener { dispatchClick() }
+                            if (view !is android.widget.AdapterView<*>) {
+                                view.isClickable = true
+                                view.setOnClickListener { dispatchClick() }
+                            }
                         } else if (this !is AndroidButtonImpl &&
                             this !is AndroidCheckboxImpl &&
                             this !is AndroidSelectImpl &&
@@ -983,7 +1003,7 @@ open class AndroidBaseNativeImpl(
                             this !is AndroidTextInputImpl &&
                             this !is AndroidDropdownImpl
                         ) {
-                            view.setOnClickListener(null)
+                            applyClickListenerToView(view, null)
                             view.isClickable = false
                         }
                         applyContextMenuListenerToView(view)
@@ -1047,11 +1067,7 @@ open class AndroidBaseNativeImpl(
                         view.layoutParams = lp
                         parentVg.requestLayout()
                     }
-                } catch (_: Throwable) {
                 }
-            }
-        } catch (_: Throwable) {
-        }
     }
 
     private fun restoreSavedNativeSurfaceBackground(view: View) {
@@ -1064,51 +1080,65 @@ open class AndroidBaseNativeImpl(
     }
 
     protected open fun applyBaseSurfaceDrawable(view: View) {
-        if (!allowsSystemAestheticStyles()) {
+        val allowAesthetic = allowsSystemAestheticStyles()
+        val allowSemanticChrome = allowsSemanticSurfaceChrome()
+        if (!allowAesthetic && !allowSemanticChrome) {
             restoreSavedNativeSurfaceBackground(view)
             return
         }
         val isDark = AndroidViewHandle.isDarkTheme()
+        val activeTheme = BootstrapColorPalette.activeThemeConfig
+        val themeColors = activeTheme.resolveEffectiveColors(isDark)
         val isCard = isCardComponent()
         val isToast = isToastComponent()
         val isAlert = isAlertComponent()
         val allowBsColor = allowsBootstrapNonControlColor() || isInCustomStyleEngineSubtree()
 
-        val bgType = if (allowBsColor) (styleSnapshot.backgroundType ?: if (isToast || isAlert) styleSnapshot.type else null) else null
-        val explicitBg = customStyleBackgroundColor
-            ?: bgType?.takeIf { it != BootstrapType.NONE }?.let { BootstrapColorPalette.resolveColor(it, isDark) }
+        val bgType = if (allowBsColor) {
+            styleSnapshot.backgroundType?.takeIf { it != BootstrapType.NONE }
+                ?: styleSnapshot.type?.takeIf { it != BootstrapType.NONE }
+        } else {
+            null
+        }
+        val explicitBg = (if (allowAesthetic) customStyleBackgroundColor else null)
+            ?: bgType?.let { BootstrapColorPalette.resolveColor(it, isDark, activeTheme) }
 
         val borderTypeColor = if (allowBsColor) {
             styleSnapshot.borderType?.takeIf { it != BootstrapType.NONE }?.let {
-                BootstrapColorPalette.resolveColor(it, isDark)
+                BootstrapColorPalette.resolveColor(it, isDark, activeTheme)
             }
         } else {
             null
         }
-        val explicitBorderColor = customStyleBorderColor ?: borderTypeColor
+        val explicitBorderColor = (if (allowAesthetic) customStyleBorderColor else null) ?: borderTypeColor
 
         val radiusDp = when {
-            customStyleBorderRadiusPx != null -> customStyleBorderRadiusPx!!
+            allowAesthetic && customStyleBorderRadiusPx != null -> customStyleBorderRadiusPx!!
             styleSnapshot.borderRadius != null -> styleSnapshot.borderRadius!!.radiusPx.toFloat()
             isCard || isToast -> 10f
+            allowSemanticChrome -> 8f
             else -> 0f
         }
 
         val borderWidthDp = when {
-            customStyleBorderWidthPx != null -> customStyleBorderWidthPx!!
+            allowAesthetic && customStyleBorderWidthPx != null -> customStyleBorderWidthPx!!
             styleSnapshot.borderWidth != null -> styleSnapshot.borderWidth!!.widthPx.toFloat()
-            isCard || isToast -> 1f
+            isCard || isToast || isAlert -> 1f
+            borderTypeColor != null -> 1f
             else -> 0f
         }
 
-        if (explicitBg == null && !isCard && !isToast && borderWidthDp <= 0f && radiusDp <= 0f) {
+        val hasSemanticSurface = isCard || isToast || isAlert || allowSemanticChrome
+        if (explicitBg == null && !hasSemanticSurface && borderWidthDp <= 0f && radiusDp <= 0f) {
             restoreSavedNativeSurfaceBackground(view)
             return
         }
 
+        val defaultMaterialSurface = themeColors.surface?.toArgbInt()
+            ?: if (isDark) 0xFF1E222A.toInt() else 0xFFFFFFFF.toInt()
         val fillArgb: Int = when {
             explicitBg != null -> explicitBg.toArgbInt()
-            isCard -> if (isDark) 0xFF1E222A.toInt() else 0xFFFFFFFF.toInt()
+            isCard || isToast -> defaultMaterialSurface
             else -> 0x00000000
         }
 
@@ -1177,6 +1207,18 @@ open class AndroidBaseNativeImpl(
             customStyleBorderRadiusPx =
                 filtered.borderRadius?.topLeft?.resolvePx(resolveCtx)
                     ?: baseComputedStyle?.borderRadius?.topLeft?.resolvePx(resolveCtx)
+            customStyleBackgroundColor?.let {
+                nativeWidget.attributes["backgroundColor"] = it.toCssRgbaString()
+            } ?: nativeWidget.attributes.remove("backgroundColor")
+            customStyleBorderColor?.let {
+                nativeWidget.attributes["borderColor"] = it.toCssRgbaString()
+            } ?: nativeWidget.attributes.remove("borderColor")
+            customStyleBorderWidthPx?.let {
+                nativeWidget.attributes["borderWidthPx"] = it.toString()
+            } ?: nativeWidget.attributes.remove("borderWidthPx")
+            customStyleBorderRadiusPx?.let {
+                nativeWidget.attributes["borderRadiusPx"] = it.toString()
+            } ?: nativeWidget.attributes.remove("borderRadiusPx")
         } else {
             customStyleBackgroundColor = null
             customStyleBorderColor = null
@@ -1306,20 +1348,14 @@ open class AndroidBaseNativeImpl(
             CssVisibility.HIDDEN, CssVisibility.COLLAPSE -> {
                 nativeWidget.attributes["visibility"] = "INVISIBLE"
                 AndroidViewHandle.runOnMainThread {
-                    try {
-                        nativeWidget.androidView?.visibility = View.INVISIBLE
-                    } catch (_: Throwable) {
-                    }
+                    nativeWidget.androidView?.visibility = View.INVISIBLE
                 }
             }
             CssVisibility.VISIBLE -> {
                 nativeWidget.attributes["visibility"] = "VISIBLE"
                 if (nativeWidget.visible) {
                     AndroidViewHandle.runOnMainThread {
-                        try {
-                            nativeWidget.androidView?.visibility = View.VISIBLE
-                        } catch (_: Throwable) {
-                        }
+                        nativeWidget.androidView?.visibility = View.VISIBLE
                     }
                 }
             }
@@ -1461,11 +1497,8 @@ open class AndroidBaseNativeImpl(
             setFocusedState(false)
         }
         AndroidViewHandle.runOnMainThread {
-            try {
-                val view = nativeWidget.androidView ?: return@runOnMainThread
-                applyFocusableStateToView(view, focusable)
-            } catch (_: Throwable) {
-            }
+            val view = nativeWidget.androidView ?: return@runOnMainThread
+            applyFocusableStateToView(view, focusable)
         }
     }
 
@@ -1485,18 +1518,15 @@ open class AndroidBaseNativeImpl(
             return
         }
         AndroidViewHandle.runOnMainThread {
-            try {
-                val target = resolveFocusTargetAndroidView()
-                if (target == null) {
-                    if (coerced) {
-                        pendingFocusSync = true
-                    }
-                    return@runOnMainThread
+            val target = resolveFocusTargetAndroidView()
+            if (target == null) {
+                if (coerced) {
+                    pendingFocusSync = true
                 }
-                pendingFocusSync = false
-                applyAndroidFocusToTarget(target, coerced)
-            } catch (_: Throwable) {
+                return@runOnMainThread
             }
+            pendingFocusSync = false
+            applyAndroidFocusToTarget(target, coerced)
         }
     }
 
@@ -1513,10 +1543,7 @@ open class AndroidBaseNativeImpl(
             cancelNativePropertyTransition("opacity")
         }
         AndroidViewHandle.runOnMainThread {
-            try {
-                nativeWidget.androidView?.alpha = clamped
-            } catch (_: Throwable) {
-            }
+            nativeWidget.androidView?.alpha = clamped
         }
     }
 
@@ -1606,6 +1633,28 @@ open class AndroidBaseNativeImpl(
         } else null
         customStyleFontSizePx = if (allowTypography) filtered.fontSize?.resolvePx(resolveCtx) else null
         customStyleFontWeightNumeric = if (allowTypography) filtered.fontWeightNumeric else null
+        if (allowAesthetic) {
+            customStyleBackgroundColor?.let {
+                nativeWidget.attributes["backgroundColor"] = it.toCssRgbaString()
+            } ?: nativeWidget.attributes.remove("backgroundColor")
+            customStyleBorderColor?.let {
+                nativeWidget.attributes["borderColor"] = it.toCssRgbaString()
+            } ?: nativeWidget.attributes.remove("borderColor")
+            customStyleBorderWidthPx?.let {
+                nativeWidget.attributes["borderWidthPx"] = it.toString()
+            } ?: nativeWidget.attributes.remove("borderWidthPx")
+            customStyleBorderRadiusPx?.let {
+                nativeWidget.attributes["borderRadiusPx"] = it.toString()
+            } ?: nativeWidget.attributes.remove("borderRadiusPx")
+        } else {
+            nativeWidget.attributes.remove("backgroundColor")
+            nativeWidget.attributes.remove("backgroundGradient")
+            nativeWidget.attributes.remove("borderColor")
+            nativeWidget.attributes.remove("borderWidthPx")
+            nativeWidget.attributes.remove("borderRadiusPx")
+            nativeWidget.attributes.remove("boxShadowBlurPx")
+            nativeWidget.attributes.remove("boxShadowColor")
+        }
         applyOpacityInternal(filtered.opacity)
 
         filtered.flexDirection?.let { styleSnapshot = styleSnapshot.copy(flexDirection = it) }
@@ -1787,10 +1836,7 @@ open class AndroidBaseNativeImpl(
                     }
                 }
                 AndroidViewHandle.runOnMainThread {
-                    try {
-                        animatorRef?.cancel()
-                    } catch (_: Throwable) {
-                    }
+                    animatorRef?.cancel()
                     dispatchCompletionOnce()
                 }
             }
@@ -1854,10 +1900,7 @@ open class AndroidBaseNativeImpl(
             }
 
             if (durationMs == 0L && delayMs == 0L) {
-                try {
-                    applyTarget()
-                } catch (_: Throwable) {
-                }
+                applyTarget()
                 synchronized(transitionLock) {
                     if (activePropertyCancelHooks[canonicalKey] === cancelHook) {
                         activePropertyCancelHooks.remove(canonicalKey)
@@ -1951,11 +1994,9 @@ open class AndroidBaseNativeImpl(
                 })
                 animatorRef = createdAnimator
                 createdAnimator.start()
-            } catch (_: Throwable) {
-                try {
-                    applyTarget()
-                } catch (_: Throwable) {
-                }
+            } catch (err: IllegalStateException) {
+                android.util.Log.w("GenericUI", "Property animator start failed, applying target immediately", err)
+                applyTarget()
                 synchronized(transitionLock) {
                     if (activePropertyCancelHooks[canonicalKey] === cancelHook) {
                         activePropertyCancelHooks.remove(canonicalKey)
@@ -2073,31 +2114,30 @@ open class AndroidBaseNativeImpl(
     override fun setOnClick(listener: (() -> Unit)?) {
         onClickListener = listener
         AndroidViewHandle.runOnMainThread {
-            try {
-                val view = nativeWidget.androidView ?: return@runOnMainThread
-                if (nativeWidget.layerPassThrough) {
-                    view.setOnClickListener(null)
-                    view.isClickable = false
-                    view.isLongClickable = false
-                } else if (listener != null) {
+            val view = nativeWidget.androidView ?: return@runOnMainThread
+            if (nativeWidget.layerPassThrough) {
+                applyClickListenerToView(view, null)
+                view.isClickable = false
+                view.isLongClickable = false
+            } else if (listener != null) {
+                if (view !is android.widget.AdapterView<*>) {
                     view.isClickable = true
                     view.setOnClickListener { dispatchClick() }
-                } else {
-                    view.setOnClickListener(null)
-                    if (this !is AndroidButtonImpl &&
-                        this !is AndroidCheckboxImpl &&
-                        this !is AndroidSelectImpl &&
-                        this !is AndroidRangeSliderImpl &&
-                        this !is AndroidTextInputImpl &&
-                        this !is AndroidDropdownImpl
-                    ) {
-                        view.isClickable = false
-                    }
                 }
-                if (!focusableState) {
-                    applyFocusableStateToView(view, false)
+            } else {
+                applyClickListenerToView(view, null)
+                if (this !is AndroidButtonImpl &&
+                    this !is AndroidCheckboxImpl &&
+                    this !is AndroidSelectImpl &&
+                    this !is AndroidRangeSliderImpl &&
+                    this !is AndroidTextInputImpl &&
+                    this !is AndroidDropdownImpl
+                ) {
+                    view.isClickable = false
                 }
-            } catch (_: Throwable) {
+            }
+            if (!focusableState) {
+                applyFocusableStateToView(view, false)
             }
         }
     }
@@ -2110,8 +2150,7 @@ open class AndroidBaseNativeImpl(
             view.setOnLongClickListener {
                 if (!longPressFiredForTouch) {
                     longPressFiredForTouch = true
-                    nativeWidget.attributes["lastContextMenuEvent"] = "$lastTouchX,$lastTouchY"
-                    listener(PointerEvent(x = lastTouchX, y = lastTouchY, button = 2))
+                    dispatchContextMenu(PointerEvent(x = lastTouchX, y = lastTouchY, button = 2))
                 }
                 true
             }
@@ -2133,10 +2172,7 @@ open class AndroidBaseNativeImpl(
         val view = nativeWidget.androidView
         if (view != null) {
             AndroidViewHandle.runOnMainThread {
-                try {
-                    applyContextMenuListenerToView(view)
-                } catch (_: Throwable) {
-                }
+                applyContextMenuListenerToView(view)
             }
         }
     }
@@ -2173,32 +2209,33 @@ open class AndroidBaseNativeImpl(
     }
 
     fun dispatchPointerEnter(event: PointerEvent = PointerEvent()) {
-        onPointerEnterListener?.invoke(event)
+        if (canReceivePointerEvents()) {
+            onPointerEnterListener?.invoke(event)
+        }
     }
 
     fun dispatchPointerLeave(event: PointerEvent = PointerEvent()) {
-        onPointerLeaveListener?.invoke(event)
+        if (canReceivePointerEvents()) {
+            onPointerLeaveListener?.invoke(event)
+        }
     }
 
     private fun ensureHoverListenerAttached(view: View) {
         if (hoverListenerAttachedView === view) return
         hoverListenerAttachedView = view
-        try {
-            view.setOnHoverListener { _, event ->
-                val density = resolveViewDensity(view)
-                val pe = PointerEvent(
-                    x = event.x / density,
-                    y = event.y / density,
-                    screenX = event.rawX / density,
-                    screenY = event.rawY / density
-                )
-                when (event.actionMasked) {
-                    MotionEvent.ACTION_HOVER_ENTER -> onPointerEnterListener?.invoke(pe)
-                    MotionEvent.ACTION_HOVER_EXIT -> onPointerLeaveListener?.invoke(pe)
-                }
-                false
+        view.setOnHoverListener { _, event ->
+            val density = resolveViewDensity(view)
+            val pe = PointerEvent(
+                x = event.x / density,
+                y = event.y / density,
+                screenX = event.rawX / density,
+                screenY = event.rawY / density
+            )
+            when (event.actionMasked) {
+                MotionEvent.ACTION_HOVER_ENTER -> dispatchPointerEnter(pe)
+                MotionEvent.ACTION_HOVER_EXIT -> dispatchPointerLeave(pe)
             }
-        } catch (_: Throwable) {
+            false
         }
     }
 
@@ -2230,74 +2267,299 @@ open class AndroidBaseNativeImpl(
     private fun ensureLayoutSizeListenerAttached(view: View) {
         if (layoutSizeListenerView === view) return
         layoutSizeListenerView = view
-        try {
-            view.addOnLayoutChangeListener { v, left, top, right, bottom, _, _, _, _ ->
-                if (isDisposed || onLayoutSizeChangedListener == null) return@addOnLayoutChangeListener
-                val pxW = right - left
-                val pxH = bottom - top
-                if (pxW <= 0 || pxH <= 0) return@addOnLayoutChangeListener
-                val density = resolveViewDensity(v)
-                val wDp = (pxW / density).roundToInt()
-                val hDp = (pxH / density).roundToInt()
-                if (wDp > 0 && hDp > 0 && (wDp != lastReportedLayoutWidthDp || hDp != lastReportedLayoutHeightDp)) {
-                    lastReportedLayoutWidthDp = wDp
-                    lastReportedLayoutHeightDp = hDp
-                    v.post {
-                        if (isDisposed) return@post
-                        val postedListener = onLayoutSizeChangedListener ?: return@post
-                        if (com.nexustools.genericui.core.GenericUI.activeFactory != null &&
-                            com.nexustools.genericui.threading.GenericUiThreading.isSplitThreadingEnabled &&
-                            !com.nexustools.genericui.threading.GenericUiThreading.isOnLogicThread()
-                        ) {
-                            com.nexustools.genericui.threading.GenericUiThreading.postToLogic {
-                                if (!isDisposed) {
-                                    onLayoutSizeChangedListener?.invoke(wDp, hDp)
-                                }
+        view.addOnLayoutChangeListener { v, left, top, right, bottom, _, _, _, _ ->
+            if (isDisposed || onLayoutSizeChangedListener == null) return@addOnLayoutChangeListener
+            val pxW = right - left
+            val pxH = bottom - top
+            if (pxW <= 0 || pxH <= 0) return@addOnLayoutChangeListener
+            val density = resolveViewDensity(v)
+            val wDp = (pxW / density).roundToInt()
+            val hDp = (pxH / density).roundToInt()
+            if (wDp > 0 && hDp > 0 && (wDp != lastReportedLayoutWidthDp || hDp != lastReportedLayoutHeightDp)) {
+                lastReportedLayoutWidthDp = wDp
+                lastReportedLayoutHeightDp = hDp
+                v.post {
+                    if (isDisposed) return@post
+                    val postedListener = onLayoutSizeChangedListener ?: return@post
+                    if (com.nexustools.genericui.core.GenericUI.activeFactory != null &&
+                        com.nexustools.genericui.threading.GenericUiThreading.isSplitThreadingEnabled &&
+                        !com.nexustools.genericui.threading.GenericUiThreading.isOnLogicThread()
+                    ) {
+                        com.nexustools.genericui.threading.GenericUiThreading.postToLogic {
+                            if (!isDisposed) {
+                                onLayoutSizeChangedListener?.invoke(wDp, hDp)
                             }
-                        } else {
-                            postedListener.invoke(wDp, hDp)
                         }
+                    } else {
+                        postedListener.invoke(wDp, hDp)
                     }
                 }
             }
-        } catch (_: Throwable) {
         }
     }
 
     fun performLongPress(x: Float = 0f, y: Float = 0f): Boolean {
+        if (!canReceivePointerEvents()) return false
         lastTouchX = x
         lastTouchY = y
         longPressFiredForTouch = true
-        val listener = onContextMenuListener ?: return false
-        nativeWidget.attributes["lastContextMenuEvent"] = "$x,$y"
-        listener(PointerEvent(x = x, y = y, button = 2))
-        return true
+        var handled = false
+        bubblePointerEvent(PointerEvent(x = x, y = y, button = 2)) { cur, localEvent ->
+            if (cur.canReceivePointerEvents()) {
+                val listener = cur.onContextMenuListener
+                if (listener != null) {
+                    cur.nativeWidget.attributes["lastContextMenuEvent"] = "${localEvent.x},${localEvent.y}"
+                    listener(localEvent)
+                    handled = true
+                }
+            }
+        }
+        return handled
     }
 
     fun performClick(): Boolean {
-        if (com.nexustools.genericui.event.PopupMouseCaptureManager.interceptClick(lastTouchX, lastTouchY, this)) return false
-        val listener = onClickListener ?: return false
-        listener()
-        return true
+        if (!canReceivePointerEvents()) return false
+        if (PopupMouseCaptureManager.interceptClick(lastTouchX, lastTouchY, this)) return false
+        var handled = false
+        bubbleSimple { cur ->
+            if (cur.canReceivePointerEvents()) {
+                val listener = cur.onClickListener
+                if (listener != null) {
+                    listener()
+                    handled = true
+                }
+            }
+        }
+        return handled
     }
 
     fun dispatchClick() {
-        if (!nativeWidget.enabled) return
-        if (com.nexustools.genericui.event.PopupMouseCaptureManager.interceptClick(lastTouchX, lastTouchY, this)) return
-        onClickListener?.invoke()
+        if (!canReceivePointerEvents()) return
+        if (PopupMouseCaptureManager.interceptClick(lastTouchX, lastTouchY, this)) return
+        bubbleSimple { cur ->
+            if (cur.canReceivePointerEvents()) {
+                cur.onClickListener?.invoke()
+            }
+        }
     }
 
-    fun dispatchContextMenu(event: PointerEvent) {
-        onContextMenuListener?.invoke(event)
+    fun dispatchDoubleClick() {
+        if (!canReceivePointerEvents()) return
+        bubbleSimple { cur ->
+            if (cur.canReceivePointerEvents()) {
+                cur.onDoubleClickListener?.invoke()
+            }
+        }
+    }
+
+    fun dispatchPointerDown(event: PointerEvent = PointerEvent()): Boolean {
+        if (!canReceivePointerEvents()) return event.isPropagationStopped
+        if (PopupMouseCaptureManager.interceptPointerDown(event.x, event.y, this)) {
+            return event.isPropagationStopped
+        }
+        return bubblePointerDown(event)
+    }
+
+    fun dispatchPointerMove(event: PointerEvent = PointerEvent()): Boolean {
+        if (!canReceivePointerEvents()) return event.isPropagationStopped
+        return bubblePointerMove(event)
+    }
+
+    fun dispatchPointerUp(event: PointerEvent = PointerEvent()): Boolean {
+        if (!canReceivePointerEvents()) return event.isPropagationStopped
+        if (PopupMouseCaptureManager.interceptPointerUp(event.x, event.y, this)) {
+            return event.isPropagationStopped
+        }
+        return bubblePointerUp(event)
+    }
+
+    fun dispatchContextMenu(event: PointerEvent = PointerEvent()): Boolean {
+        if (!canReceivePointerEvents()) return event.isPropagationStopped
+        return bubblePointerEvent(event) { cur, localEvent ->
+            if (cur.canReceivePointerEvents()) {
+                val listener = cur.onContextMenuListener
+                if (listener != null) {
+                    cur.nativeWidget.attributes["lastContextMenuEvent"] = "${localEvent.x},${localEvent.y}"
+                    listener(localEvent)
+                }
+            }
+        }
+    }
+
+    fun dispatchWheel(event: WheelEvent): Boolean {
+        if (!canReceivePointerEvents()) return event.isPropagationStopped
+        return bubbleLocalCoordinateEvent(
+            event = event,
+            isStopped = { it.isPropagationStopped },
+            markStopped = { it.stopPropagation() },
+            translate = { ev, dx, dy -> ev.copy(x = ev.x + dx, y = ev.y + dy) }
+        ) { cur, localEvent ->
+            if (cur.canReceivePointerEvents()) {
+                cur.onWheelListener?.invoke(localEvent)
+            }
+        }
+    }
+
+    fun dispatchKeyDown(event: KeyEvent): Boolean {
+        if (!canReceiveKeyEvents()) return event.isPropagationStopped
+        return bubbleKeyEvent(event) { cur, keyEvent ->
+            if (cur.canReceiveKeyEvents()) {
+                cur.onKeyDownListener?.invoke(keyEvent)
+            }
+        }
+    }
+
+    fun dispatchKeyUp(event: KeyEvent): Boolean {
+        if (!canReceiveKeyEvents()) return event.isPropagationStopped
+        return bubbleKeyEvent(event) { cur, keyEvent ->
+            if (cur.canReceiveKeyEvents()) {
+                cur.onKeyUpListener?.invoke(keyEvent)
+            }
+        }
+    }
+
+    private fun bubblePointerDown(event: PointerEvent): Boolean =
+        bubblePointerEvent(event) { cur, localEvent ->
+            if (cur.canReceivePointerEvents()) {
+                cur.onPointerDownListener?.invoke(localEvent)
+            }
+        }
+
+    private fun bubblePointerMove(event: PointerEvent): Boolean =
+        bubblePointerEvent(event) { cur, localEvent ->
+            if (cur.canReceivePointerEvents()) {
+                cur.onPointerMoveListener?.invoke(localEvent)
+            }
+        }
+
+    private fun bubblePointerUp(event: PointerEvent): Boolean =
+        bubblePointerEvent(event) { cur, localEvent ->
+            if (cur.canReceivePointerEvents()) {
+                cur.onPointerUpListener?.invoke(localEvent)
+            }
+        }
+
+    private fun canReceivePointerEvents(): Boolean =
+        nativeWidget.enabled && !nativeWidget.disposed && !nativeWidget.layerPassThrough && !nativeWidget.cssPointerEventsNone
+
+    private fun canReceiveKeyEvents(): Boolean =
+        nativeWidget.enabled && !nativeWidget.disposed
+
+    private fun resolveParentImpl(): AndroidBaseNativeImpl? {
+        var pHandle = nativeWidget.parentHandle
+        while (pHandle != null) {
+            lookupImplByHandle(pHandle)?.let { return it }
+            pHandle = pHandle.parentHandle
+        }
+        var pView = nativeWidget.androidView?.parent
+        while (pView is View) {
+            lookupImplByView(pView)?.let { return it }
+            pView = pView.parent
+        }
+        return null
+    }
+
+    private fun localOffsetInParent(): Pair<Float, Float> {
+        val v = nativeWidget.androidView
+        val density = if (v != null) resolveViewDensity(v) else 1f
+        val ox = v?.left?.takeIf { it != 0 }?.let { it / density } ?: nativeWidget.bounds.x.toFloat()
+        val oy = v?.top?.takeIf { it != 0 }?.let { it / density } ?: nativeWidget.bounds.y.toFloat()
+        return ox to oy
+    }
+
+    private inline fun bubblePointerEvent(
+        event: PointerEvent,
+        invoke: (AndroidBaseNativeImpl, PointerEvent) -> Unit
+    ): Boolean = bubbleLocalCoordinateEvent(
+        event = event,
+        isStopped = { it.isPropagationStopped },
+        markStopped = { it.stopPropagation() },
+        translate = { ev, dx, dy -> ev.copy(x = ev.x + dx, y = ev.y + dy) },
+        invoke = invoke
+    )
+
+    private inline fun <E> bubbleLocalCoordinateEvent(
+        event: E,
+        isStopped: (E) -> Boolean,
+        markStopped: (E) -> Unit,
+        translate: (E, Float, Float) -> E,
+        invoke: (AndroidBaseNativeImpl, E) -> Unit
+    ): Boolean {
+        if (isStopped(event)) return true
+        var dx = 0f
+        var dy = 0f
+        var cur: AndroidBaseNativeImpl? = this
+        while (cur != null) {
+            val localEvent = if (cur === this || (dx == 0f && dy == 0f)) {
+                event
+            } else {
+                translate(event, dx, dy)
+            }
+            invoke(cur, localEvent)
+            if (isStopped(localEvent) || isStopped(event)) {
+                markStopped(event)
+                break
+            }
+            val (ox, oy) = cur.localOffsetInParent()
+            dx += ox
+            dy += oy
+            cur = cur.resolveParentImpl()
+        }
+        return isStopped(event)
+    }
+
+    private inline fun bubbleKeyEvent(
+        event: KeyEvent,
+        invoke: (AndroidBaseNativeImpl, KeyEvent) -> Unit
+    ): Boolean {
+        if (event.isPropagationStopped) return true
+        var cur: AndroidBaseNativeImpl? = this
+        while (cur != null) {
+            invoke(cur, event)
+            if (event.isPropagationStopped) break
+            cur = cur.resolveParentImpl()
+        }
+        return event.isPropagationStopped
+    }
+
+    private inline fun bubbleSimple(
+        invoke: (AndroidBaseNativeImpl) -> Unit
+    ) {
+        var cur: AndroidBaseNativeImpl? = this
+        while (cur != null) {
+            invoke(cur)
+            cur = cur.resolveParentImpl()
+        }
+    }
+
+    private fun wasMotionEventAlreadyBubbled(event: MotionEvent): Boolean {
+        val id = System.identityHashCode(event)
+        return lastBubbledMotionIdentity == id &&
+            lastBubbledMotionAction == event.actionMasked &&
+            lastBubbledMotionTime == event.eventTime
+    }
+
+    private fun markMotionChainBubbled(event: MotionEvent) {
+        val id = System.identityHashCode(event)
+        val action = event.actionMasked
+        val time = event.eventTime
+        var cur: AndroidBaseNativeImpl? = this
+        while (cur != null) {
+            cur.lastBubbledMotionIdentity = id
+            cur.lastBubbledMotionAction = action
+            cur.lastBubbledMotionTime = time
+            cur = cur.resolveParentImpl()
+        }
     }
 
     private fun ensureTouchListenerAttached(view: View) {
         if (touchListenerAttachedView === view) return
         touchListenerAttachedView = view
         var draggingTouchOwnership = false
-        try {
-            view.setOnTouchListener { _, event ->
-                if (nativeWidget.layerPassThrough) return@setOnTouchListener false
+        view.setOnTouchListener { _, event ->
+                if (nativeWidget.layerPassThrough || nativeWidget.cssPointerEventsNone) {
+                    return@setOnTouchListener false
+                }
                 val density = resolveViewDensity(view)
                 val x = event.x / density
                 val y = event.y / density
@@ -2317,17 +2579,21 @@ open class AndroidBaseNativeImpl(
                 )
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
+                        if (wasMotionEventAlreadyBubbled(event)) {
+                            return@setOnTouchListener false
+                        }
                         draggingTouchOwnership = false
                         touchStartX = x
                         touchStartY = y
                         touchDownTimestampMs = eventTime
                         longPressFiredForTouch = false
-                        if (com.nexustools.genericui.event.PopupMouseCaptureManager.interceptPointerDown(screenX, screenY, this)) {
+                        if (PopupMouseCaptureManager.interceptPointerDown(screenX, screenY, this)) {
                             return@setOnTouchListener true
                         }
                         gestureRecognizer.onPointerDown(pointerId, x, y, eventTime)
                         val sessionBefore = PointerDragManager.activeSession
-                        onPointerDownListener?.invoke(pointerEvent)
+                        markMotionChainBubbled(event)
+                        bubblePointerDown(pointerEvent)
                         val sessionAfter = PointerDragManager.activeSession
                         if (sessionAfter != null && sessionAfter.isActive && sessionAfter !== sessionBefore) {
                             draggingTouchOwnership = true
@@ -2336,6 +2602,9 @@ open class AndroidBaseNativeImpl(
                         }
                     }
                     MotionEvent.ACTION_MOVE -> {
+                        if (wasMotionEventAlreadyBubbled(event)) {
+                            return@setOnTouchListener false
+                        }
                         gestureRecognizer.onPointerMove(pointerId, x, y, eventTime)
                         val dist = hypot(x - touchStartX, y - touchStartY)
                         if (!draggingTouchOwnership &&
@@ -2344,8 +2613,7 @@ open class AndroidBaseNativeImpl(
                             (eventTime - touchDownTimestampMs) >= 500L
                         ) {
                             longPressFiredForTouch = true
-                            nativeWidget.attributes["lastContextMenuEvent"] = "$x,$y"
-                            onContextMenuListener?.invoke(
+                            dispatchContextMenu(
                                 PointerEvent(
                                     x = x,
                                     y = y,
@@ -2356,7 +2624,8 @@ open class AndroidBaseNativeImpl(
                                 )
                             )
                         }
-                        onPointerMoveListener?.invoke(pointerEvent)
+                        markMotionChainBubbled(event)
+                        bubblePointerMove(pointerEvent)
                         if (draggingTouchOwnership) {
                             if (PointerDragManager.isDragging) {
                                 return@setOnTouchListener true
@@ -2367,13 +2636,16 @@ open class AndroidBaseNativeImpl(
                         }
                     }
                     MotionEvent.ACTION_UP -> {
+                        if (wasMotionEventAlreadyBubbled(event)) {
+                            return@setOnTouchListener false
+                        }
                         val wasDragOwner = draggingTouchOwnership
                         draggingTouchOwnership = false
                         if (wasDragOwner) {
                             view.parent?.requestDisallowInterceptTouchEvent(false)
                         }
-                        if (com.nexustools.genericui.event.PopupMouseCaptureManager.interceptPointerUp(screenX, screenY, this)) {
-                            com.nexustools.genericui.event.PopupMouseCaptureManager.interceptClick(screenX, screenY, this)
+                        if (PopupMouseCaptureManager.interceptPointerUp(screenX, screenY, this)) {
+                            PopupMouseCaptureManager.interceptClick(screenX, screenY, this)
                             return@setOnTouchListener true
                         }
                         val dist = hypot(x - touchStartX, y - touchStartY)
@@ -2383,8 +2655,7 @@ open class AndroidBaseNativeImpl(
                             (eventTime - touchDownTimestampMs) >= 500L
                         ) {
                             longPressFiredForTouch = true
-                            nativeWidget.attributes["lastContextMenuEvent"] = "$x,$y"
-                            onContextMenuListener?.invoke(
+                            dispatchContextMenu(
                                 PointerEvent(
                                     x = x,
                                     y = y,
@@ -2396,7 +2667,8 @@ open class AndroidBaseNativeImpl(
                             )
                         }
                         gestureRecognizer.onPointerUp(pointerId, x, y, eventTime)
-                        onPointerUpListener?.invoke(pointerEvent)
+                        markMotionChainBubbled(event)
+                        bubblePointerUp(pointerEvent)
                         if (wasDragOwner && PointerDragManager.isDragging) {
                             PointerDragManager.notifyGlobalPointerUp(pointerEvent, coordinatesAreTargetLocal = false)
                         }
@@ -2415,8 +2687,6 @@ open class AndroidBaseNativeImpl(
                 }
                 false
             }
-        } catch (_: Throwable) {
-        }
     }
 
     override fun dispose() {
@@ -2427,6 +2697,44 @@ open class AndroidBaseNativeImpl(
         for (hook in hooks) {
             hook.invoke()
         }
+        unregisterImpl(this)
         nativeWidget.dispose()
+    }
+
+    private companion object {
+        private val registryLock = Any()
+        private val handleToImpl = java.util.WeakHashMap<AndroidViewHandle, java.lang.ref.WeakReference<AndroidBaseNativeImpl>>()
+        private val viewToImpl = java.util.WeakHashMap<View, java.lang.ref.WeakReference<AndroidBaseNativeImpl>>()
+
+        fun registerHandleImpl(handle: AndroidViewHandle, impl: AndroidBaseNativeImpl) {
+            synchronized(registryLock) {
+                handleToImpl[handle] = java.lang.ref.WeakReference(impl)
+            }
+        }
+
+        fun registerViewImpl(view: View, impl: AndroidBaseNativeImpl) {
+            synchronized(registryLock) {
+                viewToImpl[view] = java.lang.ref.WeakReference(impl)
+            }
+        }
+
+        fun unregisterImpl(impl: AndroidBaseNativeImpl) {
+            synchronized(registryLock) {
+                if (handleToImpl[impl.nativeWidget]?.get() === impl) {
+                    handleToImpl.remove(impl.nativeWidget)
+                }
+                impl.nativeWidget.androidView?.let { v ->
+                    if (viewToImpl[v]?.get() === impl) {
+                        viewToImpl.remove(v)
+                    }
+                }
+            }
+        }
+
+        fun lookupImplByHandle(handle: AndroidViewHandle): AndroidBaseNativeImpl? =
+            synchronized(registryLock) { handleToImpl[handle]?.get() }
+
+        fun lookupImplByView(view: View): AndroidBaseNativeImpl? =
+            synchronized(registryLock) { viewToImpl[view]?.get() }
     }
 }

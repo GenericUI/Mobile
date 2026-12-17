@@ -41,8 +41,15 @@ object IosLauncher {
         descriptor: GenericUiAppDescriptor,
         args: Array<String> = emptyArray()
     ): UIViewController {
+        val previousHosted = UikitEnvironment.isExternallyHostedRootViewController
+        UikitEnvironment.isExternallyHostedRootViewController = true
+        UikitEnvironment.registeredKeyWindow = null
         UikitEnvironment.registeredRootViewController = null
-        launch(args, descriptor)
+        try {
+            launch(args, descriptor)
+        } finally {
+            UikitEnvironment.isExternallyHostedRootViewController = previousHosted
+        }
         val controller = UikitEnvironment.registeredRootViewController
             ?: GenericUiRootViewController()
         UikitEnvironment.registeredRootViewController = controller

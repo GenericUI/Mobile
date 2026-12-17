@@ -12,26 +12,33 @@ import com.nexustools.genericui.image.ImageSource
 import com.nexustools.genericui.nativeimpl.tabs.TabNativeImpl
 import com.nexustools.genericui.resources.ResourceID
 import com.nexustools.genericui.resources.ResourceResolver
+import kotlinx.cinterop.useContents
 import kotlinx.coroutines.Job
 import platform.CoreGraphics.CGRectMake
+import platform.CoreGraphics.CGSizeMake
 import platform.UIKit.UIButton
 import platform.UIKit.UIButtonTypeSystem
 import platform.UIKit.UIColor
 import platform.UIKit.UIControlEventTouchUpInside
 import platform.UIKit.UIControlStateNormal
 import platform.UIKit.UIFont
+import platform.UIKit.UIGraphicsBeginImageContextWithOptions
+import platform.UIKit.UIGraphicsEndImageContext
+import platform.UIKit.UIGraphicsGetImageFromCurrentImageContext
 import platform.UIKit.UIImage
 import platform.UIKit.UIImageRenderingMode
+import platform.UIKit.UIImageSymbolConfiguration
 import platform.UIKit.UILabel
 import platform.UIKit.UITextField
 import platform.darwin.dispatch_async
 import platform.darwin.dispatch_get_main_queue
+import kotlin.math.roundToInt
 
 /**
  * Native UIKit tab metadata and fallback header holder for [TabNativeImpl], consumed by
  * [IosTabContainerImpl]'s `UISegmentedControl` without applying custom Bootstrap chip styling.
  */
-class IosTabImpl(
+internal class IosTabImpl(
     val closable: Boolean = false
 ) : IosBaseContainerNativeImpl(
     nativeWidget = UikitViewHandle(
@@ -90,11 +97,21 @@ class IosTabImpl(
     internal fun currentTitle(): String = tabTitle
     internal fun currentIcon(): String? = tabIcon
     internal fun currentIconSizePx(): Int = iconSizePxVal
+    internal fun currentIconPlacement(): TabIconPlacement = iconPlacementVal
     internal fun isTintImageToTheme(): Boolean = tintImageToThemeVal
+    internal fun hasIcon(): Boolean = tabIconRes != null || !tabIcon.isNullOrBlank()
+    internal fun hasCustomHeader(): Boolean = customHeaderImpl != null
     internal fun isDirty(): Boolean = dirtyState
     internal fun isPinned(): Boolean = pinnedState
     internal fun isClosable(): Boolean = closableState
     internal fun currentBadgeText(): String? = badgeTextVal
+
+    private fun resolvedIconDisplayPt(): Int =
+        if (iconPlacementVal == TabIconPlacement.TOP) {
+            (iconSizePxVal / 2).coerceIn(18, 24)
+        } else {
+            (iconSizePxVal / 2).coerceIn(14, 20)
+        }
 
     internal fun resolvedTabUiImage(): UIImage? {
         val base = loadedBaseIconImage
@@ -108,12 +125,45 @@ class IosTabImpl(
         return base.imageWithRenderingMode(mode)
     }
 
+    internal fun resolvedTabBarUiImage(targetPt: Double = 24.0): UIImage? {
+        val base = loadedBaseIconImage
+            ?: (if (tabIconRes == null) UikitGeometryAndColorUtil.systemIconImage(tabIcon) else null)
+            ?: return null
+        val symConfig = UIImageSymbolConfiguration.configurationWithPointSize(targetPt)
+        val configured = base.imageByApplyingSymbolConfiguration(symConfig)
+        if (configured != null) {
+            return configured.imageWithRenderingMode(UIImageRenderingMode.UIImageRenderingModeAlwaysTemplate)
+        }
+        val (bw, bh) = base.size.useContents { width to height }
+        if (bw <= 0.0 || bh <= 0.0) {
+            return base.imageWithRenderingMode(UIImageRenderingMode.UIImageRenderingModeAlwaysTemplate)
+        }
+        val maxDim = maxOf(bw, bh)
+        val sized = if (kotlin.math.abs(maxDim - targetPt) > 2.0) {
+            val scale = targetPt / maxDim
+            val dw = bw * scale
+            val dh = bh * scale
+            val dx = (targetPt - dw) / 2.0
+            val dy = (targetPt - dh) / 2.0
+            UIGraphicsBeginImageContextWithOptions(CGSizeMake(targetPt, targetPt), false, 0.0)
+            try {
+                base.drawInRect(CGRectMake(dx, dy, dw, dh))
+                UIGraphicsGetImageFromCurrentImageContext()
+            } finally {
+                UIGraphicsEndImageContext()
+            } ?: base
+        } else {
+            base
+        }
+        return sized.imageWithRenderingMode(UIImageRenderingMode.UIImageRenderingModeAlwaysTemplate)
+    }
+
     init {
         val host = uiView as UikitFlexContainerView
-        host.addSubview(selectButton)
-        host.addSubview(inlineEditor)
-        host.addSubview(badgeLabel)
-        host.addSubview(closeButton)
+        host.addManagedChild(selectButton)
+        host.addManagedChild(inlineEditor)
+        host.addManagedChild(badgeLabel)
+        host.addManagedChild(closeButton)
 
         selectButton.addTarget(
             target = actionTarget,
@@ -176,7 +226,7 @@ class IosTabImpl(
         }
         if (trimmed.startsWith("memory://", ignoreCase = true)) {
             ImageLoader.resolveMemoryBuffer(trimmed)?.let { buf ->
-                loadedBaseIconImage = UikitGeometryAndColorUtil.imageBufferToUiImage(buf)
+                loadedBaseIconImage = UikitGeometryAndColorUtil.imageBufferToUiImage(buf, UikitEnvironment.mainScreenScale().toDouble())
                 applyResolvedSelectButtonIcon()
                 onTabUpdated?.invoke()
                 return
@@ -184,12 +234,14 @@ class IosTabImpl(
         }
         applyResolvedSelectButtonIcon()
         onTabUpdated?.invoke()
-        val px = iconSizePxVal.coerceIn(12, 32)
+        val scale = UikitEnvironment.mainScreenScale().coerceAtLeast(1f)
+        val pt = resolvedIconDisplayPt()
+        val px = (pt * scale).roundToInt().coerceIn(16, 96)
         activeIconLoadJob = ImageLoader.launchLoad(
             source = ImageSource.fromUrl(trimmed),
             options = ImageDecodeOptions(targetWidth = px, targetHeight = px, antialiasing = true),
             onLoaded = { buf ->
-                val img = UikitGeometryAndColorUtil.imageBufferToUiImage(buf) ?: return@launchLoad
+                val img = UikitGeometryAndColorUtil.imageBufferToUiImage(buf, scale.toDouble()) ?: return@launchLoad
                 dispatch_async(dispatch_get_main_queue()) {
                     if (gen != iconLoadGeneration || isDisposed) return@dispatch_async
                     loadedBaseIconImage = img
@@ -215,12 +267,14 @@ class IosTabImpl(
         }
         applyResolvedSelectButtonIcon()
         onTabUpdated?.invoke()
-        val px = iconSizePxVal.coerceIn(12, 32)
+        val scale = UikitEnvironment.mainScreenScale().coerceAtLeast(1f)
+        val pt = resolvedIconDisplayPt()
+        val px = (pt * scale).roundToInt().coerceIn(16, 96)
         activeIconLoadJob = ImageLoader.launchLoad(
             source = ImageSource.fromResource(resId),
             options = ImageDecodeOptions(targetWidth = px, targetHeight = px, antialiasing = true),
             onLoaded = { buf ->
-                val img = UikitGeometryAndColorUtil.imageBufferToUiImage(buf) ?: return@launchLoad
+                val img = UikitGeometryAndColorUtil.imageBufferToUiImage(buf, scale.toDouble()) ?: return@launchLoad
                 dispatch_async(dispatch_get_main_queue()) {
                     if (gen != iconLoadGeneration || isDisposed) return@dispatch_async
                     loadedBaseIconImage = img
@@ -314,12 +368,15 @@ class IosTabImpl(
     }
 
     override fun setCustomHeaderComponentNative(customImpl: NativeImpl<*>?) {
-        (customHeaderImpl?.nativeWidget as? UikitViewHandle)?.uiView?.removeFromSuperview()
+        val host = uiView as UikitFlexContainerView
+        (customHeaderImpl?.nativeWidget as? UikitViewHandle)?.uiView?.let { oldView ->
+            host.removeManagedChild(oldView)
+        }
         customHeaderImpl = customImpl
         val view = (customImpl?.nativeWidget as? UikitViewHandle)?.uiView
         selectButton.hidden = view != null
         if (view != null) {
-            (uiView as UikitFlexContainerView).insertSubview(view, atIndex = 0L)
+            host.insertManagedChild(view, 0)
         }
     }
 

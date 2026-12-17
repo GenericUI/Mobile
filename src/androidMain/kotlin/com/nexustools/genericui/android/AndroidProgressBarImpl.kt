@@ -8,7 +8,7 @@ import com.nexustools.genericui.nativeimpl.feedback.ProgressBarNativeImpl
 /**
  * Android horizontal `android.widget.ProgressBar` implementation of [ProgressBarNativeImpl].
  */
-class AndroidProgressBarImpl : AndroidBaseNativeImpl("com.google.android.material.progressindicator.LinearProgressIndicator", "progress"), ProgressBarNativeImpl<AndroidViewHandle> {
+internal class AndroidProgressBarImpl : AndroidBaseNativeImpl("com.google.android.material.progressindicator.LinearProgressIndicator", "progress"), ProgressBarNativeImpl<AndroidViewHandle> {
     private var progressValue: Float = 0f
     private var indeterminateFlag: Boolean = false
     private var busyFlag: Boolean = false
@@ -52,18 +52,15 @@ class AndroidProgressBarImpl : AndroidBaseNativeImpl("com.google.android.materia
     override fun syncAndroidView() {
         super.syncAndroidView()
         AndroidViewHandle.runOnMainThread {
-            try {
-                val pb = nativeWidget.androidView as? ProgressBar ?: return@runOnMainThread
-                pb.max = 1000
-                val activeIndeterminate = indeterminateFlag || busyFlag
-                pb.isIndeterminate = activeIndeterminate
-                if (!activeIndeterminate) {
-                    pb.progress = (progressValue * 1000f).toInt().coerceIn(0, 1000)
-                }
-                pb.progressTintList = null
-                pb.indeterminateTintList = null
-            } catch (_: Throwable) {
+            val pb = nativeWidget.androidView as? ProgressBar ?: return@runOnMainThread
+            pb.max = 1000
+            val activeIndeterminate = indeterminateFlag || busyFlag
+            pb.isIndeterminate = activeIndeterminate
+            if (!activeIndeterminate) {
+                pb.progress = (progressValue * 1000f).toInt().coerceIn(0, 1000)
             }
+            pb.progressTintList = null
+            pb.indeterminateTintList = null
         }
     }
 }

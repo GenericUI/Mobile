@@ -15,7 +15,7 @@ import platform.UIKit.UIProgressView
  * Native UIKit `UIProgressView` (plus indeterminate `UIActivityIndicatorView` & optional `UILabel`)
  * implementation of [ProgressBarNativeImpl].
  */
-class IosProgressBarImpl : IosBaseNativeImpl(
+internal class IosProgressBarImpl : IosBaseNativeImpl(
     nativeWidget = UikitViewHandle(
         UikitFlexContainerView(CGRectMake(0.0, 0.0, 240.0, 28.0)).apply {
             flexDirection = FlexDirection.COLUMN
@@ -35,10 +35,10 @@ class IosProgressBarImpl : IosBaseNativeImpl(
 
     init {
         val host = uiView as UikitFlexContainerView
-        host.addSubview(progressView)
+        host.addManagedChild(progressView)
         host.setChildPreferredSize(progressView, 240.0, 6.0)
         activityIndicator.hidden = true
-        host.addSubview(activityIndicator)
+        host.addManagedChild(activityIndicator)
     }
 
     override fun setProgress(progress: Float) {
@@ -66,12 +66,12 @@ class IosProgressBarImpl : IosBaseNativeImpl(
         val host = uiView as UikitFlexContainerView
         val clean = label?.takeIf { it.isNotEmpty() }
         if (clean == null) {
-            captionLabel?.removeFromSuperview()
+            captionLabel?.let { host.removeManagedChild(it) }
             captionLabel = null
         } else {
             val lbl = captionLabel ?: UILabel(frame = CGRectMake(0.0, 0.0, 240.0, 18.0)).apply {
                 font = UIFont.systemFontOfSize(12.0)
-                host.addSubview(this)
+                host.addManagedChild(this)
                 captionLabel = this
             }
             lbl.text = clean

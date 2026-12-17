@@ -22,7 +22,7 @@ import platform.UIKit.labelColor
  * converting Markdown blocks into styled `NSAttributedString` runs while honoring
  * [ComponentStyle] typography overrides.
  */
-class IosMarkdownViewImpl(
+internal class IosMarkdownViewImpl(
     val textView: UITextView = UITextView(frame = CGRectMake(0.0, 0.0, 320.0, 200.0))
 ) : IosBaseNativeImpl(
     nativeWidget = UikitViewHandle(textView),

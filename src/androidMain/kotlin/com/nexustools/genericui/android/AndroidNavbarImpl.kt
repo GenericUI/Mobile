@@ -9,7 +9,7 @@ import com.nexustools.genericui.nativeimpl.navigation.NavbarNativeImpl
  * Android `com.google.android.material.appbar.MaterialToolbar` implementation of [NavbarNativeImpl].
  * Synchronizes directly with [GenericUiFragmentActivity]'s top toolbar when bound.
  */
-class AndroidNavbarImpl : AndroidBaseContainerNativeImpl("com.google.android.material.appbar.MaterialToolbar", "navbar"), NavbarNativeImpl<AndroidViewHandle> {
+internal class AndroidNavbarImpl : AndroidBaseContainerNativeImpl("com.google.android.material.appbar.MaterialToolbar", "navbar"), NavbarNativeImpl<AndroidViewHandle> {
     private val childItems = mutableListOf<NativeImpl<*>>()
     private var brandTitleText: String = ""
     private var brandIconSpec: String? = null

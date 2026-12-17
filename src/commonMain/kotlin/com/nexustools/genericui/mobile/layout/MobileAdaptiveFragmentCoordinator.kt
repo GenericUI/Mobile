@@ -44,7 +44,9 @@ class MobileAdaptiveFragmentCoordinator(
             heightPx = heightPx,
             smallestScreenWidthDp = smallestDp,
             densityScale = safeDensity,
-            themeMode = themeMode
+            themeMode = themeMode,
+            widthDp = widthDp.roundToInt().coerceAtLeast(1),
+            heightDp = heightDp.roundToInt().coerceAtLeast(1)
         )
     }
 

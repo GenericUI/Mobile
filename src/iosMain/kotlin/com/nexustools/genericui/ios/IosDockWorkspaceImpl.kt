@@ -16,7 +16,7 @@ import platform.UIKit.UIView
  * Native UIKit dock workspace arranging peripheral [DockAreaNativeImpl] zones around the
  * central document view while honoring [DockMobileDrawerPolicy] for compact screen widths.
  */
-class IosDockWorkspaceImpl : IosBaseContainerNativeImpl(
+internal class IosDockWorkspaceImpl : IosBaseContainerNativeImpl(
     nativeWidget = UikitViewHandle(
         UikitFlexContainerView(CGRectMake(0.0, 0.0, 390.0, 720.0)).apply {
             flexDirection = FlexDirection.COLUMN
@@ -30,18 +30,22 @@ class IosDockWorkspaceImpl : IosBaseContainerNativeImpl(
     private var drawerPolicy: DockMobileDrawerPolicy = DockMobileDrawerPolicy.AUTO
 
     override fun setCentralDocumentNative(centralImpl: NativeImpl<*>?) {
-        (centralDocImpl?.nativeWidget as? UikitViewHandle)?.uiView?.removeFromSuperview()
+        val host = uiView as UikitFlexContainerView
+        (centralDocImpl?.nativeWidget as? UikitViewHandle)?.uiView?.let { oldView ->
+            host.removeManagedChild(oldView)
+        }
         centralDocImpl = centralImpl
         (centralImpl?.nativeWidget as? UikitViewHandle)?.uiView?.let { docView ->
-            uiView.addSubview(docView)
+            host.addManagedChild(docView)
         }
         layoutDockWorkspace()
     }
 
     override fun attachDockAreaNative(position: DockPosition, areaImpl: DockAreaNativeImpl<*>) {
+        val host = uiView as UikitFlexContainerView
         dockAreas[position] = areaImpl
         (areaImpl.nativeWidget as? UikitViewHandle)?.uiView?.let { areaView ->
-            uiView.addSubview(areaView)
+            host.addManagedChild(areaView)
         }
         layoutDockWorkspace()
     }

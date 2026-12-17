@@ -4,6 +4,7 @@ import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteCursor
 import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteException
 import android.database.sqlite.SQLiteOpenHelper
 import android.database.sqlite.SQLiteStatement
 import android.os.Looper
@@ -20,8 +21,7 @@ import java.io.File
 /**
  * Android implementation of [com.nexustools.genericui.nativeimpl.system.DatabaseNativeImpl]
  * extending [JvmDatabaseBase] with [SQLiteOpenHelper] and `android.database.sqlite.SQLiteDatabase`,
- * executing queries via parameterized [DatabaseQuerySqlTranslator] statements on `Dispatchers.IO` and
- * falling back transparently to [JvmDatabaseBase] in-memory storage during headless JVM host tests.
+ * executing queries via parameterized [DatabaseQuerySqlTranslator] statements on `Dispatchers.IO`.
  */
 class AndroidDatabaseNativeImpl(
     databaseName: String = "GenericUI",
@@ -36,29 +36,29 @@ class AndroidDatabaseNativeImpl(
         try {
             val mainLooper = Looper.getMainLooper()
             mainLooper != null && Thread.currentThread() === mainLooper.thread
-        } catch (_: Throwable) {
+        } catch (_: RuntimeException) {
             false
         }
     }
 ) {
     private var openHelper: AndroidSqliteOpenHelper? = null
     private var sqliteDatabase: SQLiteDatabase? = null
-    private var sqliteUnavailable: Boolean = false
     private val verifiedSchemaTables = HashSet<String>()
 
     override suspend fun defineTable(schema: DatabaseTableSchema): Boolean {
         if (isDisposed) return false
-        super.defineTable(schema)
         val norm = normalizeTableName(schema.tableName)
         val colMap = registerSchemaColumns(norm, schema)
+        schemas[norm] = schema
         return runOnDatabaseIo {
             synchronized(this) {
-                val db = getOrOpenSqliteDatabase() ?: return@runOnDatabaseIo true
+                val db = getOrOpenSqliteDatabase()
                 if (norm !in verifiedSchemaTables) {
                     for (stmt in DatabaseQuerySqlTranslator.buildCreateTableSql(schema)) {
                         executePreparedStatement(db, stmt)
                     }
-                    val existingSanitized = querySqliteTableColumns(db, norm).keys.mapTo(HashSet()) {
+                    val actualCols = querySqliteTableColumns(db, norm)
+                    val existingSanitized = actualCols.keys.mapTo(HashSet()) {
                         DatabaseQuerySqlTranslator.sanitizeIdentifier(it).lowercase()
                     }
                     val missingCols = colMap.filterKeys { colName ->
@@ -66,6 +66,14 @@ class AndroidDatabaseNativeImpl(
                     }
                     if (missingCols.isNotEmpty()) {
                         ensureRecordColumnsExist(db, norm, missingCols)
+                    }
+                    val mergedSanitized = colMap.keys.mapTo(HashSet()) {
+                        DatabaseQuerySqlTranslator.sanitizeIdentifier(it).lowercase()
+                    }
+                    for ((existingName, existingType) in actualCols) {
+                        if (mergedSanitized.add(DatabaseQuerySqlTranslator.sanitizeIdentifier(existingName).lowercase())) {
+                            colMap[existingName] = existingType
+                        }
                     }
                     verifiedSchemaTables.add(norm)
                 }
@@ -76,11 +84,10 @@ class AndroidDatabaseNativeImpl(
 
     override suspend fun putRecord(table: String, record: DatabaseRecord): Boolean {
         if (isDisposed) return false
-        super.putRecord(table, record)
         val norm = normalizeTableName(table)
         return runOnDatabaseIo {
             synchronized(this) {
-                val db = getOrOpenSqliteDatabase() ?: return@runOnDatabaseIo true
+                val db = getOrOpenSqliteDatabase()
                 val (pkCol, enrichedRecord) = enrichRecordForUpsert(norm, record)
                 ensureTableAndColumnsForRecord(db, norm, pkCol, enrichedRecord)
                 val upsertSql = DatabaseQuerySqlTranslator.buildUpsertRecordSql(
@@ -98,7 +105,7 @@ class AndroidDatabaseNativeImpl(
         val norm = normalizeTableName(query.table)
         return runOnDatabaseIo {
             synchronized(this) {
-                val db = getOrOpenSqliteDatabase() ?: return@runOnDatabaseIo queryInMemoryFallback(query)
+                val db = getOrOpenSqliteDatabase()
                 if (!tableExistsInSqlite(db, norm)) {
                     return@runOnDatabaseIo emptyList()
                 }
@@ -114,7 +121,7 @@ class AndroidDatabaseNativeImpl(
         val norm = normalizeTableName(query.table)
         return runOnDatabaseIo {
             synchronized(this) {
-                val db = getOrOpenSqliteDatabase() ?: return@runOnDatabaseIo countInMemoryFallback(query)
+                val db = getOrOpenSqliteDatabase()
                 if (!tableExistsInSqlite(db, norm)) {
                     return@runOnDatabaseIo 0L
                 }
@@ -130,11 +137,10 @@ class AndroidDatabaseNativeImpl(
 
     override suspend fun deleteWhere(query: DatabaseQuery): Int {
         if (isDisposed) return 0
-        val memDeleted = super.deleteWhere(query)
         val norm = normalizeTableName(query.table)
         return runOnDatabaseIo {
             synchronized(this) {
-                val db = getOrOpenSqliteDatabase() ?: return@runOnDatabaseIo memDeleted
+                val db = getOrOpenSqliteDatabase()
                 if (!tableExistsInSqlite(db, norm)) {
                     return@runOnDatabaseIo 0
                 }
@@ -147,44 +153,37 @@ class AndroidDatabaseNativeImpl(
 
     override suspend fun dropTable(table: String): Boolean {
         if (isDisposed) return false
-        val memDropped = super.dropTable(table)
         val norm = normalizeTableName(table)
         return runOnDatabaseIo {
             synchronized(this) {
-                val db = getOrOpenSqliteDatabase() ?: return@runOnDatabaseIo memDropped
+                val db = getOrOpenSqliteDatabase()
                 val existed = tableExistsInSqlite(db, norm)
                 val tableIdent = DatabaseQuerySqlTranslator.quoteIdentifier(norm)
                 db.execSQL("DROP TABLE IF EXISTS $tableIdent")
+                schemas.remove(norm)
                 knownTableColumns.remove(norm)
                 verifiedSchemaTables.remove(norm)
-                existed || memDropped
+                existed
             }
         }
     }
 
     override suspend fun tables(): List<String> {
         if (isDisposed) return emptyList()
-        val baseTables = super.tables()
         return runOnDatabaseIo {
             synchronized(this) {
                 val all = LinkedHashSet<String>()
-                all.addAll(baseTables)
                 all.addAll(knownTableColumns.keys)
                 val db = getOrOpenSqliteDatabase()
-                if (db != null) {
-                    try {
-                        db.rawQuery(
-                            "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'android_%'",
-                            null
-                        ).use { c ->
-                            while (c.moveToNext()) {
-                                val name = c.getString(0)
-                                if (!name.isNullOrEmpty()) {
-                                    all.add(name)
-                                }
-                            }
+                db.rawQuery(
+                    "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'android_%'",
+                    null
+                ).use { c ->
+                    while (c.moveToNext()) {
+                        val name = c.getString(0)
+                        if (!name.isNullOrEmpty()) {
+                            all.add(name)
                         }
-                    } catch (_: Throwable) {
                     }
                 }
                 all.toList()
@@ -203,65 +202,55 @@ class AndroidDatabaseNativeImpl(
             if (helper != null) {
                 try {
                     helper.close()
-                } catch (_: Throwable) {
+                } catch (err: SQLiteException) {
+                    android.util.Log.w("GenericUI", "Error closing SQLiteOpenHelper during dispose", err)
                 }
             }
-            if (db != null) {
+            if (db != null && db.isOpen) {
                 try {
                     db.close()
-                } catch (_: Throwable) {
+                } catch (err: SQLiteException) {
+                    android.util.Log.w("GenericUI", "Error closing SQLiteDatabase during dispose", err)
                 }
             }
         }
     }
 
-    private fun getOrOpenSqliteDatabase(): SQLiteDatabase? {
-        if (sqliteUnavailable) return null
+    private fun getOrOpenSqliteDatabase(): SQLiteDatabase {
         val existing = sqliteDatabase
-        val existingOpen = if (existing != null) {
-            try {
-                existing.isOpen
-            } catch (_: Throwable) {
-                false
-            }
-        } else {
-            false
-        }
-        if (existingOpen) {
+        if (existing != null && existing.isOpen) {
             return existing
         }
-        return try {
-            val trimmedPath = filePath.trim()
-            val ctx = context ?: AndroidPreferenceStoreImpl.applicationContext ?: AndroidViewHandle.activeContext
-            val opened = if (trimmedPath == ":memory:") {
-                if (ctx != null) {
-                    val helper = AndroidSqliteOpenHelper(ctx, null, version.coerceAtLeast(1))
-                    openHelper = helper
-                    helper.writableDatabase
-                } else {
-                    SQLiteDatabase.create(null).also {
-                        it.version = version.coerceAtLeast(1)
-                    }
-                }
+        val trimmedPath = filePath.trim()
+        val ctx = context ?: AndroidPreferenceStoreImpl.applicationContext ?: AndroidViewHandle.activeContext
+        val opened = if (trimmedPath == ":memory:") {
+            if (ctx != null) {
+                val helper = AndroidSqliteOpenHelper(ctx, null, version.coerceAtLeast(1))
+                openHelper = helper
+                helper.writableDatabase
             } else {
-                val dbFile = resolveAndroidDatabaseFile()
-                dbFile.parentFile?.mkdirs()
-                if (ctx != null) {
-                    val helper = AndroidSqliteOpenHelper(ctx, dbFile.absolutePath, version.coerceAtLeast(1))
-                    openHelper = helper
-                    helper.writableDatabase
-                } else {
-                    SQLiteDatabase.openOrCreateDatabase(dbFile, null).also {
-                        it.version = version.coerceAtLeast(1)
+                SQLiteDatabase.create(null).also {
+                    it.version = version.coerceAtLeast(1)
+                }
+            }
+        } else {
+            val dbFile = resolveAndroidDatabaseFile()
+            dbFile.parentFile?.mkdirs()
+            if (ctx != null && ctx.getDatabasePath(dbFile.absolutePath) != null) {
+                val helper = AndroidSqliteOpenHelper(ctx, dbFile.absolutePath, version.coerceAtLeast(1))
+                openHelper = helper
+                helper.writableDatabase
+            } else {
+                SQLiteDatabase.openOrCreateDatabase(dbFile, null).also {
+                    val targetVersion = version.coerceAtLeast(1)
+                    if (it.version != targetVersion) {
+                        it.version = targetVersion
                     }
                 }
             }
-            sqliteDatabase = opened
-            opened
-        } catch (_: Throwable) {
-            sqliteUnavailable = true
-            null
         }
+        sqliteDatabase = opened
+        return opened
     }
 
     private fun resolveAndroidDatabaseFile(): File {
@@ -273,18 +262,8 @@ class AndroidDatabaseNativeImpl(
         val cleanName = databaseName.replace(Regex("[^A-Za-z0-9._-]"), "_").ifEmpty { "GenericUI" }
         val fileName = if (cleanName.endsWith(".db")) cleanName else "$cleanName.db"
         if (ctx != null) {
-            val dbPath = try {
-                ctx.getDatabasePath(fileName)
-            } catch (_: Throwable) {
-                null
-            }
-            if (dbPath != null) return dbPath
-            val filesDir = try {
-                ctx.filesDir
-            } catch (_: Throwable) {
-                null
-            }
-            if (filesDir != null) return File(filesDir, fileName)
+            ctx.getDatabasePath(fileName)?.let { return it }
+            ctx.filesDir?.let { return File(it, fileName) }
         }
         return File(resolveDatabaseFilePath(databaseName, filePath, fallbackFolderName = "genericui_android_db"))
     }
@@ -317,19 +296,16 @@ class AndroidDatabaseNativeImpl(
     ): LinkedHashMap<String, DatabaseColumnType> {
         val cols = LinkedHashMap<String, DatabaseColumnType>()
         val tableIdent = DatabaseQuerySqlTranslator.quoteIdentifier(normTable)
-        try {
-            db.rawQuery("PRAGMA table_info($tableIdent)", null).use { cursor ->
-                val nameIdx = cursor.getColumnIndex("name")
-                val typeIdx = cursor.getColumnIndex("type")
-                while (cursor.moveToNext()) {
-                    val colName = if (nameIdx >= 0) cursor.getString(nameIdx) else null
-                    val typeStr = if (typeIdx >= 0) cursor.getString(typeIdx) else ""
-                    if (!colName.isNullOrEmpty()) {
-                        cols[colName] = mapSqliteAffinityToColumnType(typeStr)
-                    }
+        db.rawQuery("PRAGMA table_info($tableIdent)", null).use { cursor ->
+            val nameIdx = cursor.getColumnIndex("name")
+            val typeIdx = cursor.getColumnIndex("type")
+            while (cursor.moveToNext()) {
+                val colName = if (nameIdx >= 0) cursor.getString(nameIdx) else null
+                val typeStr = if (typeIdx >= 0) cursor.getString(typeIdx) else ""
+                if (!colName.isNullOrEmpty()) {
+                    cols[colName] = mapSqliteAffinityToColumnType(typeStr)
                 }
             }
-        } catch (_: Throwable) {
         }
         return cols
     }
@@ -343,10 +319,7 @@ class AndroidDatabaseNativeImpl(
         for ((colName, colType) in columnsToAdd) {
             val colIdent = DatabaseQuerySqlTranslator.quoteIdentifier(colName)
             val alterSql = "ALTER TABLE $tableIdent ADD COLUMN $colIdent ${colType.sqlAffinity}"
-            try {
-                db.execSQL(alterSql)
-            } catch (_: Throwable) {
-            }
+            db.execSQL(alterSql)
         }
     }
 

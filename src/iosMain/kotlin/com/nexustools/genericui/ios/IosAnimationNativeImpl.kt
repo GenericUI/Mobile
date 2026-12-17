@@ -30,7 +30,7 @@ import platform.objc.sel_registerName
  * Automatically pauses the display link at 0% CPU whenever no VBlank consumers remain active
  * and invalidates it cleanly on [dispose].
  */
-class IosAnimationNativeImpl : DefaultAnimationNativeImpl() {
+internal class IosAnimationNativeImpl : DefaultAnimationNativeImpl() {
 
     private class DisplayLinkTarget(
         var onTick: ((CADisplayLink) -> Unit)? = null

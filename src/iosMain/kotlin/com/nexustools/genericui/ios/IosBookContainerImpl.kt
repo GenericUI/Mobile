@@ -16,7 +16,7 @@ import platform.UIKit.UIPrintInteractionController
  * PDF page bytes via [UIGraphicsPDFRenderer] + [UikitPrintPageRenderer] and invoking AirPrint
  * ([UIPrintInteractionController]) when running inside an active `UIWindow` session.
  */
-class IosBookContainerImpl : IosBaseContainerNativeImpl(
+internal class IosBookContainerImpl : IosBaseContainerNativeImpl(
     nativeWidget = UikitViewHandle(UikitFlexContainerView(CGRectMake(0.0, 0.0, 612.0, 792.0))),
     componentClassPrefix = "book-container"
 ), BookContainerNativeImpl<UikitViewHandle> {

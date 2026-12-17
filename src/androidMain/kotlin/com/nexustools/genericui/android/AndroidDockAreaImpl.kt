@@ -12,7 +12,7 @@ import com.nexustools.genericui.nativeimpl.dock.DockAreaNativeImpl
  * Android View container implementation of [DockAreaNativeImpl], hosting docked [AndroidDockGroupImpl]
  * stacks oriented horizontally (`TOP`/`BOTTOM`) or vertically (`LEFT`/`RIGHT`/`CENTER`/`FLOATING`).
  */
-class AndroidDockAreaImpl : AndroidBaseContainerNativeImpl("android.widget.LinearLayout", "dock-area"), DockAreaNativeImpl<AndroidViewHandle> {
+internal class AndroidDockAreaImpl : AndroidBaseContainerNativeImpl("android.widget.LinearLayout", "dock-area"), DockAreaNativeImpl<AndroidViewHandle> {
     var position: DockPosition = DockPosition.RIGHT
         private set
     private var collapsed: Boolean = false
@@ -57,12 +57,9 @@ class AndroidDockAreaImpl : AndroidBaseContainerNativeImpl("android.widget.Linea
     override fun syncAndroidView() {
         super.syncAndroidView()
         AndroidViewHandle.runOnMainThread {
-            try {
-                areaHostView?.let { host ->
-                    applyDockOrientation(host)
-                    host.visibility = if (collapsed) View.GONE else View.VISIBLE
-                }
-            } catch (_: Throwable) {
+            areaHostView?.let { host ->
+                applyDockOrientation(host)
+                host.visibility = if (collapsed) View.GONE else View.VISIBLE
             }
         }
     }

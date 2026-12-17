@@ -25,7 +25,7 @@ import com.nexustools.genericui.window.TitleBar
  * (icon, title, [TitleBar] instructions, custom [DockHeaderAction] buttons, and collapse toggle)
  * plus a collapsible child body container.
  */
-class AndroidDockPanelImpl : AndroidBaseContainerNativeImpl("android.widget.LinearLayout", "dock-panel"), DockPanelNativeImpl<AndroidViewHandle> {
+internal class AndroidDockPanelImpl : AndroidBaseContainerNativeImpl("android.widget.LinearLayout", "dock-panel"), DockPanelNativeImpl<AndroidViewHandle> {
     private var titleText: String = ""
     private var iconName: String? = null
     private var collapsedState: Boolean = false
@@ -230,109 +230,106 @@ class AndroidDockPanelImpl : AndroidBaseContainerNativeImpl("android.widget.Line
     override fun syncAndroidView() {
         super.syncAndroidView()
         AndroidViewHandle.runOnMainThread {
-            try {
-                val root = rootColumn ?: return@runOnMainThread
-                val ctx = root.context ?: return@runOnMainThread
-                val isDark = AndroidViewHandle.isDarkTheme()
-                val fgColor = if (isDark) 0xFFECEFF4.toInt() else 0xFF1C1B1F.toInt()
-                val tb = titleBarInstructions
+            val root = rootColumn ?: return@runOnMainThread
+            val ctx = root.context ?: return@runOnMainThread
+            val isDark = AndroidViewHandle.isDarkTheme()
+            val fgColor = if (isDark) 0xFFECEFF4.toInt() else 0xFF1C1B1F.toInt()
+            val tb = titleBarInstructions
 
-                tb?.heightPx?.takeIf { it > 0 }?.let { hp ->
-                    headerBar?.minimumHeight = AndroidViewHandle.dpToPx(hp)
-                }
+            tb?.heightPx?.takeIf { it > 0 }?.let { hp ->
+                headerBar?.minimumHeight = AndroidViewHandle.dpToPx(hp)
+            }
 
-                val showTitle = tb?.showWindowTitle != false
-                headerTitleView?.apply {
-                    text = if (showTitle) titleText else ""
-                    visibility = if (showTitle) View.VISIBLE else View.GONE
-                    setTextColor(fgColor)
-                }
+            val showTitle = tb?.showWindowTitle != false
+            headerTitleView?.apply {
+                text = if (showTitle) titleText else ""
+                visibility = if (showTitle) View.VISIBLE else View.GONE
+                setTextColor(fgColor)
+            }
 
-                val showIcon = tb?.showWindowIcon != false
-                headerIconView?.let { iv ->
-                    val src = if (showIcon) (iconName ?: tb?.iconPath) else null
-                    if (!src.isNullOrBlank()) {
-                        val drawable = AndroidImageImpl.resolveDrawable(ctx, src, fgColor)
-                        if (drawable != null) {
-                            iv.setImageDrawable(drawable)
-                            iv.visibility = View.VISIBLE
-                        } else {
-                            iv.visibility = View.GONE
-                        }
+            val showIcon = tb?.showWindowIcon != false
+            headerIconView?.let { iv ->
+                val src = if (showIcon) (iconName ?: tb?.iconPath) else null
+                if (!src.isNullOrBlank()) {
+                    val drawable = AndroidImageImpl.resolveDrawable(ctx, src, fgColor)
+                    if (drawable != null) {
+                        iv.setImageDrawable(drawable)
+                        iv.visibility = View.VISIBLE
                     } else {
                         iv.visibility = View.GONE
                     }
+                } else {
+                    iv.visibility = View.GONE
                 }
+            }
 
-                titleBarLeadingRow?.let { leading ->
-                    leading.removeAllViews()
-                    val comps = tb?.leadingComponents.orEmpty()
-                    for (comp in comps) {
-                        val compImpl = (comp.nativeImpl ?: comp.ensureNativeImpl()) as? AndroidBaseNativeImpl ?: continue
-                        val childView = compImpl.ensureAndroidView(ctx) ?: continue
-                        (childView.parent as? ViewGroup)?.removeView(childView)
-                        leading.addView(childView)
-                    }
-                    leading.visibility = if (leading.childCount > 0) View.VISIBLE else View.GONE
+            titleBarLeadingRow?.let { leading ->
+                leading.removeAllViews()
+                val comps = tb?.leadingComponents.orEmpty()
+                for (comp in comps) {
+                    val compImpl = (comp.nativeImpl ?: comp.ensureNativeImpl()) as? AndroidBaseNativeImpl ?: continue
+                    val childView = compImpl.ensureAndroidView(ctx) ?: continue
+                    (childView.parent as? ViewGroup)?.removeView(childView)
+                    leading.addView(childView)
                 }
+                leading.visibility = if (leading.childCount > 0) View.VISIBLE else View.GONE
+            }
 
-                titleBarCustomRow?.let { custom ->
-                    custom.removeAllViews()
-                    val comps = (tb?.centerComponents.orEmpty() + tb?.trailingComponents.orEmpty())
-                    for (comp in comps) {
-                        val compImpl = (comp.nativeImpl ?: comp.ensureNativeImpl()) as? AndroidBaseNativeImpl ?: continue
-                        val childView = compImpl.ensureAndroidView(ctx) ?: continue
-                        (childView.parent as? ViewGroup)?.removeView(childView)
-                        custom.addView(childView)
-                    }
-                    custom.visibility = if (custom.childCount > 0) View.VISIBLE else View.GONE
+            titleBarCustomRow?.let { custom ->
+                custom.removeAllViews()
+                val comps = (tb?.centerComponents.orEmpty() + tb?.trailingComponents.orEmpty())
+                for (comp in comps) {
+                    val compImpl = (comp.nativeImpl ?: comp.ensureNativeImpl()) as? AndroidBaseNativeImpl ?: continue
+                    val childView = compImpl.ensureAndroidView(ctx) ?: continue
+                    (childView.parent as? ViewGroup)?.removeView(childView)
+                    custom.addView(childView)
                 }
+                custom.visibility = if (custom.childCount > 0) View.VISIBLE else View.GONE
+            }
 
-                collapseToggleButton?.apply {
-                    text = if (collapsedState) "▸" else "▾"
-                    setTextColor(fgColor)
-                }
+            collapseToggleButton?.apply {
+                text = if (collapsedState) "▸" else "▾"
+                setTextColor(fgColor)
+            }
 
-                headerActionsRow?.let { actionsRow ->
-                    actionsRow.removeAllViews()
-                    for (action in headerActions) {
-                        val actionBtn = AppCompatButton(ctx).apply {
-                            text = if (action.iconSvgOrPath != null) "" else action.label
-                            isAllCaps = false
-                            minWidth = AndroidViewHandle.dpToPx(24)
-                            minimumWidth = AndroidViewHandle.dpToPx(24)
-                            minHeight = AndroidViewHandle.dpToPx(24)
-                            minimumHeight = AndroidViewHandle.dpToPx(24)
-                            setBackgroundColor(Color.TRANSPARENT)
-                            setTextColor(fgColor)
-                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                            setPadding(AndroidViewHandle.dpToPx(4), 0, AndroidViewHandle.dpToPx(4), 0)
-                            contentDescription = action.tooltip ?: action.label
-                            ViewCompat.setTooltipText(this, action.tooltip ?: action.label)
-                            action.iconSvgOrPath?.let { iconPath ->
-                                AndroidImageImpl.resolveDrawable(ctx, iconPath, fgColor)?.let { d ->
-                                    val sz = AndroidViewHandle.dpToPx(14)
-                                    d.setBounds(0, 0, sz, sz)
-                                    setCompoundDrawables(d, null, null, null)
-                                }
-                            }
-                            setOnClickListener {
-                                action.onClick()
+            headerActionsRow?.let { actionsRow ->
+                actionsRow.removeAllViews()
+                for (action in headerActions) {
+                    val actionBtn = AppCompatButton(ctx).apply {
+                        text = if (action.iconSvgOrPath != null) "" else action.label
+                        isAllCaps = false
+                        minWidth = AndroidViewHandle.dpToPx(24)
+                        minimumWidth = AndroidViewHandle.dpToPx(24)
+                        minHeight = AndroidViewHandle.dpToPx(24)
+                        minimumHeight = AndroidViewHandle.dpToPx(24)
+                        setBackgroundColor(Color.TRANSPARENT)
+                        setTextColor(fgColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                        setPadding(AndroidViewHandle.dpToPx(4), 0, AndroidViewHandle.dpToPx(4), 0)
+                        contentDescription = action.tooltip ?: action.label
+                        ViewCompat.setTooltipText(this, action.tooltip ?: action.label)
+                        action.iconSvgOrPath?.let { iconPath ->
+                            AndroidImageImpl.resolveDrawable(ctx, iconPath, fgColor)?.let { d ->
+                                val sz = AndroidViewHandle.dpToPx(14)
+                                d.setBounds(0, 0, sz, sz)
+                                setCompoundDrawables(d, null, null, null)
                             }
                         }
-                        actionsRow.addView(
-                            actionBtn,
-                            LinearLayout.LayoutParams(
-                                ViewGroup.LayoutParams.WRAP_CONTENT,
-                                ViewGroup.LayoutParams.WRAP_CONTENT
-                            )
-                        )
+                        setOnClickListener {
+                            action.onClick()
+                        }
                     }
+                    actionsRow.addView(
+                        actionBtn,
+                        LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT
+                        )
+                    )
                 }
-
-                bodyContainer?.visibility = if (collapsedState) View.GONE else View.VISIBLE
-            } catch (_: Throwable) {
             }
+
+            bodyContainer?.visibility = if (collapsedState) View.GONE else View.VISIBLE
         }
     }
 }

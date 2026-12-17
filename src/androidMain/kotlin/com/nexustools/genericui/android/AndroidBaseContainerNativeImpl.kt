@@ -33,8 +33,7 @@ open class AndroidBaseContainerNativeImpl(
                 (childImpl as? AndroidBaseNativeImpl)?.ensureAndroidView(context)
             }
             AndroidViewHandle.runOnMainThread {
-                try {
-                    if (nativeWidget.disposed) return@runOnMainThread
+                if (nativeWidget.disposed) return@runOnMainThread
                     val activeVg = (nativeWidget.childHostViewGroup ?: (nativeWidget.androidView as? ViewGroup))
                         ?: return@runOnMainThread
                     val liveChildren = snapshotChildNativeImpls()
@@ -78,8 +77,6 @@ open class AndroidBaseContainerNativeImpl(
                     }
                     activeVg.requestLayout()
                     activeVg.invalidate()
-                } catch (_: Throwable) {
-                }
             }
         }
         syncAndroidView()
@@ -89,32 +86,29 @@ open class AndroidBaseContainerNativeImpl(
     override fun syncAndroidView() {
         super.syncAndroidView()
         AndroidViewHandle.runOnMainThread {
-            try {
-                val flexView = (nativeWidget.childHostViewGroup ?: nativeWidget.androidView) as? AndroidFlexContainerView
-                if (flexView != null) {
-                    flexView.flexDirection = nativeWidget.flexDirection
-                    flexView.flexWrap = nativeWidget.flexWrap
-                    flexView.alignItems = nativeWidget.alignItems
-                    flexView.justifyContent = nativeWidget.justifyContent
-                    flexView.gapPx = nativeWidget.gapPx
-                    applyFlexOverflowPolicy(flexView)
-                    val listener = nativeWidget.onScrollListener
-                    flexView.onScrollListener = if (listener != null) {
-                        { sxPx, syPx ->
-                            val sxDp = AndroidViewHandle.pxToDp(sxPx)
-                            val syDp = AndroidViewHandle.pxToDp(syPx)
-                            nativeWidget.scrollX = sxDp
-                            nativeWidget.scrollY = syDp
-                            listener(sxDp, syDp)
-                        }
-                    } else {
-                        { sxPx, syPx ->
-                            nativeWidget.scrollX = AndroidViewHandle.pxToDp(sxPx)
-                            nativeWidget.scrollY = AndroidViewHandle.pxToDp(syPx)
-                        }
+            val flexView = (nativeWidget.childHostViewGroup ?: nativeWidget.androidView) as? AndroidFlexContainerView
+            if (flexView != null) {
+                flexView.flexDirection = nativeWidget.flexDirection
+                flexView.flexWrap = nativeWidget.flexWrap
+                flexView.alignItems = nativeWidget.alignItems
+                flexView.justifyContent = nativeWidget.justifyContent
+                flexView.gapPx = nativeWidget.gapPx
+                applyFlexOverflowPolicy(flexView)
+                val listener = nativeWidget.onScrollListener
+                flexView.onScrollListener = if (listener != null) {
+                    { sxPx, syPx ->
+                        val sxDp = AndroidViewHandle.pxToDp(sxPx)
+                        val syDp = AndroidViewHandle.pxToDp(syPx)
+                        nativeWidget.scrollX = sxDp
+                        nativeWidget.scrollY = syDp
+                        listener(sxDp, syDp)
+                    }
+                } else {
+                    { sxPx, syPx ->
+                        nativeWidget.scrollX = AndroidViewHandle.pxToDp(sxPx)
+                        nativeWidget.scrollY = AndroidViewHandle.pxToDp(syPx)
                     }
                 }
-            } catch (_: Throwable) {
             }
         }
     }
@@ -161,10 +155,7 @@ open class AndroidBaseContainerNativeImpl(
         nativeWidget.overflowX = overflowX
         nativeWidget.overflowY = overflowY
         AndroidViewHandle.runOnMainThread {
-            try {
-                (nativeWidget.androidView as? AndroidFlexContainerView)?.setOverflowPolicy(overflowX, overflowY)
-            } catch (_: Throwable) {
-            }
+            (nativeWidget.androidView as? AndroidFlexContainerView)?.setOverflowPolicy(overflowX, overflowY)
         }
     }
 
@@ -180,18 +171,15 @@ open class AndroidBaseContainerNativeImpl(
         nativeWidget.scrollX = targetX
         nativeWidget.scrollY = targetY
         AndroidViewHandle.runOnMainThread {
-            try {
-                val flexView = nativeWidget.androidView as? AndroidFlexContainerView
-                flexView?.setScrollPosition(
-                    AndroidViewHandle.dpToPx(targetX),
-                    AndroidViewHandle.dpToPx(targetY),
-                    smooth
-                )
-                if (flexView != null && flexView.width > 0) {
-                    nativeWidget.scrollX = AndroidViewHandle.pxToDp(flexView.scrollX)
-                    nativeWidget.scrollY = AndroidViewHandle.pxToDp(flexView.scrollY)
-                }
-            } catch (_: Throwable) {
+            val flexView = nativeWidget.androidView as? AndroidFlexContainerView
+            flexView?.setScrollPosition(
+                AndroidViewHandle.dpToPx(targetX),
+                AndroidViewHandle.dpToPx(targetY),
+                smooth
+            )
+            if (flexView != null && flexView.width > 0) {
+                nativeWidget.scrollX = AndroidViewHandle.pxToDp(flexView.scrollX)
+                nativeWidget.scrollY = AndroidViewHandle.pxToDp(flexView.scrollY)
             }
         }
     }
@@ -235,36 +223,30 @@ open class AndroidBaseContainerNativeImpl(
     override fun setOnScroll(listener: ((scrollX: Int, scrollY: Int) -> Unit)?) {
         nativeWidget.onScrollListener = listener
         AndroidViewHandle.runOnMainThread {
-            try {
-                val flexView = nativeWidget.androidView as? AndroidFlexContainerView ?: return@runOnMainThread
-                flexView.onScrollListener = if (listener != null) {
-                    { sxPx, syPx ->
-                        val sxDp = AndroidViewHandle.pxToDp(sxPx)
-                        val syDp = AndroidViewHandle.pxToDp(syPx)
-                        nativeWidget.scrollX = sxDp
-                        nativeWidget.scrollY = syDp
-                        listener(sxDp, syDp)
-                    }
-                } else {
-                    { sxPx, syPx ->
-                        nativeWidget.scrollX = AndroidViewHandle.pxToDp(sxPx)
-                        nativeWidget.scrollY = AndroidViewHandle.pxToDp(syPx)
-                    }
+            val flexView = nativeWidget.androidView as? AndroidFlexContainerView ?: return@runOnMainThread
+            flexView.onScrollListener = if (listener != null) {
+                { sxPx, syPx ->
+                    val sxDp = AndroidViewHandle.pxToDp(sxPx)
+                    val syDp = AndroidViewHandle.pxToDp(syPx)
+                    nativeWidget.scrollX = sxDp
+                    nativeWidget.scrollY = syDp
+                    listener(sxDp, syDp)
                 }
-            } catch (_: Throwable) {
+            } else {
+                { sxPx, syPx ->
+                    nativeWidget.scrollX = AndroidViewHandle.pxToDp(sxPx)
+                    nativeWidget.scrollY = AndroidViewHandle.pxToDp(syPx)
+                }
             }
         }
     }
 
     override fun enableHardwareLayerCache(enabled: Boolean) {
         AndroidViewHandle.runOnMainThread {
-            try {
-                nativeWidget.androidView?.setLayerType(
-                    if (enabled) View.LAYER_TYPE_HARDWARE else View.LAYER_TYPE_NONE,
-                    null
-                )
-            } catch (_: Throwable) {
-            }
+            nativeWidget.androidView?.setLayerType(
+                if (enabled) View.LAYER_TYPE_HARDWARE else View.LAYER_TYPE_NONE,
+                null
+            )
         }
     }
 

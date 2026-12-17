@@ -70,23 +70,20 @@ object AndroidLauncher {
     }
 
     internal fun ensureApplicationConfigured(descriptor: GenericUiAppDescriptor) {
-        try {
-            val app = Application.current
-                ?: (descriptor.applicationFactory?.invoke(null) as? Application)
-                ?: Application(
-                    title = descriptor.windowTitle,
-                    initialThemeColor = descriptor.themeColor
-                )
-            val mode = when (descriptor.themeMode.trim().lowercase()) {
-                "dark" -> ThemeMode.DARK
-                "light" -> ThemeMode.LIGHT
-                else -> ThemeMode.AUTO
-            }
-            app.applyDescriptorThemeDefaults(descriptor.themeConfig, mode, descriptor.themeColor)
-            descriptor.precompiledStyleSheetInstaller?.invoke(app)
-            descriptor.globalStyleSheetResourceId?.let { app.addStyleSheet(it) }
-            descriptor.globalStyleSheetPath?.takeIf { it.isNotBlank() }?.let { app.addStyleSheet(it) }
-        } catch (_: Throwable) {
+        val app = Application.current
+            ?: (descriptor.applicationFactory?.invoke(null) as? Application)
+            ?: Application(
+                title = descriptor.windowTitle,
+                initialThemeColor = descriptor.themeColor
+            )
+        val mode = when (descriptor.themeMode.trim().lowercase()) {
+            "dark" -> ThemeMode.DARK
+            "light" -> ThemeMode.LIGHT
+            else -> ThemeMode.AUTO
         }
+        app.applyDescriptorThemeDefaults(descriptor.themeConfig, mode, descriptor.themeColor)
+        descriptor.precompiledStyleSheetInstaller?.invoke(app)
+        descriptor.globalStyleSheetResourceId?.let { app.addStyleSheet(it) }
+        descriptor.globalStyleSheetPath?.takeIf { it.isNotBlank() }?.let { app.addStyleSheet(it) }
     }
 }

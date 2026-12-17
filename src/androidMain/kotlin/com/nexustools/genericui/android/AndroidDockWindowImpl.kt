@@ -19,7 +19,7 @@ import com.nexustools.genericui.nativeimpl.shell.WindowNativeImpl
 /**
  * Android floating [PopupWindow] utility palette implementation of [DockWindowNativeImpl].
  */
-class AndroidDockWindowImpl : AndroidBaseContainerNativeImpl("android.widget.FrameLayout", "dock-window"), DockWindowNativeImpl<AndroidViewHandle> {
+internal class AndroidDockWindowImpl : AndroidBaseContainerNativeImpl("android.widget.FrameLayout", "dock-window"), DockWindowNativeImpl<AndroidViewHandle> {
     override val isToolModalWindow: Boolean = true
     override val hasTaskbarEntry: Boolean = false
     override val isMinimizable: Boolean = false
@@ -139,7 +139,10 @@ class AndroidDockWindowImpl : AndroidBaseContainerNativeImpl("android.widget.Fra
                     AndroidViewHandle.dpToPx(bounds.width.coerceAtLeast(180)),
                     AndroidViewHandle.dpToPx(bounds.height.coerceAtLeast(120))
                 )
-            } catch (_: Throwable) {
+            } catch (err: IllegalStateException) {
+                android.util.Log.d("GenericUI", "DockWindow update skipped", err)
+            } catch (err: IllegalArgumentException) {
+                android.util.Log.d("GenericUI", "DockWindow window detached during update", err)
             }
         }
     }
@@ -171,7 +174,10 @@ class AndroidDockWindowImpl : AndroidBaseContainerNativeImpl("android.widget.Fra
                     popupWindow = pw
                     pw.showAtLocation(anchor, Gravity.TOP or Gravity.START, xPx, yPx)
                 }
-            } catch (_: Throwable) {
+            } catch (err: android.view.WindowManager.BadTokenException) {
+                android.util.Log.w("GenericUI", "DockWindow token unavailable", err)
+            } catch (err: IllegalStateException) {
+                android.util.Log.w("GenericUI", "Unable to show DockWindow", err)
             }
         }
     }
@@ -179,11 +185,7 @@ class AndroidDockWindowImpl : AndroidBaseContainerNativeImpl("android.widget.Fra
     override fun hideDockWindow() {
         setVisible(false)
         AndroidViewHandle.runOnMainThread {
-            try {
-                popupWindow?.dismiss()
-            } catch (_: Throwable) {
-            }
-            popupWindow = null
+            dismissPopupSafely()
         }
     }
 
@@ -202,12 +204,22 @@ class AndroidDockWindowImpl : AndroidBaseContainerNativeImpl("android.widget.Fra
     }
 
     override fun dispose() {
-        try {
-            popupWindow?.dismiss()
-        } catch (_: Throwable) {
-        }
-        popupWindow = null
+        dismissPopupSafely()
         closeListener = null
         super.dispose()
+    }
+
+    private fun dismissPopupSafely() {
+        val pw = popupWindow
+        popupWindow = null
+        if (pw != null) {
+            try {
+                pw.dismiss()
+            } catch (err: IllegalArgumentException) {
+                android.util.Log.d("GenericUI", "DockWindow already detached during dismiss", err)
+            } catch (err: IllegalStateException) {
+                android.util.Log.d("GenericUI", "DockWindow dismiss skipped", err)
+            }
+        }
     }
 }

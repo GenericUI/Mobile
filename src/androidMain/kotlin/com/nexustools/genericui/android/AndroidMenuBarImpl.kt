@@ -7,7 +7,7 @@ import com.nexustools.genericui.nativeimpl.shell.MenuNativeImpl
 /**
  * Android `ActionMenuView` implementation of [MenuBarNativeImpl].
  */
-class AndroidMenuBarImpl : AndroidBaseContainerNativeImpl("androidx.appcompat.widget.ActionMenuView", "menubar"), MenuBarNativeImpl<AndroidViewHandle> {
+internal class AndroidMenuBarImpl : AndroidBaseContainerNativeImpl("androidx.appcompat.widget.ActionMenuView", "menubar"), MenuBarNativeImpl<AndroidViewHandle> {
     private val childMenus = mutableListOf<NativeImpl<*>>()
 
     val items: List<NativeImpl<*>>

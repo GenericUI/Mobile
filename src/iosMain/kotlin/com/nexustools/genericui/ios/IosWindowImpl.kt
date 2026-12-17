@@ -9,6 +9,7 @@ import com.nexustools.genericui.enums.system.BackendTarget
 import com.nexustools.genericui.enums.ui.ThemeMode
 import com.nexustools.genericui.enums.window.DisplayCutoutMode
 import com.nexustools.genericui.enums.window.WindowState
+import com.nexustools.genericui.event.KeyEvent
 import com.nexustools.genericui.geometry.Rect
 import com.nexustools.genericui.geometry.Size
 import com.nexustools.genericui.ios.UikitGeometryAndColorUtil.toUiColor
@@ -16,6 +17,7 @@ import com.nexustools.genericui.mobile.layout.MobileSafeAreaTracker
 import com.nexustools.genericui.nativeimpl.shell.MenuBarNativeImpl
 import com.nexustools.genericui.nativeimpl.shell.WindowNativeImpl
 import com.nexustools.genericui.style.theme.SystemThemeDetector
+import com.nexustools.genericui.style.theme.ThemeConfig
 import com.nexustools.genericui.window.TitleBar
 import com.nexustools.genericui.window.TitleCapabilities
 import com.nexustools.genericui.window.WindowAspectRatioHelper
@@ -34,6 +36,8 @@ import platform.UIKit.UIWindow
 import platform.UIKit.UIWindowLevelAlert
 import platform.UIKit.UIWindowLevelNormal
 import platform.UIKit.systemBackgroundColor
+import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.min
 
 /**
@@ -73,9 +77,12 @@ open class IosWindowImpl(
     private var attachedNavBarImpl: NativeImpl<*>? = null
     private var attachedBottomNavImpl: NativeImpl<*>? = null
     private var resizeListener: ((WindowConfiguration) -> Unit)? = null
+    private var hasDispatchedInitialViewport: Boolean = false
     private var focusListener: ((Boolean) -> Unit)? = null
     private var closeListener: (() -> Boolean)? = null
+    private var shortcutKeyDownListener: ((KeyEvent) -> Boolean)? = null
     private var windowFocusedState: Boolean = false
+    protected var externallyHosted: Boolean = false
     private var fullscreenOverlayView: UIView? = null
     private var fullscreenOriginalSuperview: UIView? = null
     private var fullscreenOriginalIndex: Int = -1
@@ -89,15 +96,19 @@ open class IosWindowImpl(
         contentHostView.isWindowRootHost = true
         rootViewController.hostView.addSubview(navigationBar)
         rootViewController.hostView.addSubview(contentHostView)
-        rootViewController.view.backgroundColor = defaultSystemBackgroundColor()
+        refreshWindowBackgroundColor()
 
         rootViewController.onLayoutSubviews = { layoutWindowRegions() }
         rootViewController.onViewportResized = { w, h -> handleViewportResized(w, h) }
+        rootViewController.onTraitCollectionChanged = { refreshWindowBackgroundColor() }
         rootViewController.onKeyDown = { key -> onKeyDownListener?.invoke(key) }
         rootViewController.onKeyUp = { key -> onKeyUpListener?.invoke(key) }
+        rootViewController.onShortcutKeyDown = { key -> shortcutKeyDownListener?.invoke(key) ?: false }
     }
 
     override fun contentContainerView(): UIView = contentHostView
+
+    override fun resolveTargetFlexContainerView(): UikitFlexContainerView? = contentHostView
 
     override val supportsCustomTitleBar: Boolean get() = false
     override val supportsEmbeddedMenuBarInTitleBar: Boolean get() = false
@@ -161,11 +172,14 @@ open class IosWindowImpl(
     }
 
     override fun setWindowSize(size: Size) {
+        if ((externallyHosted || UikitEnvironment.isExternallyHostedRootViewController) && !supportsMultiWindow) return
         val clamped = clampWindowSizeForState(size)
         applyResolvedWindowSize(clamped, notifyResize = true)
     }
 
     override fun getWindowSize(): Size = windowSize
+
+    override fun getCurrentWindowConfiguration(): WindowConfiguration = buildWindowConfiguration()
 
     override fun getMinWindowSize(): Size? = minWindowSize
 
@@ -269,12 +283,21 @@ open class IosWindowImpl(
         if (prevView != null) {
             val origParent = fullscreenOriginalSuperview
             prevView.removeFromSuperview()
-            if (origParent != null && origParent !== prevView) {
-                val subCount = origParent.subviews.size
-                if (fullscreenOriginalIndex in 0..subCount) {
-                    origParent.insertSubview(prevView, atIndex = fullscreenOriginalIndex.toLong())
+            if (origParent != null && !sameObjCObject(origParent, prevView)) {
+                if (origParent is UikitFlexContainerView) {
+                    val managedCount = origParent.managedChildren().size
+                    if (fullscreenOriginalIndex in 0..managedCount) {
+                        origParent.insertManagedChild(prevView, fullscreenOriginalIndex)
+                    } else {
+                        origParent.addManagedChild(prevView)
+                    }
                 } else {
-                    origParent.addSubview(prevView)
+                    val subCount = origParent.subviews.size
+                    if (fullscreenOriginalIndex in 0..subCount) {
+                        origParent.insertSubview(prevView, atIndex = fullscreenOriginalIndex.toLong())
+                    } else {
+                        origParent.addSubview(prevView)
+                    }
                 }
             }
             fullscreenOverlayView = null
@@ -284,10 +307,16 @@ open class IosWindowImpl(
         fullscreenElement = elementImpl
         if (elementImpl != null && elementImpl !== this) {
             val view = (elementImpl.nativeWidget as? UikitViewHandle)?.uiView
-            if (view != null && view !== rootViewController.hostView && view !== contentHostView) {
+            if (view != null && !sameObjCObject(view, rootViewController.hostView) && !sameObjCObject(view, contentHostView)) {
                 val origSuper = view.superview
                 fullscreenOriginalSuperview = origSuper
-                fullscreenOriginalIndex = origSuper?.subviews?.indexOf(view) ?: -1
+                fullscreenOriginalIndex = if (origSuper is UikitFlexContainerView) {
+                    val idx = origSuper.managedChildren().indexOfFirst { sameObjCObject(it, view) }
+                    origSuper.removeManagedChild(view)
+                    idx
+                } else {
+                    origSuper?.subviews?.indexOf(view) ?: -1
+                }
                 view.setFrame(rootViewController.hostView.bounds)
                 rootViewController.hostView.addSubview(view)
                 fullscreenOverlayView = view
@@ -342,7 +371,48 @@ open class IosWindowImpl(
         layoutWindowRegions()
     }
 
+    protected fun markWindowFocusedIfNeeded() {
+        if (!windowFocusedState) {
+            windowFocusedState = true
+            focusListener?.invoke(true)
+        }
+    }
+
+    protected fun updateWindowSizeFromLoadedHostViewIfPositive() {
+        if (rootViewController.viewIfLoaded != null) {
+            val (w, h) = rootViewController.hostView.bounds.useContents {
+                size.width.toInt() to size.height.toInt()
+            }
+            if (w > 0 && h > 0) {
+                windowSize = Size(w, h)
+            }
+        }
+    }
+
+    protected fun dispatchInitialViewportIfNeeded() {
+        if (!hasDispatchedInitialViewport) {
+            resizeListener?.let { listener ->
+                hasDispatchedInitialViewport = true
+                listener.invoke(buildWindowConfiguration())
+            }
+        }
+    }
+
     override fun showWindow() {
+        if (externallyHosted || UikitEnvironment.isExternallyHostedRootViewController) {
+            externallyHosted = true
+            UikitEnvironment.registeredRootViewController = rootViewController
+            rootViewController.viewIfLoaded?.window?.let { hostWin ->
+                uiWindow = hostWin
+                UikitEnvironment.registeredKeyWindow = hostWin
+            }
+            updateWindowSizeFromLoadedHostViewIfPositive()
+            markWindowFocusedIfNeeded()
+            refreshWindowBackgroundColor()
+            layoutWindowRegions()
+            dispatchInitialViewportIfNeeded()
+            return
+        }
         if (uiWindow == null) {
             val win = UIWindow(frame = CGRectMake(0.0, 0.0, windowSize.width.toDouble(), windowSize.height.toDouble()))
             win.rootViewController = rootViewController
@@ -356,10 +426,8 @@ open class IosWindowImpl(
         } else {
             uiWindow?.hidden = false
         }
-        if (!windowFocusedState) {
-            windowFocusedState = true
-            focusListener?.invoke(true)
-        }
+        markWindowFocusedIfNeeded()
+        refreshWindowBackgroundColor()
         layoutWindowRegions()
     }
 
@@ -370,21 +438,27 @@ open class IosWindowImpl(
             focusListener?.invoke(false)
         }
         uiWindow?.hidden = true
-        if (UikitEnvironment.registeredKeyWindow === uiWindow) {
+        if (sameObjCObject(UikitEnvironment.registeredKeyWindow, uiWindow)) {
             UikitEnvironment.registeredKeyWindow = null
         }
     }
 
     override fun bringToFront() {
+        if (externallyHosted || UikitEnvironment.isExternallyHostedRootViewController) {
+            externallyHosted = true
+            rootViewController.viewIfLoaded?.window?.let { hostWin ->
+                uiWindow = hostWin
+                UikitEnvironment.registeredKeyWindow = hostWin
+            }
+            markWindowFocusedIfNeeded()
+            return
+        }
         if (UikitEnvironment.hasHostedUiApplication()) {
             uiWindow?.makeKeyAndVisible()
         } else {
             uiWindow?.hidden = false
         }
-        if (!windowFocusedState) {
-            windowFocusedState = true
-            focusListener?.invoke(true)
-        }
+        markWindowFocusedIfNeeded()
     }
 
     override fun setOnWindowResize(listener: ((WindowConfiguration) -> Unit)?) {
@@ -399,6 +473,13 @@ open class IosWindowImpl(
         closeListener = listener
     }
 
+    override fun setOnShortcutKeyDown(listener: ((KeyEvent) -> Boolean)?) {
+        shortcutKeyDownListener = listener
+    }
+
+    fun dispatchShortcutKeyDown(event: KeyEvent): Boolean =
+        shortcutKeyDownListener?.invoke(event) ?: false
+
     protected open fun updateNavigationChromeVisibility() {
         val caps = getTitleCapabilities()
         val hasTitleBar = activeTitleBar != null
@@ -412,32 +493,92 @@ open class IosWindowImpl(
         val hostBounds = rootViewController.hostView.bounds
         val totalW = hostBounds.useContents { size.width }.takeIf { it > 0.0 } ?: windowSize.width.toDouble()
         val totalH = hostBounds.useContents { size.height }.takeIf { it > 0.0 } ?: windowSize.height.toDouble()
-        val safeInsets = safeAreaTracker.combinedSafeInsets
-        var topCursor = safeInsets.top.toDouble()
-        var bottomCursor = totalH - safeInsets.bottom.toDouble()
+        val systemTop = max(safeAreaTracker.systemBarInsets.top, safeAreaTracker.displayCutoutInsets.top).toDouble()
+        val systemBottom = max(safeAreaTracker.systemBarInsets.bottom, safeAreaTracker.displayCutoutInsets.bottom).toDouble()
+        val systemLeft = max(safeAreaTracker.systemBarInsets.left, safeAreaTracker.displayCutoutInsets.left).toDouble()
+        val systemRight = max(safeAreaTracker.systemBarInsets.right, safeAreaTracker.displayCutoutInsets.right).toDouble()
+        val imeBottom = safeAreaTracker.imeKeyboardInsets.bottom.toDouble()
+        val leftCursor = systemLeft
+        val availW = (totalW - systemLeft - systemRight).coerceAtLeast(0.0)
+        var topCursor = systemTop
+        var bottomCursor = totalH - max(systemBottom, imeBottom)
+        var topChromeH = 0.0
+        var bottomChromeH = 0.0
+
+        val navBarView = (attachedNavBarImpl?.nativeWidget as? UikitViewHandle)?.uiView
+        val bottomBarView = (attachedBottomNavImpl?.nativeWidget as? UikitViewHandle)?.uiView
 
         if (!navigationBar.hidden) {
             val navH = activeTitleBar?.heightPx?.toDouble() ?: 44.0
-            navigationBar.setFrame(CGRectMake(0.0, topCursor, totalW, navH))
+            navigationBar.setFrame(CGRectMake(leftCursor, topCursor, availW, navH))
             topCursor += navH
+            topChromeH += navH
         }
-        (attachedNavBarImpl?.nativeWidget as? UikitViewHandle)?.uiView?.let { navView ->
+        navBarView?.let { navView ->
             if (!navView.hidden) {
                 val navH = 52.0
-                navView.setFrame(CGRectMake(0.0, topCursor, totalW, navH))
+                navView.setFrame(CGRectMake(leftCursor, topCursor, availW, navH))
                 topCursor += navH
+                topChromeH += navH
             }
         }
-        (attachedBottomNavImpl?.nativeWidget as? UikitViewHandle)?.uiView?.let { bottomView ->
+        bottomBarView?.let { bottomView ->
             if (!bottomView.hidden) {
                 val barH = 56.0
-                bottomView.setFrame(CGRectMake(0.0, (bottomCursor - barH).coerceAtLeast(topCursor), totalW, barH))
+                bottomView.setFrame(CGRectMake(leftCursor, (bottomCursor - barH).coerceAtLeast(topCursor), availW, barH))
                 bottomCursor = (bottomCursor - barH).coerceAtLeast(topCursor)
+                bottomChromeH += barH
             }
         }
-        val bodyH = (bottomCursor - topCursor).coerceAtLeast(0.0)
-        contentHostView.setFrame(CGRectMake(0.0, topCursor, totalW, bodyH))
-        fullscreenOverlayView?.setFrame(CGRectMake(0.0, 0.0, totalW, totalH))
+
+        if (UikitEnvironment.supportsLiquidGlassEffect()) {
+            val contentBottomCrop = if (imeBottom > 0.0) max(systemBottom, imeBottom) else 0.0
+            val fullBodyH = (totalH - contentBottomCrop).coerceAtLeast(0.0)
+            val overlayTopPt = systemTop + topChromeH
+            val overlayBottomPt = (if (imeBottom > 0.0) 0.0 else systemBottom) + bottomChromeH
+            val prevMeta = UikitViewLayoutRegistry.get(contentHostView)
+            if (abs(prevMeta.inheritedGlassOverlayTopPt - overlayTopPt) > 0.25 ||
+                abs(prevMeta.inheritedGlassOverlayBottomPt - overlayBottomPt) > 0.25 ||
+                prevMeta.inheritedGlassOverlayLeftPt != 0.0 ||
+                prevMeta.inheritedGlassOverlayRightPt != 0.0
+            ) {
+                UikitViewLayoutRegistry.update(contentHostView) {
+                    it.copy(
+                        inheritedGlassOverlayTopPt = overlayTopPt,
+                        inheritedGlassOverlayBottomPt = overlayBottomPt,
+                        inheritedGlassOverlayLeftPt = 0.0,
+                        inheritedGlassOverlayRightPt = 0.0
+                    )
+                }
+            }
+            contentHostView.setFrame(CGRectMake(leftCursor, 0.0, availW, fullBodyH))
+            if (!navigationBar.hidden) rootViewController.hostView.bringSubviewToFront(navigationBar)
+            if (navBarView != null && !navBarView.hidden) rootViewController.hostView.bringSubviewToFront(navBarView)
+            if (bottomBarView != null && !bottomBarView.hidden) rootViewController.hostView.bringSubviewToFront(bottomBarView)
+        } else {
+            val prevMeta = UikitViewLayoutRegistry.get(contentHostView)
+            if (prevMeta.inheritedGlassOverlayTopPt != 0.0 ||
+                prevMeta.inheritedGlassOverlayBottomPt != 0.0 ||
+                prevMeta.inheritedGlassOverlayLeftPt != 0.0 ||
+                prevMeta.inheritedGlassOverlayRightPt != 0.0
+            ) {
+                UikitViewLayoutRegistry.update(contentHostView) {
+                    it.copy(
+                        inheritedGlassOverlayTopPt = 0.0,
+                        inheritedGlassOverlayBottomPt = 0.0,
+                        inheritedGlassOverlayLeftPt = 0.0,
+                        inheritedGlassOverlayRightPt = 0.0
+                    )
+                }
+            }
+            val bodyH = (bottomCursor - topCursor).coerceAtLeast(0.0)
+            contentHostView.setFrame(CGRectMake(leftCursor, topCursor, availW, bodyH))
+        }
+        contentHostView.setNeedsLayout()
+        fullscreenOverlayView?.let { ov ->
+            ov.setFrame(CGRectMake(0.0, 0.0, totalW, totalH))
+            rootViewController.hostView.bringSubviewToFront(ov)
+        }
     }
 
     protected open fun handleViewportResized(widthPt: Int, heightPt: Int) {
@@ -455,14 +596,18 @@ open class IosWindowImpl(
         } else {
             clampWindowSizeForState(requested)
         }
-        if (clamped.width != windowSize.width || clamped.height != windowSize.height) {
+        val sizeChanged = clamped.width != windowSize.width || clamped.height != windowSize.height
+        if (sizeChanged || !hasDispatchedInitialViewport) {
             windowSize = clamped
             if (clamped != requested) {
                 uiWindow?.setFrame(CGRectMake(0.0, 0.0, clamped.width.toDouble(), clamped.height.toDouble()))
                 rootViewController.hostView.setFrame(CGRectMake(0.0, 0.0, clamped.width.toDouble(), clamped.height.toDouble()))
             }
             layoutWindowRegions()
-            resizeListener?.invoke(buildWindowConfiguration())
+            resizeListener?.let { listener ->
+                hasDispatchedInitialViewport = true
+                listener.invoke(buildWindowConfiguration())
+            }
         }
     }
 
@@ -477,7 +622,9 @@ open class IosWindowImpl(
             densityScale = scale,
             themeMode = theme,
             windowState = windowState,
-            isFullscreen = fullscreen
+            isFullscreen = fullscreen,
+            widthDp = windowSize.width,
+            heightDp = windowSize.height
         )
     }
 
@@ -485,6 +632,14 @@ open class IosWindowImpl(
         UikitEnvironment.mainScreenBounds().useContents {
             Size(size.width.toInt().coerceAtLeast(320), size.height.toInt().coerceAtLeast(480))
         }
+
+    internal fun refreshWindowBackgroundColor() {
+        val appInstance = IosApplicationImpl.activeInstance
+        val activeConfig = appInstance?.getThemeConfig()?.takeIf { it != ThemeConfig.DEFAULT }
+        val isDark = UikitEnvironment.detectSystemThemeMode() == ThemeMode.DARK
+        val configuredBg = activeConfig?.resolveEffectiveColors(isDark)?.background?.toUiColor()
+        rootViewController.view.backgroundColor = configuredBg ?: defaultSystemBackgroundColor()
+    }
 
     private fun defaultSystemBackgroundColor(): UIColor =
         if (SystemThemeDetector.detectSystemTheme() == ThemeMode.DARK) {

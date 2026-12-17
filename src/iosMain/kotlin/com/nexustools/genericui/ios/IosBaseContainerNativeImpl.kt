@@ -54,15 +54,40 @@ open class IosBaseContainerNativeImpl(
     }
 
     override fun syncOverflowPolicy(overflowX: OverflowBehavior, overflowY: OverflowBehavior) {
+        syncOverflowPolicy(overflowX, overflowY, isImplicitDefault = false)
+    }
+
+    override fun syncOverflowPolicy(
+        overflowX: OverflowBehavior,
+        overflowY: OverflowBehavior,
+        isImplicitDefault: Boolean
+    ) {
         this.overflowX = overflowX
         this.overflowY = overflowY
         this.overflowBehavior = if (overflowY != OverflowBehavior.VISIBLE) overflowY else overflowX
+        val suppressImplicitClip = isImplicitDefault && !allowsAestheticStyleSkinning
         val flex = uiView as? UikitFlexContainerView
         if (flex != null) {
-            flex.setOverflowPolicy(overflowX, overflowY)
+            flex.setOverflowPolicy(overflowX, overflowY, suppressImplicitClip = suppressImplicitClip)
         } else {
-            uiView.clipsToBounds = overflowX != OverflowBehavior.VISIBLE || overflowY != OverflowBehavior.VISIBLE
+            uiView.clipsToBounds = if (suppressImplicitClip) {
+                false
+            } else {
+                overflowX != OverflowBehavior.VISIBLE || overflowY != OverflowBehavior.VISIBLE
+            }
         }
+    }
+
+    override fun applyOverflowAxesInternal(x: OverflowBehavior, y: OverflowBehavior) {
+        syncOverflowPolicy(x, y, isImplicitDefault = false)
+    }
+
+    override fun applyOverflowAxesInternal(
+        x: OverflowBehavior,
+        y: OverflowBehavior,
+        isImplicitDefault: Boolean
+    ) {
+        syncOverflowPolicy(x, y, isImplicitDefault = isImplicitDefault)
     }
 
     override fun setScrollPosition(x: Int, y: Int, smooth: Boolean) {
@@ -114,40 +139,68 @@ open class IosBaseContainerNativeImpl(
 
     override fun addChildNative(childImpl: NativeImpl<*>, index: Int) {
         val handle = childImpl.nativeWidget as? UikitViewHandle ?: return
+        val container = contentContainerView()
+        val flex = container as? UikitFlexContainerView
         if (childImpls.contains(childImpl)) {
             childImpls.remove(childImpl)
-            handle.uiView.removeFromSuperview()
+            if (flex != null) {
+                flex.removeManagedChild(handle.uiView)
+            } else {
+                handle.uiView.removeFromSuperview()
+            }
         }
         val clampedIndex = if (index < 0 || index > childImpls.size) childImpls.size else index
         childImpls.add(clampedIndex, childImpl)
-        val container = contentContainerView()
-        container.insertSubview(handle.uiView, atIndex = clampedIndex.toLong())
+        if (flex != null) {
+            flex.insertManagedChild(handle.uiView, clampedIndex)
+        } else {
+            container.insertSubview(handle.uiView, atIndex = clampedIndex.toLong())
+        }
         if (batchDepth == 0) {
-            container.setNeedsLayout()
+            invalidateUikitLayoutHierarchy(container)
         }
     }
 
     override fun removeChildNative(childImpl: NativeImpl<*>) {
         childImpls.remove(childImpl)
         val handle = childImpl.nativeWidget as? UikitViewHandle ?: return
-        handle.uiView.removeFromSuperview()
+        val container = contentContainerView()
+        val flex = container as? UikitFlexContainerView
+        if (flex != null) {
+            flex.removeManagedChild(handle.uiView)
+        } else {
+            handle.uiView.removeFromSuperview()
+        }
         (uiView as? UikitFlexContainerView)?.removeChildMetadata(handle.uiView)
         if (batchDepth == 0) {
-            contentContainerView().setNeedsLayout()
+            invalidateUikitLayoutHierarchy(container)
         }
     }
 
     override fun clearChildrenNative() {
-        for (child in childImpls.toList()) {
-            val handle = child.nativeWidget as? UikitViewHandle
-            handle?.uiView?.removeFromSuperview()
-            if (handle != null) {
+        val container = contentContainerView()
+        val flex = container as? UikitFlexContainerView
+        if (flex != null) {
+            flex.clearManagedChildren()
+            for (child in childImpls.toList()) {
+                val handle = child.nativeWidget as? UikitViewHandle ?: continue
+                if (handle.uiView.superview != null) {
+                    handle.uiView.removeFromSuperview()
+                }
                 (uiView as? UikitFlexContainerView)?.removeChildMetadata(handle.uiView)
+            }
+        } else {
+            for (child in childImpls.toList()) {
+                val handle = child.nativeWidget as? UikitViewHandle
+                handle?.uiView?.removeFromSuperview()
+                if (handle != null) {
+                    (uiView as? UikitFlexContainerView)?.removeChildMetadata(handle.uiView)
+                }
             }
         }
         childImpls.clear()
         if (batchDepth == 0) {
-            contentContainerView().setNeedsLayout()
+            invalidateUikitLayoutHierarchy(container)
         }
     }
 
@@ -160,7 +213,7 @@ open class IosBaseContainerNativeImpl(
     override fun endBatchAttach() {
         if (batchDepth > 0) batchDepth--
         if (batchDepth == 0) {
-            contentContainerView().setNeedsLayout()
+            invalidateUikitLayoutHierarchy(contentContainerView())
         }
     }
 

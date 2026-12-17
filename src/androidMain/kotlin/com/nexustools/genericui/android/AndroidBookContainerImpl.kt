@@ -29,7 +29,7 @@ import kotlin.math.roundToInt
  * Uses Android's native system print dialog (`PrintManager.print(...)`), which natively supports
  * "Save as PDF" and physical/Wi-Fi printers, rendering attached book pages into [PrintedPdfDocument] pages.
  */
-class AndroidBookContainerImpl(
+internal class AndroidBookContainerImpl(
     private val context: Context? = AndroidPreferenceStoreImpl.applicationContext ?: AndroidViewHandle.activeContext
 ) : AndroidBaseContainerNativeImpl(
     "android.widget.LinearLayout",
@@ -123,7 +123,12 @@ class AndroidBookContainerImpl(
             try {
                 printManager.print(resolvedTitle, adapter, attrs)
                 return true
-            } catch (_: Throwable) {
+            } catch (err: IllegalStateException) {
+                android.util.Log.w("GenericUI", "Android PrintManager rejected print request", err)
+                return false
+            } catch (err: SecurityException) {
+                android.util.Log.w("GenericUI", "Permission denied starting print job", err)
+                return false
             }
         }
         return true
@@ -211,7 +216,8 @@ class AndroidBookContainerImpl(
             } finally {
                 try {
                     doc.close()
-                } catch (_: Throwable) {
+                } catch (err: IllegalStateException) {
+                    android.util.Log.w("GenericUI", "Failed closing PrintedPdfDocument", err)
                 }
                 pdfDocument = null
             }
@@ -220,7 +226,8 @@ class AndroidBookContainerImpl(
         override fun onFinish() {
             try {
                 pdfDocument?.close()
-            } catch (_: Throwable) {
+            } catch (err: IllegalStateException) {
+                android.util.Log.w("GenericUI", "Failed closing PrintedPdfDocument in onFinish", err)
             }
             pdfDocument = null
             super.onFinish()

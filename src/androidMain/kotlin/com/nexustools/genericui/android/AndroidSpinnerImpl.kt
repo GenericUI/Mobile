@@ -9,7 +9,7 @@ import com.nexustools.genericui.nativeimpl.feedback.SpinnerNativeImpl
 /**
  * Android circular `android.widget.ProgressBar` implementation of [SpinnerNativeImpl].
  */
-class AndroidSpinnerImpl : AndroidBaseNativeImpl("com.google.android.material.progressindicator.CircularProgressIndicator", "spinner-border"), SpinnerNativeImpl<AndroidViewHandle> {
+internal class AndroidSpinnerImpl : AndroidBaseNativeImpl("com.google.android.material.progressindicator.CircularProgressIndicator", "spinner-border"), SpinnerNativeImpl<AndroidViewHandle> {
     init {
         syncAndroidView()
     }
@@ -44,12 +44,9 @@ class AndroidSpinnerImpl : AndroidBaseNativeImpl("com.google.android.material.pr
     override fun syncAndroidView() {
         super.syncAndroidView()
         AndroidViewHandle.runOnMainThread {
-            try {
-                val pb = nativeWidget.androidView as? ProgressBar ?: return@runOnMainThread
-                pb.isIndeterminate = true
-                pb.indeterminateTintList = null
-            } catch (_: Throwable) {
-            }
+            val pb = nativeWidget.androidView as? ProgressBar ?: return@runOnMainThread
+            pb.isIndeterminate = true
+            pb.indeterminateTintList = null
         }
     }
 }

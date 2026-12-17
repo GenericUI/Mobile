@@ -42,11 +42,13 @@ import com.nexustools.genericui.event.KeyEvent
 import com.nexustools.genericui.event.PointerEvent
 import com.nexustools.genericui.event.WheelEvent
 import com.nexustools.genericui.geometry.EdgeInsets
+import com.nexustools.genericui.exception.NativeUninitializedException
 import com.nexustools.genericui.geometry.Rect
 import com.nexustools.genericui.geometry.Size
 import com.nexustools.genericui.image.ImageBuffer
 import com.nexustools.genericui.image.ImageColorSpace
 import com.nexustools.genericui.image.PixelFormat
+import com.nexustools.genericui.permission.PermissionId
 import com.nexustools.genericui.style.bootstrap.ComponentBootstrap
 import com.nexustools.genericui.style.color.BootstrapColorPalette
 import com.nexustools.genericui.style.color.ImageTintMode
@@ -664,24 +666,49 @@ val androidHeadlessNativeImplCoverageSuite: JestSuiteNode = jestSuite("AndroidHe
         prefs.removeChangeListener(prefListener)
         prefs.dispose()
 
-        // 7. AndroidStandardDialogsImpl headless fallback paths
+        // 7. AndroidStandardDialogsImpl headless fail-closed cancel paths + PermissionManager uninitialized guard
         val dialogs = AndroidStandardDialogsImpl()
         var alertOk = false
         var confirmOk: Boolean? = null
-        var promptOk: String? = null
-        var choiceOk: Int? = null
-        var colorOk: RgbaColor? = null
+        var promptOk: String? = "sentinel"
+        var choiceOk: Int? = 99
+        var colorOk: RgbaColor? = RgbaColor(1, 2, 3, 255)
         dialogs.showAlert(null, "T", "M", BootstrapType.INFO, "OK") { alertOk = true }
         dialogs.showConfirm(null, "T", "M", "Y", "N", BootstrapType.PRIMARY) { confirmOk = it }
         dialogs.showPrompt(null, "T", "M", "def", "ph", "Y", "N") { promptOk = it }
         dialogs.showChoice(null, "T", "M", listOf("A", "B"), 1) { choiceOk = it }
         dialogs.showColorChooser(null, "T", RgbaColor(1, 2, 3, 255)) { colorOk = it }
         expect(alertOk).toBe(true)
-        expect(confirmOk).toEqual(true)
-        expect(promptOk).toEqual("def")
-        expect(choiceOk).toEqual(1)
-        expect(colorOk).toEqual(RgbaColor(1, 2, 3, 255))
+        expect(confirmOk).toEqual(false)
+        expect(promptOk).toBeNull()
+        expect(choiceOk).toBeNull()
+        expect(colorOk).toBeNull()
         dialogs.dispose()
+
+        val prevAppCtx = AndroidPreferenceStoreImpl.applicationContext
+        val prevViewCtx = AndroidViewHandle.activeContext
+        val prevDialogAct = AndroidFileBrowserDialogImpl.activeHostActivity
+        val prevFragAct = AndroidActivityRegistry.resolveActiveActivity() as? GenericUiFragmentActivity
+        try {
+            AndroidPreferenceStoreImpl.applicationContext = null
+            AndroidViewHandle.activeContext = null
+            AndroidFileBrowserDialogImpl.activeHostActivity = null
+            AndroidActivityRegistry.setActiveFragmentActivity(null)
+            val uninitPerms = AndroidPermissionManagerImpl(null)
+            var threwUninit = false
+            try {
+                uninitPerms.checkPermission(PermissionId("camera"))
+            } catch (_: NativeUninitializedException) {
+                threwUninit = true
+            }
+            expect(threwUninit).toBe(true)
+            uninitPerms.dispose()
+        } finally {
+            AndroidPreferenceStoreImpl.applicationContext = prevAppCtx
+            AndroidViewHandle.activeContext = prevViewCtx
+            AndroidFileBrowserDialogImpl.activeHostActivity = prevDialogAct
+            AndroidActivityRegistry.setActiveFragmentActivity(prevFragAct)
+        }
     }
 
     it("headlessDatabaseNativeImplCoversInMemoryCrudSchemaEvolutionAndQueries") {

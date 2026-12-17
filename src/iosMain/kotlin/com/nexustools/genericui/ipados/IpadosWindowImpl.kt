@@ -179,6 +179,23 @@ class IpadosWindowImpl(
     }
 
     override fun showWindow() {
+        if (externallyHosted || UikitEnvironment.isExternallyHostedRootViewController) {
+            externallyHosted = true
+            UikitEnvironment.registeredRootViewController = rootViewController
+            rootViewController.viewIfLoaded?.window?.let { hostWin ->
+                uiWindow = hostWin
+                UikitEnvironment.registeredKeyWindow = hostWin
+                (hostWin.windowScene as? UIWindowScene)?.let { hostScene ->
+                    attachedWindowScene = hostScene
+                    applySizeRestrictionsToScene(hostScene)
+                }
+            }
+            updateWindowSizeFromLoadedHostViewIfPositive()
+            markWindowFocusedIfNeeded()
+            layoutWindowRegions()
+            dispatchInitialViewportIfNeeded()
+            return
+        }
         val scene = attachedWindowScene ?: UikitEnvironment.safeSharedApplication()?.connectedScenes
             ?.firstOrNull { it is UIWindowScene } as? UIWindowScene
         if (uiWindow == null) {
@@ -261,17 +278,19 @@ class IpadosWindowImpl(
     }
 
     private fun applySceneGeometryPreferences(scene: UIWindowScene, unconstrained: Boolean) {
+        if (!UikitEnvironment.hasHostedUiApplication()) return
         if (!scene.respondsToSelector(sel_registerName("requestGeometryUpdateWithPreferences:errorHandler:"))) {
             return
         }
-        try {
-            val prefs = if (unconstrained) {
-                UIWindowSceneGeometryPreferencesIOS(interfaceOrientations = UIInterfaceOrientationMaskAll)
-            } else {
-                UIWindowSceneGeometryPreferencesIOS()
+        val prefs = if (unconstrained) {
+            UIWindowSceneGeometryPreferencesIOS(interfaceOrientations = UIInterfaceOrientationMaskAll)
+        } else {
+            UIWindowSceneGeometryPreferencesIOS()
+        }
+        scene.requestGeometryUpdateWithPreferences(prefs) { err ->
+            if (err != null) {
+                println("[GenericUI:iPadOS] Scene geometry update rejected: ${err.localizedDescription}")
             }
-            scene.requestGeometryUpdateWithPreferences(prefs, errorHandler = { _ -> })
-        } catch (_: Throwable) {
         }
     }
 

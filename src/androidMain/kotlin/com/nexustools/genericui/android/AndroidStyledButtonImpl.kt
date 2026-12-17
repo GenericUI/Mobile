@@ -7,6 +7,7 @@ import android.os.Build
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.TextView
 import com.nexustools.genericui.component.layout.LayoutBackendTarget
 import com.nexustools.genericui.enums.bootstrap.BootstrapSize
@@ -75,7 +76,12 @@ class AndroidStyledButtonImpl(
     }
 
     override fun createDefaultAndroidView(context: Context): View =
-        AndroidStyledButtonView(context) { this }
+        AndroidStyledButtonView(context) { this }.apply {
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
 
     override fun syncAndroidView() {
         super.syncAndroidView()
@@ -175,178 +181,183 @@ class AndroidStyledButtonImpl(
             }
         val effectiveFgArgb = effectiveFgColor.toArgbInt()
         AndroidViewHandle.runOnMainThread {
-            try {
-                val tv = nativeWidget.androidView as? TextView ?: return@runOnMainThread
-                if (Build.VERSION.SDK_INT >= 31) {
-                    tv.setRenderEffect(null)
-                }
-                tv.stateListAnimator = null
-                tv.elevation = if (current.boxShadowBlurPx != null && current.boxShadowBlurPx > 0f) {
-                    AndroidViewHandle.dpToPxFloat(current.boxShadowBlurPx)
-                } else {
-                    0f
-                }
-                tv.isAllCaps = false
-                tv.gravity = Gravity.CENTER
-                tv.includeFontPadding = false
-
-                val defaultMinHeightDp = when (styleSnapshot.size) {
-                    BootstrapSize.SM -> 32f
-                    BootstrapSize.LG -> 46f
-                    else -> 38f
-                }
-                val minHPx = when {
-                    current.minHeightPx != null -> AndroidViewHandle.dpToPx(current.minHeightPx).coerceAtLeast(0)
-                    current.heightPx != null -> 0
-                    isLink -> 0
-                    else -> AndroidViewHandle.dpToPx(defaultMinHeightDp)
-                }
-                val minWPx = when {
-                    current.minWidthPx != null -> AndroidViewHandle.dpToPx(current.minWidthPx).coerceAtLeast(0)
-                    current.widthPx == null && !isLink && nativeWidget.text.isEmpty() && !getIcon().isNullOrBlank() -> minHPx
-                    else -> 0
-                }
-                tv.minWidth = minWPx
-                tv.minimumWidth = minWPx
-                tv.minHeight = minHPx
-                tv.minimumHeight = minHPx
-
-                val defaultSp = when (styleSnapshot.size) {
-                    BootstrapSize.SM -> 12f
-                    BootstrapSize.LG -> 15f
-                    else -> 13f
-                }
-                val spSize = current.fontSizePx?.takeIf { it > 0f }
-                    ?: customStyleFontSizePx?.takeIf { it > 0f }
-                    ?: defaultSp
-                tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, spSize)
-
-                val weight = current.fontWeightNumeric ?: customStyleFontWeightNumeric
-                val isBold = (weight != null && weight >= 600) ||
-                    styleSnapshot.fontWeight == FontWeight.BOLD ||
-                    styleSnapshot.fontWeight == FontWeight.SEMIBOLD ||
-                    styleSnapshot.fontWeight == FontWeight.BOLDER
-                val isItalic = (baseComponentStyle?.fontStyle ?: baseComputedStyle?.fontStyle) == CssFontStyle.ITALIC
-                val tfStyle = when {
-                    isBold && isItalic -> Typeface.BOLD_ITALIC
-                    isBold -> Typeface.BOLD
-                    isItalic -> Typeface.ITALIC
-                    else -> Typeface.NORMAL
-                }
-                val family = current.fontFamily?.takeIf { it.isNotBlank() }
-                    ?: (baseComponentStyle?.fontFamily ?: baseComputedStyle?.fontFamily)?.resolvedPrimaryName()
-                val baseTf = if (!family.isNullOrBlank()) Typeface.create(family, tfStyle) else null
-                tv.setTypeface(baseTf, tfStyle)
-
-                val rawText = nativeWidget.text
-                val icon = getIcon()
-                val resId = iconResId
-                val ctx = tv.context ?: AndroidViewHandle.activeContext
-                val viewId = System.identityHashCode(tv)
-                val iconSizePx = AndroidViewHandle.dpToPx(18)
-                val iconKey = if ((resId != null || !icon.isNullOrBlank()) && ctx != null) {
-                    "${resId?.id ?: icon}|$effectiveFgArgb|${rawText.isEmpty()}|$iconSizePx|$isDark"
-                } else {
-                    ""
-                }
-                val iconAlreadyApplied = appliedIconViewIdentity == viewId &&
-                    appliedIconKey == iconKey &&
-                    ((resId == null && icon.isNullOrBlank()) || resolvedStyledIconDrawable != null)
-                val iconDrawable = if (iconAlreadyApplied) {
-                    resolvedStyledIconDrawable
-                } else {
-                    val resolved = when {
-                        resId != null && ctx != null -> AndroidImageImpl.resolveDrawable(ctx, resId, effectiveFgArgb)
-                        !icon.isNullOrBlank() && ctx != null -> AndroidImageImpl.resolveDrawable(ctx, icon, effectiveFgArgb)
-                        else -> null
-                    }
-                    appliedIconViewIdentity = viewId
-                    appliedIconKey = iconKey
-                    resolvedStyledIconDrawable = resolved
-                    resolved
-                }
-                val displayText = if (
-                    iconDrawable == null &&
-                    resId == null &&
-                    !icon.isNullOrBlank() &&
-                    !icon.startsWith("res://") &&
-                    !icon.startsWith("http")
-                ) {
-                    if (rawText.isNotEmpty()) "$icon $rawText" else icon
-                } else {
-                    rawText
-                }
-                if (iconDrawable != null && displayText.isNotEmpty()) {
-                    resolvedInlineIconSizePx = iconSizePx
-                    resolvedInlineIconGapPx = AndroidViewHandle.dpToPx(6)
-                } else {
-                    resolvedInlineIconSizePx = 0
-                    resolvedInlineIconGapPx = 0
-                }
-                tv.setCompoundDrawables(null, null, null, null)
-                tv.compoundDrawablePadding = 0
-
-                val effPad = resolveDefaultPaddingPx()
-                val targetPadLeft = effPad.left + if (resolvedInlineIconSizePx > 0) {
-                    resolvedInlineIconSizePx + resolvedInlineIconGapPx
-                } else {
-                    0
-                }
-                if (tv.paddingLeft != targetPadLeft ||
-                    tv.paddingTop != effPad.top ||
-                    tv.paddingRight != effPad.right ||
-                    tv.paddingBottom != effPad.bottom
-                ) {
-                    tv.setPadding(targetPadLeft, effPad.top, effPad.right, effPad.bottom)
-                }
-
-                if (nativeWidget.layerPassThrough) {
-                    tv.setOnClickListener(null)
-                    tv.isClickable = false
-                } else {
-                    tv.isClickable = isEnabled()
-                    tv.setOnClickListener {
-                        if (isEnabled()) {
-                            dispatchClick()
-                        }
-                    }
-                }
-                if (!isFocusable()) {
-                    applyFocusableStateToView(tv, false)
-                }
-
-                tv.backgroundTintList = null
-                val gradDrawable = AndroidStyledContainerImpl.buildGradientDrawable(current)
-                val styledView = tv as? AndroidStyledButtonView
-                val hasBackdrop = CssFilter.backdropBlurOrFilter(current.backdropBlurPx, current.backdropFilter) != null
-                if (hasBackdrop && styledView != null) {
-                    tv.background = null
-                    styledView.setWillNotDraw(false)
-                    AndroidStyledVisualUtil.applyBackdropControllerSpec(styledView.backdropController, current, gradDrawable)
-                } else {
-                    if (styledView != null) {
-                        AndroidStyledVisualUtil.applyBackdropControllerSpec(styledView.backdropController, StyledVisualSpec.EMPTY, null)
-                    }
-                    tv.background = gradDrawable
-                }
-                tv.setTextColor(effectiveFgArgb)
-
-                if (tv.text?.toString() != displayText) {
-                    tv.text = displayText
-                }
-
-                val parentVg = tv.parent
-                if (parentVg is AndroidFlexContainerView) {
-                    val lp = (tv.layoutParams as? AndroidFlexContainerView.LayoutParams)
-                        ?: AndroidFlexContainerView.buildLayoutParamsFor(nativeWidget)
-                    AndroidFlexContainerView.applyHandleToLayoutParams(nativeWidget, lp)
-                    tv.layoutParams = lp
-                }
-                tv.requestLayout()
-                tv.invalidate()
-                nativeWidget.onViewMutated?.invoke()
-            } catch (_: Throwable) {
+            val tv = nativeWidget.androidView as? TextView ?: return@runOnMainThread
+            if (Build.VERSION.SDK_INT >= 31) {
+                tv.setRenderEffect(null)
             }
+            tv.stateListAnimator = null
+            tv.elevation = if (current.boxShadowBlurPx != null && current.boxShadowBlurPx > 0f) {
+                AndroidViewHandle.dpToPxFloat(current.boxShadowBlurPx)
+            } else {
+                0f
+            }
+            tv.isAllCaps = false
+            tv.gravity = Gravity.CENTER
+            tv.includeFontPadding = false
+
+            val defaultMinHeightDp = when (styleSnapshot.size) {
+                BootstrapSize.SM -> 32f
+                BootstrapSize.LG -> 46f
+                else -> 38f
+            }
+            val minHPx = when {
+                current.minHeightPx != null -> AndroidViewHandle.dpToPx(current.minHeightPx).coerceAtLeast(0)
+                current.heightPx != null -> 0
+                isLink -> 0
+                else -> AndroidViewHandle.dpToPx(defaultMinHeightDp)
+            }
+            val minWPx = when {
+                current.minWidthPx != null -> AndroidViewHandle.dpToPx(current.minWidthPx).coerceAtLeast(0)
+                current.widthPx == null && !isLink && nativeWidget.text.isEmpty() && !getIcon().isNullOrBlank() -> minHPx
+                else -> 0
+            }
+            tv.minWidth = minWPx
+            tv.minimumWidth = minWPx
+            tv.minHeight = minHPx
+            tv.minimumHeight = minHPx
+
+            val defaultSp = when (styleSnapshot.size) {
+                BootstrapSize.SM -> 12f
+                BootstrapSize.LG -> 15f
+                else -> 13f
+            }
+            val spSize = current.fontSizePx?.takeIf { it > 0f }
+                ?: customStyleFontSizePx?.takeIf { it > 0f }
+                ?: defaultSp
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, spSize)
+
+            val weight = current.fontWeightNumeric ?: customStyleFontWeightNumeric
+            val isBold = (weight != null && weight >= 600) ||
+                styleSnapshot.fontWeight == FontWeight.BOLD ||
+                styleSnapshot.fontWeight == FontWeight.SEMIBOLD ||
+                styleSnapshot.fontWeight == FontWeight.BOLDER
+            val isItalic = (baseComponentStyle?.fontStyle ?: baseComputedStyle?.fontStyle) == CssFontStyle.ITALIC
+            val tfStyle = when {
+                isBold && isItalic -> Typeface.BOLD_ITALIC
+                isBold -> Typeface.BOLD
+                isItalic -> Typeface.ITALIC
+                else -> Typeface.NORMAL
+            }
+            val family = current.fontFamily?.takeIf { it.isNotBlank() }
+                ?: (baseComponentStyle?.fontFamily ?: baseComputedStyle?.fontFamily)?.resolvedPrimaryName()
+            val baseTf = if (!family.isNullOrBlank()) Typeface.create(family, tfStyle) else null
+            tv.setTypeface(baseTf, tfStyle)
+
+            val rawText = nativeWidget.text
+            val icon = getIcon()
+            val resId = iconResId
+            val ctx = tv.context ?: AndroidViewHandle.activeContext
+            val viewId = System.identityHashCode(tv)
+            val iconSizePx = AndroidViewHandle.dpToPx(18)
+            val iconTintArgb = if (tintImageToTheme) effectiveFgArgb else null
+            val iconKey = if ((resId != null || !icon.isNullOrBlank()) && ctx != null) {
+                "${resId?.id ?: icon}|$iconTintArgb|${rawText.isEmpty()}|$iconSizePx|$isDark"
+            } else {
+                ""
+            }
+            val iconAlreadyApplied = appliedIconViewIdentity == viewId &&
+                appliedIconKey == iconKey &&
+                ((resId == null && icon.isNullOrBlank()) || resolvedStyledIconDrawable != null)
+            val iconDrawable = if (iconAlreadyApplied) {
+                resolvedStyledIconDrawable
+            } else {
+                val resolved = when {
+                    resId != null && ctx != null -> AndroidImageImpl.resolveDrawable(ctx, resId, iconTintArgb)
+                    !icon.isNullOrBlank() && ctx != null -> AndroidImageImpl.resolveDrawable(ctx, icon, iconTintArgb)
+                    else -> null
+                }
+                appliedIconViewIdentity = viewId
+                appliedIconKey = iconKey
+                resolvedStyledIconDrawable = resolved
+                resolved
+            }
+            val displayText = if (
+                iconDrawable == null &&
+                resId == null &&
+                !icon.isNullOrBlank() &&
+                !icon.startsWith("res://") &&
+                !icon.startsWith("http") &&
+                !icon.startsWith("data:", ignoreCase = true)
+            ) {
+                if (rawText.isNotEmpty()) "$icon $rawText" else icon
+            } else {
+                rawText
+            }
+            if (iconDrawable != null && displayText.isNotEmpty()) {
+                resolvedInlineIconSizePx = iconSizePx
+                resolvedInlineIconGapPx = AndroidViewHandle.dpToPx(6)
+            } else {
+                resolvedInlineIconSizePx = 0
+                resolvedInlineIconGapPx = 0
+            }
+            tv.setCompoundDrawables(null, null, null, null)
+            tv.compoundDrawablePadding = 0
+
+            val effPad = resolveDefaultPaddingPx()
+            val targetPadLeft = effPad.left + if (resolvedInlineIconSizePx > 0) {
+                resolvedInlineIconSizePx + resolvedInlineIconGapPx
+            } else {
+                0
+            }
+            if (tv.paddingLeft != targetPadLeft ||
+                tv.paddingTop != effPad.top ||
+                tv.paddingRight != effPad.right ||
+                tv.paddingBottom != effPad.bottom
+            ) {
+                tv.setPadding(targetPadLeft, effPad.top, effPad.right, effPad.bottom)
+            }
+
+            if (nativeWidget.layerPassThrough) {
+                tv.setOnClickListener(null)
+                tv.isClickable = false
+            } else {
+                tv.isClickable = isEnabled()
+                tv.setOnClickListener {
+                    if (isEnabled()) {
+                        dispatchClick()
+                    }
+                }
+            }
+            if (!isFocusable()) {
+                applyFocusableStateToView(tv, false)
+            }
+
+            tv.backgroundTintList = null
+            val gradDrawable = AndroidStyledContainerImpl.buildGradientDrawable(current)
+            val styledView = tv as? AndroidStyledButtonView
+            val hasBackdrop = CssFilter.backdropBlurOrFilter(current.backdropBlurPx, current.backdropFilter) != null
+            if (hasBackdrop && styledView != null) {
+                tv.background = null
+                styledView.setWillNotDraw(false)
+                AndroidStyledVisualUtil.applyBackdropControllerSpec(styledView.backdropController, current, gradDrawable)
+            } else {
+                if (styledView != null) {
+                    AndroidStyledVisualUtil.applyBackdropControllerSpec(styledView.backdropController, StyledVisualSpec.EMPTY, null)
+                }
+                tv.background = gradDrawable
+            }
+            tv.setTextColor(effectiveFgArgb)
+
+            if (tv.layoutParams == null) {
+                tv.layoutParams = ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+            }
+            if (tv.text?.toString() != displayText) {
+                tv.text = displayText
+            }
+
+            val parentVg = tv.parent
+            if (parentVg is AndroidFlexContainerView) {
+                val lp = (tv.layoutParams as? AndroidFlexContainerView.LayoutParams)
+                    ?: AndroidFlexContainerView.buildLayoutParamsFor(nativeWidget)
+                AndroidFlexContainerView.applyHandleToLayoutParams(nativeWidget, lp)
+                tv.layoutParams = lp
+            }
+            tv.requestLayout()
+            tv.invalidate()
+            nativeWidget.onViewMutated?.invoke()
         }
     }
 
@@ -474,6 +485,13 @@ class AndroidStyledButtonImpl(
             activeVisuals = activeVisuals,
             disabledVisuals = disabledVisuals
         )
+    }
+
+    override fun setTintImageToTheme(tintToTheme: Boolean) {
+        if (tintImageToTheme == tintToTheme) return
+        super<AndroidButtonImpl>.setTintImageToTheme(tintToTheme)
+        appliedIconKey = null
+        syncCurrentVisuals()
     }
 
     override fun dispose() {

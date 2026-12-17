@@ -94,6 +94,8 @@ open class IosNativeFactory(
 
     override val layoutFactory: LayoutFactory = MobileLayoutFactory
 
+    override val requiresUiThreadNativePeerLifecycle: Boolean = true
+
     override val displayDensityScale: Float
         get() = UikitEnvironment.mainScreenScale()
 
@@ -143,7 +145,14 @@ open class IosNativeFactory(
 
     // Layout & Document
     override fun createContainer(classPrefix: String): ContainerNativeImpl<*> =
-        IosContainerImpl(classPrefix = classPrefix)
+        createContainer(classPrefix = classPrefix, tagName = "")
+    override fun createContainer(classPrefix: String, tagName: String): ContainerNativeImpl<*> {
+        val normalizedTag = tagName.trim().lowercase()
+        if (normalizedTag == "genericui:card" || classPrefix == "card") {
+            return IosCardImpl(classPrefix = classPrefix, tagName = tagName)
+        }
+        return IosContainerImpl(classPrefix = classPrefix, tagName = tagName)
+    }
     override fun createStyledContainer(classPrefix: String, tagName: String): StyledContainerNativeImpl<*> =
         IosStyledContainerImpl(
             classPrefix = classPrefix,
@@ -162,7 +171,7 @@ open class IosNativeFactory(
 
     // Typography & Content
     override fun createText(tagName: String, classPrefix: String): TextNativeImpl<*> =
-        IosTextImpl(classPrefix = classPrefix)
+        IosTextImpl(classPrefix = classPrefix, tagName = tagName)
     override fun createMarkdownView(): MarkdownViewNativeImpl<*> = IosMarkdownViewImpl()
     override fun createImage(): ImageNativeImpl<*> = IosImageImpl()
     override fun createTable(): TableNativeImpl<*> = IosTableImpl()
@@ -193,7 +202,8 @@ open class IosNativeFactory(
 
     // Surface, Tabs, Navigation, Feedback & Overlay
     override fun createTab(closable: Boolean): TabNativeImpl<*> = IosTabImpl(closable = closable)
-    override fun createTabContainer(): TabContainerNativeImpl<*> = IosTabContainerImpl()
+    override fun createTabContainer(): TabContainerNativeImpl<*> =
+        IosTabContainerImpl(backendTarget = backendTarget)
     override fun createNavbar(): NavbarNativeImpl<*> = IosNavbarImpl()
     override fun createBottomNavigationBar(): BottomNavigationBarNativeImpl<*> = IosBottomNavigationBarImpl()
     override fun createProgressBar(): ProgressBarNativeImpl<*> = IosProgressBarImpl()

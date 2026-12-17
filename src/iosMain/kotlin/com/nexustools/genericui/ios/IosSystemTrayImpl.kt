@@ -8,7 +8,7 @@ import com.nexustools.genericui.nativeimpl.system.SystemTrayNativeImpl
  * iOS / iPadOS [SystemTrayNativeImpl] reporting [isSupported] = `false` and throwing
  * [SystemTrayUnsupportedException] on every tray mutator per platform capability rules.
  */
-class IosSystemTrayImpl : SystemTrayNativeImpl {
+internal class IosSystemTrayImpl : SystemTrayNativeImpl {
     override val isSupported: Boolean = false
     override var isDisposed: Boolean = false
         private set

@@ -17,7 +17,7 @@ import platform.UIKit.systemBackgroundColor
 /**
  * Native UIKit modal sheet dock host implementing [DockWindowNativeImpl].
  */
-class IosDockWindowImpl : IosBaseContainerNativeImpl(
+internal class IosDockWindowImpl : IosBaseContainerNativeImpl(
     nativeWidget = run {
         val view = UikitFlexContainerView(CGRectMake(0.0, 0.0, 320.0, 400.0)).apply {
             flexDirection = FlexDirection.COLUMN

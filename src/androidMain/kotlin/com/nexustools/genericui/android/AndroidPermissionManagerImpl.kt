@@ -8,6 +8,7 @@ import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.nexustools.genericui.enums.system.PermissionStatus
+import com.nexustools.genericui.exception.NativeUninitializedException
 import com.nexustools.genericui.nativeimpl.system.PermissionManagerNativeImpl
 import com.nexustools.genericui.permission.PermissionId
 
@@ -41,13 +42,14 @@ class AndroidPermissionManagerImpl(
             return PermissionStatus.NOT_APPLICABLE
         }
 
-        val ctx = activeContext() ?: return cachedStatuses[permission] ?: PermissionStatus.GRANTED
+        val ctx = activeContext()
+            ?: throw NativeUninitializedException("AndroidPermissionManagerImpl", "checkPermission")
 
         if (canonicalId == "notifications" && Build.VERSION.SDK_INT < 33) {
             val enabled = try {
                 NotificationManagerCompat.from(ctx).areNotificationsEnabled()
-            } catch (_: Throwable) {
-                true
+            } catch (_: SecurityException) {
+                return PermissionStatus.DENIED
             }
             return if (enabled) PermissionStatus.GRANTED else PermissionStatus.DENIED
         }
@@ -59,8 +61,8 @@ class AndroidPermissionManagerImpl(
         val allGranted = manifestPermissions.all { perm ->
             try {
                 ContextCompat.checkSelfPermission(ctx, perm) == PackageManager.PERMISSION_GRANTED
-            } catch (_: Throwable) {
-                true
+            } catch (_: SecurityException) {
+                return PermissionStatus.DENIED
             }
         }
         if (allGranted) {
@@ -73,7 +75,7 @@ class AndroidPermissionManagerImpl(
             val shouldShowRationale = manifestPermissions.any { perm ->
                 try {
                     ActivityCompat.shouldShowRequestPermissionRationale(activity, perm)
-                } catch (_: Throwable) {
+                } catch (_: SecurityException) {
                     false
                 }
             }
@@ -114,8 +116,8 @@ class AndroidPermissionManagerImpl(
                 val canAskAgain = activity != null && manifestPermissions.any { perm ->
                     try {
                         ActivityCompat.shouldShowRequestPermissionRationale(activity, perm)
-                    } catch (_: Throwable) {
-                        true
+                    } catch (_: SecurityException) {
+                        false
                     }
                 }
                 if (!canAskAgain) PermissionStatus.PERMANENTLY_DENIED else PermissionStatus.DENIED

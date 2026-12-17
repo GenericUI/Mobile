@@ -54,3 +54,11 @@ The consolidated **`:mobile`** module (`mobile/build.gradle.kts`) provides all t
 | :--- | :--- | :--- | :--- |
 | [**`Android`** (`androidMain`)](docs/android.md) | `:jvm` `FileChannel` + SAF `ContentResolver` (`ACTION_OPEN_DOCUMENT*`); `AndroidUserDirectoryNativeImpl` (`filesDir`/`cacheDir`) | **`androidx.sqlite:sqlite-ktx`** (`AndroidDatabaseNativeImpl` + `:jvm` `JvmDatabaseBase`) | `:jvm` TCP (`Socket`/`SSLSocket`), `AndroidUdpSocketNativeImpl` (`WifiManager.MulticastLock` around `JvmUdpSocketNativeImpl`), `JvmHttpUrlConnectionClient`, `JvmRfc6455WebSocketNativeImpl`, `ConnectivityManager` (`NetworkCallback`) |
 | [**`IOS` & `IPadOS`** (`iosMain`)](docs/ios.md) | `:apple` `NSFileManager` / `dispatch_io_t` + `UIDocumentPickerViewController`; `AppleUserDirectoryNativeImpl` (`Library/Application Support` & `Caches`) | **`:apple` `libsqlite3`** (`AppleDatabaseNativeImpl`) | `:apple` `Network.framework` (`NWConnection` TCP/TLS & BSD `SOCK_DGRAM`), `NSURLSession`, `NSURLSessionWebSocketTask`, `NWPathMonitor` |
+
+---
+
+## Production Tree-Shaking, Debug Data Policy, & Resource Pruning
+
+- **Tree-Shakable Registries & Zero Raw `.scss`**: Generated `R`/`RC`/`Resource` accessors support `treeShakableRegistry`, native `:system` styles compile into typed `BlinkStyleSheet` objects (`rawCss = ""`) with zero raw `.scss`/`.sass` stored inside mobile APKs or `.app`/`.ipa` bundles.
+- **Dev-Only Debug Data & External Symbol Maps**: Development builds retain line numbers, local tables, and `dwarf` debug info; production/release builds strip embedded debug metadata and emit external **`android-r8-mapping-<variant>.txt`** (Android R8 full mode) or external **`.dSYM`** bundles outside `.app` (`dwarf-with-dsym` + `STRIP_STYLE = all`).
+- **Apple Static Framework & Dead-Stripping Hygiene**: iOS/iPadOS Kotlin/Native frameworks build with `isStatic = true`, keeping internal helpers (`IosCardImpl`, `IosClipboardService`, `IosScreenWakeLockNativeImpl`, etc.) non-exported and letting `-opt`, `-Xno-objc-generics`, `-Wl,-dead_strip`, and `LLVM_LTO = YES_THIN` strip unreachable code and unreferenced `R.` assets (`android-resource-usage*.txt`, `{ios,ipados}-resource-usage.txt`).

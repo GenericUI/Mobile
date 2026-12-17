@@ -33,6 +33,7 @@ import com.nexustools.genericui.enums.bootstrap.BootstrapType
 import com.nexustools.genericui.enums.bootstrap.SpacingScale
 import com.nexustools.genericui.enums.css.CssPosition
 import com.nexustools.genericui.style.bootstrap.ComponentBootstrap
+import com.nexustools.genericui.style.color.BootstrapColorPalette
 import com.nexustools.genericui.style.color.RgbaColor
 import com.nexustools.genericui.style.css.CssLength
 import com.nexustools.genericui.style.theme.ThemeColorSet
@@ -605,7 +606,22 @@ val androidCoreFixesSuite: JestSuiteNode = jestSuite("AndroidCoreFixesTest") {
             host.applyStyleSheet(css)
             AndroidHostTestKit.idleLooper(activity.mainLooper)
 
+            // Outside custom style engine, Badge ignores arbitrary CSS background/border/color overrides
             val tv = (badge.ensureNativeImpl() as AndroidTextImpl).nativeWidget.androidView as TextView
+            val expectedNativeFg = BootstrapColorPalette.resolveForegroundOn(
+                BootstrapType.PRIMARY,
+                AndroidViewHandle.isDarkTheme()
+            ).toArgbInt()
+            expect(tv.backgroundTintList).toBeNull()
+            expect(tv.currentTextColor).toEqual(expectedNativeFg)
+            expect(tv.background is GradientDrawable).toBe(true)
+
+            // Inside custom style engine (Alien), Badge honors full CSS overrides
+            host.setAttribute("data-style-engine", "custom")
+            badge.setAttribute("data-style-engine", "custom")
+            host.applyStyleSheet(css)
+            AndroidHostTestKit.idleLooper(activity.mainLooper)
+
             expect(tv.backgroundTintList).toBeNull()
             expect(tv.currentTextColor).toEqual(Color.WHITE)
             expect(tv.background is GradientDrawable).toBe(true)

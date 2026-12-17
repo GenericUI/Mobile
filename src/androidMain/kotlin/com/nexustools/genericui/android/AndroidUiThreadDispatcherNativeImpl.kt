@@ -9,7 +9,7 @@ import java.util.concurrent.CountDownLatch
  * backed by [JvmUiThreadDispatcherBase], dispatching UI work onto Android's Main `Looper` thread
  * and running application/event logic on `"GenericUI-Android-Logic"`.
  */
-class AndroidUiThreadDispatcherNativeImpl : JvmUiThreadDispatcherBase(
+internal class AndroidUiThreadDispatcherNativeImpl : JvmUiThreadDispatcherBase(
     logicThreadName = LOGIC_THREAD_NAME
 ) {
     override fun onLogicThreadStarted() {

@@ -11,7 +11,7 @@ import kotlin.math.round
 /**
  * Native UIKit `UISlider` implementation of [RangeSliderNativeImpl].
  */
-class IosRangeSliderImpl(
+internal class IosRangeSliderImpl(
     val slider: UISlider = UISlider(frame = CGRectMake(0.0, 0.0, 220.0, 34.0))
 ) : IosBaseNativeImpl(
     nativeWidget = UikitViewHandle(slider),

@@ -13,7 +13,7 @@ import platform.UIKit.UIView
 /**
  * Native UIKit `UIAction` / `UIMenuElement` item wrapper implementing [MenuItemNativeImpl].
  */
-class IosMenuItemImpl(
+internal class IosMenuItemImpl(
     val checkable: Boolean = false,
     val radio: Boolean = false
 ) : IosBaseNativeImpl(

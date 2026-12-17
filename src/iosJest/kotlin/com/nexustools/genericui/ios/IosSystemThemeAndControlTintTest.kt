@@ -2,24 +2,42 @@
 
 package com.nexustools.genericui.ios
 
+import com.nexustools.genericui.component.action.Button
+import com.nexustools.genericui.component.action.FloatingActionButton
+import com.nexustools.genericui.component.action.IconButton
+import com.nexustools.genericui.component.action.ToggleButton
 import com.nexustools.genericui.component.composite.Composite
+import com.nexustools.genericui.component.dialog.DialogWindow
 import com.nexustools.genericui.component.form.CheckBox
 import com.nexustools.genericui.component.form.TextField
 import com.nexustools.genericui.component.form.styled.StyledSlider
 import com.nexustools.genericui.component.form.styled.StyledTextArea
 import com.nexustools.genericui.component.form.styled.StyledTextField
 import com.nexustools.genericui.component.layout.Column
+import com.nexustools.genericui.component.layout.Container
+import com.nexustools.genericui.component.layout.FlexBox
+import com.nexustools.genericui.component.layout.ScrollView
+import com.nexustools.genericui.component.layout.VStack
 import com.nexustools.genericui.component.shell.Window
+import com.nexustools.genericui.component.surface.Card
 import com.nexustools.genericui.component.surface.styled.StyledComponent
+import com.nexustools.genericui.component.tabs.Tab
+import com.nexustools.genericui.component.tabs.TabContainer
+import com.nexustools.genericui.component.tabs.TabIconPlacement
 import com.nexustools.genericui.component.tabs.TabPosition
+import com.nexustools.genericui.component.typography.Badge
 import com.nexustools.genericui.component.typography.Label
 import com.nexustools.genericui.core.GenericUI
 import com.nexustools.genericui.core.GenericUiAppDescriptor
 import com.nexustools.genericui.enums.bootstrap.BorderRadiusStyle
+import com.nexustools.genericui.enums.bootstrap.BootstrapHeight
 import com.nexustools.genericui.enums.bootstrap.BootstrapPointerEvents
 import com.nexustools.genericui.enums.bootstrap.BootstrapSize
 import com.nexustools.genericui.enums.bootstrap.BootstrapType
+import com.nexustools.genericui.enums.bootstrap.BootstrapWidth
+import com.nexustools.genericui.enums.bootstrap.FlexWrap
 import com.nexustools.genericui.enums.bootstrap.FontWeight
+import com.nexustools.genericui.enums.bootstrap.SpacingScale
 import com.nexustools.genericui.enums.bootstrap.TextAlignment
 import com.nexustools.genericui.enums.bootstrap.TextTransform
 import com.nexustools.genericui.enums.css.CssBorderStyle
@@ -27,12 +45,18 @@ import com.nexustools.genericui.enums.css.CssFontStyle
 import com.nexustools.genericui.enums.css.CssGenericFontFamily
 import com.nexustools.genericui.enums.css.CssPosition
 import com.nexustools.genericui.enums.css.CssTextDecoration
+import com.nexustools.genericui.enums.ui.ThemeMode
 import com.nexustools.genericui.geometry.EdgeInsets
 import com.nexustools.genericui.geometry.Size
+import com.nexustools.genericui.ipados.IpadosNativeFactory
 import com.nexustools.genericui.style.bootstrap.ComponentBootstrap
+import com.nexustools.genericui.style.color.BootstrapColorPalette
 import com.nexustools.genericui.style.color.RgbaColor
 import com.nexustools.genericui.style.css.ComponentStyle
+import com.nexustools.genericui.style.css.ComputedStyle
+import com.nexustools.genericui.style.css.CssBackgroundImage
 import com.nexustools.genericui.style.css.CssCornerRadii
+import com.nexustools.genericui.style.css.CssCustomPropertyValue
 import com.nexustools.genericui.style.css.CssEdgeLengths
 import com.nexustools.genericui.style.css.CssFontFamily
 import com.nexustools.genericui.style.css.CssLength
@@ -49,17 +73,23 @@ import kotlinx.cinterop.ptr
 import kotlinx.cinterop.useContents
 import kotlinx.cinterop.value
 import platform.CoreGraphics.CGRectMake
+import platform.CoreGraphics.CGSizeMake
 import platform.Foundation.valueForKey
 import platform.UIKit.NSTextAlignmentCenter
+import platform.UIKit.UIBlurEffect
 import platform.UIKit.UIButton
 import platform.UIKit.UIButtonConfigurationCornerStyleCapsule
 import platform.UIKit.UIButtonConfigurationSize
 import platform.UIKit.UIControlStateNormal
+import platform.UIKit.UIGlassEffect
 import platform.UIKit.UILabel
 import platform.UIKit.UISegmentedControl
+import platform.UIKit.UITabBar
 import platform.UIKit.UITapGestureRecognizer
 import platform.UIKit.UITextBorderStyle
+import platform.UIKit.UIUserInterfaceStyle
 import platform.UIKit.UIView
+import platform.UIKit.UIVisualEffectView
 import com.nexustools.knode.jest.dsl.JestSuite
 import com.nexustools.knode.jest.dsl.JestSuiteNode
 import com.nexustools.knode.jest.dsl.jestSuite
@@ -94,8 +124,15 @@ val iosSystemThemeAndControlTintSuite: JestSuiteNode = jestSuite("IosSystemTheme
         val bs = ComponentBootstrap().apply { type = BootstrapType.NONE }
         btn.applyComponentBootstrap(bs)
         val uiButton = btn.nativeWidget.uiView as UIButton
-        expect(uiButton.titleForState(UIControlStateNormal)).toEqual("Done")
-        expect(uiButton.configuration).toBeNull()
+        val useGlass = UikitEnvironment.supportsLiquidGlassButtonConfiguration()
+        if (useGlass) {
+            val noneConfig = uiButton.configuration
+            expect(noneConfig).toBeNotNull()
+            expect(noneConfig?.title).toEqual("Done")
+        } else {
+            expect(uiButton.titleForState(UIControlStateNormal)).toEqual("Done")
+            expect(uiButton.configuration).toBeNull()
+        }
         expect(uiButton.backgroundImageForState(UIControlStateNormal)).toBeNull()
 
         val customPrimary = RgbaColor(195, 38, 88, 255)
@@ -112,8 +149,10 @@ val iosSystemThemeAndControlTintSuite: JestSuiteNode = jestSuite("IosSystemTheme
         val filledConfig = (uiButton.configuration).also { expect(it).toBeNotNull() }!!
         expect(filledConfig.title).toEqual("Done")
         expect(uiButton.backgroundImageForState(UIControlStateNormal)).toBeNull()
+        val filledBg = filledConfig.baseBackgroundColor
+        expect(filledBg).toBeNotNull()
         assertRedGreenBlue(
-            expect(filledConfig.baseBackgroundColor).toBeNotNull(),
+            filledBg!!,
             195.0 / 255.0,
             38.0 / 255.0,
             88.0 / 255.0
@@ -127,15 +166,28 @@ val iosSystemThemeAndControlTintSuite: JestSuiteNode = jestSuite("IosSystemTheme
         val outlineConfig = (uiButton.configuration).also { expect(it).toBeNotNull() }!!
         expect(outlineConfig.cornerStyle).toEqual(UIButtonConfigurationCornerStyleCapsule)
         expect(outlineConfig.buttonSize).toEqual(UIButtonConfigurationSize.UIButtonConfigurationSizeLarge)
-        expect(outlineConfig.background.strokeWidth).toEqual(1.5)
+        if (!useGlass) {
+            expect(outlineConfig.background.strokeWidth).toEqual(1.5)
+            val outlineStroke = outlineConfig.background.strokeColor
+            expect(outlineStroke).toBeNotNull()
+            assertRedGreenBlue(
+                outlineStroke!!,
+                195.0 / 255.0,
+                38.0 / 255.0,
+                88.0 / 255.0
+            )
+        } else {
+            assertRedGreenBlue(
+                uiButton.tintColor!!,
+                195.0 / 255.0,
+                38.0 / 255.0,
+                88.0 / 255.0
+            )
+        }
+        val outlineFg = outlineConfig.baseForegroundColor
+        expect(outlineFg).toBeNotNull()
         assertRedGreenBlue(
-            expect(outlineConfig.background.strokeColor).toBeNotNull(),
-            195.0 / 255.0,
-            38.0 / 255.0,
-            88.0 / 255.0
-        )
-        assertRedGreenBlue(
-            expect(outlineConfig.baseForegroundColor).toBeNotNull(),
+            outlineFg!!,
             195.0 / 255.0,
             38.0 / 255.0,
             88.0 / 255.0
@@ -146,8 +198,10 @@ val iosSystemThemeAndControlTintSuite: JestSuiteNode = jestSuite("IosSystemTheme
         bs.borderRadius = null
         btn.applyComponentBootstrap(bs)
         val linkConfig = (uiButton.configuration).also { expect(it).toBeNotNull() }!!
+        val linkFg = linkConfig.baseForegroundColor
+        expect(linkFg).toBeNotNull()
         assertRedGreenBlue(
-            expect(linkConfig.baseForegroundColor).toBeNotNull(),
+            linkFg!!,
             195.0 / 255.0,
             38.0 / 255.0,
             88.0 / 255.0
@@ -155,9 +209,14 @@ val iosSystemThemeAndControlTintSuite: JestSuiteNode = jestSuite("IosSystemTheme
 
         bs.type = BootstrapType.NONE
         btn.applyComponentBootstrap(bs)
-        expect(uiButton.configuration).toBeNull()
+        if (useGlass) {
+            expect(uiButton.configuration).toBeNotNull()
+            expect(uiButton.configuration?.title).toEqual("Done")
+        } else {
+            expect(uiButton.configuration).toBeNull()
+            expect(uiButton.titleForState(UIControlStateNormal)).toEqual("Done")
+        }
         expect(uiButton.backgroundImageForState(UIControlStateNormal)).toBeNull()
-        expect(uiButton.titleForState(UIControlStateNormal)).toEqual("Done")
         btn.dispose()
         app.dispose()
 
@@ -310,8 +369,10 @@ val iosSystemThemeAndControlTintSuite: JestSuiteNode = jestSuite("IosSystemTheme
             val btn = IosButtonImpl()
             btn.applyComponentBootstrap(ComponentBootstrap().apply { type = BootstrapType.PRIMARY })
             expect(btn.button.configuration).toBeNotNull()
+            val btnBg = btn.button.configuration?.baseBackgroundColor
+            expect(btnBg).toBeNotNull()
             assertRedGreenBlue(
-                expect(btn.button.configuration?.baseBackgroundColor).toBeNotNull(),
+                btnBg!!,
                 195.0 / 255.0,
                 38.0 / 255.0,
                 88.0 / 255.0
@@ -323,9 +384,16 @@ val iosSystemThemeAndControlTintSuite: JestSuiteNode = jestSuite("IosSystemTheme
             badge.applyComponentBootstrap(ComponentBootstrap().apply { type = BootstrapType.DANGER })
             expect(badge.nativeWidget.uiView.backgroundColor).toBeNotNull()
 
-            val card = IosStyledContainerImpl(classPrefix = "card", tagName = "genericui:card")
+            val card = factory.createContainer("card", "genericui:card") as IosCardImpl
             card.applyComponentBootstrap(ComponentBootstrap().apply { type = BootstrapType.PRIMARY })
-            expect(card.nativeWidget.uiView.backgroundColor).toBeNotNull()
+            if (UikitEnvironment.supportsLiquidGlassEffect()) {
+                val glass = card.effectView.effect as? UIGlassEffect
+                expect(glass).toBeNotNull()
+                expect(glass?.tintColor).toBeNotNull()
+            } else {
+                expect(card.effectView.effect is UIBlurEffect).toBe(true)
+            }
+            card.dispose()
 
             // DropdownButton MUST ignore BootstrapType on iOS
             val dropdown = IosDropdownImpl()
@@ -352,37 +420,76 @@ val iosSystemThemeAndControlTintSuite: JestSuiteNode = jestSuite("IosSystemTheme
                     backgroundType = BootstrapType.WARNING
                 }
             )
-            expect(tc.segmentedControl).toBeNotNull()
+            expect(tc.defaultTabPosition).toEqual(TabPosition.BOTTOM)
+            expect(tc.bottomTabBar is UITabBar).toBe(true)
+            expect(tc.bottomTabBar.hidden).toBe(false)
+            expect(tc.segmentedControl.hidden).toBe(true)
             expect(tc.nativeWidget.uiView.backgroundColor).toBeNull()
 
-            val t0 = IosTabImpl().apply { setTitleNative("Home") }
+            val t0 = IosTabImpl().apply {
+                setTitleNative("Home")
+                setIconNative("house")
+            }
             val t1 = IosTabImpl().apply { setTitleNative("Profile") }
             tc.addTabNative(t0, IosContainerImpl(), -1)
             tc.addTabNative(t1, IosContainerImpl(), -1)
-            expect(tc.segmentedControl.numberOfSegments.toInt()).toEqual(2)
-            expect(tc.segmentedControl.titleForSegmentAtIndex(0uL)).toEqual("Home")
-            expect(tc.segmentedControl.titleForSegmentAtIndex(1uL)).toEqual("Profile")
-            expect(tc.segmentedControl.selectedSegmentIndex.toInt()).toEqual(0)
+            expect(tc.bottomTabBar.items?.size ?: 0).toEqual(2)
+            expect(tc.bottomTabBar.selectedItem?.tag?.toInt()).toEqual(0)
+            val firstTabItem = tc.bottomTabBar.items?.firstOrNull() as? platform.UIKit.UITabBarItem
+            expect(firstTabItem?.image).toBeNotNull()
+            firstTabItem?.image?.size?.useContents {
+                expect(width).toBeGreaterThanOrEqual(18.0)
+                expect(width).toBeLessThanOrEqual(40.0)
+                expect(height).toBeGreaterThanOrEqual(16.0)
+                expect(height).toBeLessThanOrEqual(32.0)
+            }
 
             tc.setSelectedTabIndex(1, fadeTransition = false)
             expect(tc.getSelectedTabIndex()).toEqual(1)
-            expect(tc.segmentedControl.selectedSegmentIndex.toInt()).toEqual(1)
+            expect(tc.bottomTabBar.selectedItem?.tag?.toInt()).toEqual(1)
 
-            tc.setTabPositionNative(TabPosition.BOTTOM)
-            tc.segmentedControl.frame.useContents {
-                expect(size.height).toEqual(32.0)
-                expect(origin.y > 0.0).toBe(true)
-            }
             tc.setTabPositionNative(TabPosition.TOP)
-            tc.segmentedControl.frame.useContents {
-                expect(size.height).toEqual(32.0)
+            expect(tc.bottomTabBar.hidden).toBe(true)
+            expect(tc.richTabBarContainer.hidden).toBe(false)
+            expect(tc.segmentedControl.hidden).toBe(true)
+            tc.richTabBarContainer.frame.useContents {
+                expect(size.height).toBeGreaterThanOrEqual(44.0)
                 expect(origin.y).toEqual(0.0)
             }
 
+            tc.setTabPositionNative(TabPosition.BOTTOM)
+            expect(tc.bottomTabBar.hidden).toBe(false)
+            expect(tc.richTabBarContainer.hidden).toBe(true)
+            expect(tc.segmentedControl.hidden).toBe(true)
+            tc.bottomTabBar.frame.useContents {
+                expect(size.height).toBeGreaterThanOrEqual(49.0)
+                expect(origin.y).toBeGreaterThan(0.0)
+            }
+            tc.dispose()
+
+            val ipadosTc = IpadosNativeFactory().createTabContainer() as IosTabContainerImpl
+            expect(ipadosTc.defaultTabPosition).toEqual(TabPosition.TOP)
+            expect(ipadosTc.bottomTabBar.hidden).toBe(true)
+            expect(ipadosTc.segmentedControl.hidden).toBe(false)
+            val s0 = IosTabImpl().apply { setTitleNative("Home") }
+            val s1 = IosTabImpl().apply { setTitleNative("Profile") }
+            ipadosTc.addTabNative(s0, IosContainerImpl(), -1)
+            ipadosTc.addTabNative(s1, IosContainerImpl(), -1)
+            ipadosTc.setSelectedTabIndex(1, fadeTransition = false)
+            expect(ipadosTc.segmentedControl.numberOfSegments.toInt()).toEqual(2)
+            expect(ipadosTc.segmentedControl.titleForSegmentAtIndex(0uL)).toEqual("Home")
+            expect(ipadosTc.segmentedControl.titleForSegmentAtIndex(1uL)).toEqual("Profile")
+            expect(ipadosTc.segmentedControl.selectedSegmentIndex.toInt()).toEqual(1)
+            ipadosTc.segmentedControl.frame.useContents {
+                expect(size.height).toEqual(32.0)
+                expect(origin.y).toEqual(0.0)
+            }
+            ipadosTc.dispose()
+
             // StyledComponent / StyledContainer / Composite / StyledSlider / Text(non-badge) / Controls MUST ignore BootstrapType
-            val composite = object : Composite() {}.apply { type = BootstrapType.DANGER }
-            val styledSlider = StyledSlider().apply { type = BootstrapType.DANGER }
-            val styledCompComp = StyledComponent().apply { type = BootstrapType.DANGER }
+            val composite = object : Composite() {}.apply { bootstrap.type = BootstrapType.DANGER }
+            val styledSlider = StyledSlider().apply { bootstrap.type = BootstrapType.DANGER }
+            val styledCompComp = StyledComponent().apply { bootstrap.type = BootstrapType.DANGER }
             val host = Column().apply {
                 addChild(composite)
                 addChild(styledSlider)
@@ -564,25 +671,20 @@ val iosSystemThemeAndControlTintSuite: JestSuiteNode = jestSuite("IosSystemTheme
                 )
             )
             val styledField = StyledTextField(placeholder = "Search...").apply {
-                type = BootstrapType.DANGER
-                setBackground(gradient)
-                setBorder(widthPx = 2f, color = RgbaColor(90, 175, 255, 255), style = CssBorderStyle.SOLID)
-                setPill(true)
-                textColor = RgbaColor(245, 248, 255, 255)
-                placeholderColor = RgbaColor(155, 180, 215, 255)
-                setFont(family = CssFontFamily.generic(CssGenericFontFamily.MONOSPACE), sizePx = 16f, weight = FontWeight.BOLD)
+                bootstrap.type = BootstrapType.DANGER
+                style.backgroundImage = CssBackgroundImage.fromGradient(gradient)
+                style.setBorder(width = CssLength.px(2f), style = CssBorderStyle.SOLID, color = RgbaColor(90, 175, 255, 255))
+                bootstrap.borderRadius = BorderRadiusStyle.PILL
+                style.color = RgbaColor(245, 248, 255, 255)
+                style.setCustomProperty("--placeholder-color", CssCustomPropertyValue.Color(RgbaColor(155, 180, 215, 255)))
+                style.fontFamily = CssFontFamily.generic(CssGenericFontFamily.MONOSPACE)
+                style.fontSize = CssLength.px(16f)
+                style.fontWeight = FontWeight.BOLD
                 style.padding = CssEdgeLengths.fromEdgeInsets(EdgeInsets(top = 6, right = 14, bottom = 6, left = 14))
-                setHoverStyle(backgroundColor = RgbaColor(35, 55, 95, 255))
-                setFocusStyle(
-                    borderColor = RgbaColor(255, 200, 90, 255),
-                    focusRingColor = RgbaColor(255, 200, 90, 255),
-                    focusRingWidthPx = 2f
-                )
-                disabledBackgroundColor = RgbaColor(64, 68, 78, 255)
             }
             val styledArea = StyledTextArea(placeholder = "Bio...").apply {
-                backgroundColor = RgbaColor(24, 28, 36, 255)
-                placeholderColor = RgbaColor(140, 150, 170, 255)
+                style.backgroundColor = RgbaColor(24, 28, 36, 255)
+                style.setCustomProperty("--placeholder-color", CssCustomPropertyValue.Color(RgbaColor(140, 150, 170, 255)))
             }
 
             val host = Column().apply {
@@ -596,6 +698,17 @@ val iosSystemThemeAndControlTintSuite: JestSuiteNode = jestSuite("IosSystemTheme
             val areaImpl = styledArea.nativeImpl as? IosStyledTextInputImpl
             expect(fieldImpl).toBeNotNull(); if (fieldImpl == null) throw AssertionError("Expected fieldImpl to be non-null")
             expect(areaImpl).toBeNotNull(); if (areaImpl == null) throw AssertionError("Expected areaImpl to be non-null")
+            styledField.applyComputedStyle(
+                (styledField.computedStyle ?: ComputedStyle.EMPTY).copy(
+                    hoverStyle = ComputedStyle(backgroundColor = RgbaColor(35, 55, 95, 255)),
+                    focusStyle = ComputedStyle(
+                        borderColor = RgbaColor(255, 200, 90, 255),
+                        focusRingWidth = CssLength.px(2f),
+                        focusRingColor = RgbaColor(255, 200, 90, 255)
+                    ),
+                    disabledStyle = ComputedStyle(backgroundColor = RgbaColor(64, 68, 78, 255))
+                )
+            )
             expect(fieldImpl.textField.borderStyle).toEqual(UITextBorderStyle.UITextBorderStyleNone)
             expect(fieldImpl.textField.attributedPlaceholder).toBeNotNull()
             expect(fieldImpl.nativeWidget.uiView.layer.cornerRadius > 0.0).toBe(true)
@@ -719,5 +832,417 @@ val iosSystemThemeAndControlTintSuite: JestSuiteNode = jestSuite("IosSystemTheme
         expect(inheritedChild.isInCustomStyleEngineSubtree()).toBe(false)
         expect(inheritedChild.nativeWidget.uiView.backgroundColor).toBeNull()
         expect(inheritedChild.nativeWidget.uiView.layer.cornerRadius).toEqual(0.0)
+    }
+
+    it("shortLabelButtonSizingEnforcesSizeFloorsAndNonStyledButtonSubclassesIgnoreAestheticCss") {
+        com.nexustools.genericui.component.shell.Application.current?.dispose()
+        val prevFactory = GenericUI.activeFactory
+        val factory = IosNativeFactory()
+        GenericUI.initialize(factory)
+
+        try {
+            val labels = listOf("1", "2", "3", "4", "10", "Custom...")
+            val box = FlexBox().apply {
+                flexWrap = FlexWrap.WRAP
+                bootstrap.width = BootstrapWidth.W_100
+                style.gap = CssLength.px(8)
+            }
+            val sizeChecks = listOf(
+                BootstrapSize.EXTRA_SMALL to (32.0 to 28.0),
+                BootstrapSize.SMALL to (36.0 to 32.0),
+                BootstrapSize.MEDIUM to (44.0 to 40.0),
+                BootstrapSize.LARGE to (52.0 to 46.0)
+            )
+            val createdButtons = mutableListOf<Pair<Button, Pair<Double, Double>>>()
+            for ((bsSize, floors) in sizeChecks) {
+                for (text in labels) {
+                    val b = Button(text = text, size = bsSize, type = BootstrapType.SECONDARY)
+                    box.addChild(b)
+                    createdButtons += b to floors
+                }
+            }
+
+            val iconBtn = IconButton(icon = "plus").apply {
+                style.backgroundColor = RgbaColor(255, 0, 0, 255)
+                style.borderColor = RgbaColor(0, 0, 255, 255)
+                style.borderWidth = CssEdgeLengths.all(CssLength.px(4f))
+                style.borderRadius = CssCornerRadii.px(20f)
+            }
+            val toggleBtn = ToggleButton(text = "Auto", selected = false).apply {
+                style.backgroundColor = RgbaColor(255, 0, 0, 255)
+                style.borderColor = RgbaColor(0, 0, 255, 255)
+                style.borderWidth = CssEdgeLengths.all(CssLength.px(4f))
+                style.borderRadius = CssCornerRadii.px(20f)
+            }
+            val fabBtn = FloatingActionButton(icon = "plus").apply {
+                style.backgroundColor = RgbaColor(255, 0, 0, 255)
+                style.borderColor = RgbaColor(0, 0, 255, 255)
+                style.borderWidth = CssEdgeLengths.all(CssLength.px(4f))
+                style.borderRadius = CssCornerRadii.px(20f)
+            }
+            val badge = Badge(text = "NEW", type = BootstrapType.SUCCESS, pill = true).apply {
+                style.backgroundColor = RgbaColor(255, 0, 0, 255)
+                style.borderColor = RgbaColor(0, 0, 255, 255)
+                style.borderWidth = CssEdgeLengths.all(CssLength.px(4f))
+            }
+
+            val root = VStack(SpacingScale.S2).apply {
+                bootstrap.width = BootstrapWidth.W_100
+                addChild(box)
+                addChild(iconBtn)
+                addChild(toggleBtn)
+                addChild(fabBtn)
+                addChild(badge)
+            }
+            val win = Window("ShortLabelsAndButtonSubclasses").apply { setContent(root) }
+            win.show(factory)
+            val rootView = (root.nativeImpl as IosBaseNativeImpl).nativeWidget.uiView
+            rootView.setFrame(CGRectMake(0.0, 0.0, 390.0, 800.0))
+            rootView.setNeedsLayout()
+            rootView.layoutIfNeeded()
+            (box.nativeImpl as IosBaseNativeImpl).nativeWidget.uiView.layoutIfNeeded()
+
+            for ((btn, floors) in createdButtons) {
+                val nativeBtn = (btn.nativeImpl as IosButtonImpl).button
+                val fitted = nativeBtn.sizeThatFits(CGSizeMake(UIKIT_UNBOUNDED_MEASURE_PT, UIKIT_UNBOUNDED_MEASURE_PT))
+                fitted.useContents {
+                    expect(width >= floors.first).toBe(true)
+                    expect(height >= floors.second).toBe(true)
+                    if (btn.text == "Custom...") {
+                        expect(width >= 70.0).toBe(true)
+                    }
+                }
+                nativeBtn.frame.useContents {
+                    expect(size.width >= floors.first).toBe(true)
+                    expect(size.height >= floors.second).toBe(true)
+                }
+            }
+
+            for (subBtn in listOf(iconBtn, toggleBtn, fabBtn)) {
+                val impl = subBtn.nativeImpl as IosButtonImpl
+                expect(impl.nativeWidget.uiView.backgroundColor).toBeNull()
+                expect(impl.nativeWidget.caLayer.borderWidth).toEqual(0.0)
+                expect(impl.nativeWidget.caLayer.cornerRadius).not.toEqual(20.0)
+            }
+
+            // Badge renders semantic pill background & ignores unsupported CSS background-color/border outside Alien
+            val badgeImpl = badge.nativeImpl as IosTextImpl
+            expect(badgeImpl.label.backgroundColor).toBeNotNull()
+            val expectedSuccess = BootstrapColorPalette.resolveColor(BootstrapType.SUCCESS, UikitGeometryAndColorUtil.isDarkActive())
+            assertRedGreenBlue(
+                badgeImpl.label.backgroundColor!!,
+                expectedSuccess.r / 255.0,
+                expectedSuccess.g / 255.0,
+                expectedSuccess.b / 255.0
+            )
+            expect(badgeImpl.nativeWidget.caLayer.borderWidth).toEqual(0.0)
+
+            win.dispose()
+        } finally {
+            com.nexustools.genericui.component.shell.Application.current?.dispose()
+            if (prevFactory != null) GenericUI.initialize(prevFactory) else GenericUI.activeFactory = null
+        }
+    }
+
+    it("iosCardAndDialogUseNativeLiquidGlassAndIgnoreUnsupportedCssAesthetics") {
+        com.nexustools.genericui.component.shell.Application.current?.dispose()
+        val prevFactory = GenericUI.activeFactory
+        val factory = IosNativeFactory()
+        GenericUI.initialize(factory)
+
+        try {
+            val card = Card().apply {
+                style.backgroundColor = RgbaColor(255, 0, 0, 255)
+                style.borderColor = RgbaColor(0, 255, 0, 255)
+                style.borderWidth = CssEdgeLengths.all(CssLength.px(5f))
+                style.borderRadius = CssCornerRadii.px(4f)
+                style.padding = CssEdgeLengths.px(16)
+            }
+            val host = Column().apply {
+                bootstrap.width = BootstrapWidth.W_100
+                addChild(card)
+            }
+            val win = Window("CardAndDialogGlass").apply { setContent(host) }
+            win.show(factory)
+
+            val cardImpl = card.nativeImpl as? IosCardImpl
+            expect(cardImpl).toBeNotNull()
+            if (cardImpl == null) throw AssertionError("Expected IosCardImpl for Card")
+            expect(cardImpl.nativeWidget.uiView.backgroundColor).toBeNull()
+            expect(cardImpl.nativeWidget.caLayer.borderWidth).toEqual(0.0)
+            expect(cardImpl.effectView).toBeInstanceOf(UIVisualEffectView::class)
+            expect(cardImpl.nativeWidget.uiView.subviews.indexOf(cardImpl.effectView)).toEqual(0)
+
+            if (UikitEnvironment.supportsLiquidGlassEffect()) {
+                expect(cardImpl.effectView.cornerConfiguration).toBeNotNull()
+                expect(cardImpl.effectView.clipsToBounds).toBe(false)
+                expect(cardImpl.effectView.layer.cornerRadius).toEqual(0.0)
+                expect(cardImpl.nativeWidget.uiView.clipsToBounds).toBe(false)
+                val noneGlass = cardImpl.effectView.effect as? UIGlassEffect
+                expect(noneGlass).toBeNotNull()
+                expect(noneGlass?.tintColor).toBeNull()
+
+                card.bootstrap.type = BootstrapType.INFO
+                val tintedGlass = cardImpl.effectView.effect as? UIGlassEffect
+                expect(tintedGlass).toBeNotNull()
+                expect(tintedGlass?.tintColor).toBeNotNull()
+            } else {
+                expect(cardImpl.effectView.layer.cornerRadius).toEqual(16.0)
+                expect(cardImpl.effectView.clipsToBounds).toEqual(true)
+                expect(cardImpl.effectView.effect).toBeInstanceOf(UIBlurEffect::class)
+            }
+
+            val dialog = DialogWindow(title = "Glass Modal", modal = true).apply {
+                addChild(Container().apply { style.height = CssLength.px(80) })
+            }
+            dialog.open(win)
+            val dlgImpl = dialog.nativeImpl as IosDialogWindowImpl
+            dlgImpl.viewController.view.setFrame(CGRectMake(0.0, 0.0, 390.0, 844.0))
+            dlgImpl.viewController.view.layoutIfNeeded()
+
+            expect(dlgImpl.cardContainerView.clipsToBounds).toBe(false)
+            expect(dlgImpl.cardContainerView.layer.borderWidth).toEqual(0.0)
+            if (UikitEnvironment.supportsLiquidGlassEffect()) {
+                expect(dlgImpl.cardEffectView.cornerConfiguration).toBeNotNull()
+                expect(dlgImpl.cardEffectView.clipsToBounds).toBe(false)
+                expect(dlgImpl.cardEffectView.layer.cornerRadius).toEqual(0.0)
+                expect(dlgImpl.cardEffectView.effect).toBeInstanceOf(UIGlassEffect::class)
+                expect(dlgImpl.closeHeaderButton.configuration).toBeNotNull()
+            } else {
+                expect(dlgImpl.cardEffectView.clipsToBounds).toEqual(true)
+                expect(dlgImpl.cardEffectView.layer.cornerRadius).toEqual(24.0)
+                expect(dlgImpl.cardEffectView.effect).toBeInstanceOf(UIBlurEffect::class)
+            }
+            dialog.close()
+            win.dispose()
+        } finally {
+            com.nexustools.genericui.component.shell.Application.current?.dispose()
+            if (prevFactory != null) GenericUI.initialize(prevFactory) else GenericUI.activeFactory = null
+        }
+    }
+
+    it("ios26LiquidGlassScrollUnderlapLayersScrollViewUnderFloatingTabBarAndTrailingButton") {
+        if (!UikitEnvironment.supportsLiquidGlassEffect()) return@it
+
+        com.nexustools.genericui.component.shell.Application.current?.dispose()
+        val prevFactory = GenericUI.activeFactory
+        val factory = IosNativeFactory()
+        GenericUI.initialize(factory)
+
+        try {
+            val tabContainer = TabContainer(tabPosition = TabPosition.BOTTOM).apply {
+                bootstrap.width = BootstrapWidth.W_100
+                bootstrap.height = BootstrapHeight.H_100
+            }
+
+            val scroll = ScrollView().apply {
+                bootstrap.width = BootstrapWidth.W_100
+            }
+            val listContent = VStack(SpacingScale.S2).apply {
+                bootstrap.width = BootstrapWidth.W_100
+                for (i in 1..12) {
+                    addChild(
+                        Container().apply {
+                            bootstrap.width = BootstrapWidth.W_100
+                            style.height = CssLength.px(80)
+                        }
+                    )
+                }
+            }
+            scroll.addChild(listContent)
+
+            val logoutButton = Button(text = "LOG OUT", type = BootstrapType.DANGER).apply {
+                bootstrap.width = BootstrapWidth.W_100
+            }
+
+            val accountColumn = VStack(SpacingScale.S3).apply {
+                bootstrap.width = BootstrapWidth.W_100
+                bootstrap.height = BootstrapHeight.H_100
+                style.padding = CssEdgeLengths.px(16)
+                addChild(scroll, 1f)
+                addChild(logoutButton)
+            }
+
+            tabContainer.addTab(
+                Tab(tabId = "account", title = "Account", icon = "person.circle", iconPlacement = TabIconPlacement.TOP),
+                accountColumn
+            )
+
+            val root = Container().apply {
+                bootstrap.width = BootstrapWidth.W_100
+                bootstrap.height = BootstrapHeight.H_100
+                addChild(tabContainer)
+            }
+            val win = Window("ScrollUnderlapTest").apply { setContent(root) }
+            win.show(factory)
+
+            val tcImpl = tabContainer.nativeImpl as IosTabContainerImpl
+            val tcHost = tcImpl.nativeWidget.uiView as UikitFlexContainerView
+            tcHost.setFrame(CGRectMake(0.0, 0.0, 402.0, 778.0))
+            tcHost.setNeedsLayout()
+            tcHost.layoutIfNeeded()
+            tcImpl.tabContentHost.setNeedsLayout()
+            tcImpl.tabContentHost.layoutIfNeeded()
+            val acctView = accountColumn.nativeImpl!!.nativeWidget as UikitViewHandle
+            acctView.uiView.setNeedsLayout()
+            acctView.uiView.layoutIfNeeded()
+
+            // tabContentHost spans full TabContainer height underneath floating UITabBar
+            val tcContentH = tcImpl.tabContentHost.frame.useContents { size.height }
+            expect(tcContentH).toEqual(778.0)
+            val tcSubs = tcHost.subviews
+            expect(tcSubs.indexOf(tcImpl.bottomTabBar)).toBeGreaterThan(tcSubs.indexOf(tcImpl.tabContentHost))
+
+            val tabBarFrame = tcImpl.bottomTabBar.frame
+            val tabBarTopY = tabBarFrame.useContents { origin.y }
+            val tabBarH = tabBarFrame.useContents { size.height }
+            expect(tabBarH).toBeGreaterThanOrEqual(49.0)
+
+            val scrollImpl = scroll.nativeImpl as IosScrollViewImpl
+            val scrollFrame = scrollImpl.scrollView.frame
+            val logoutView = (logoutButton.nativeImpl as IosButtonImpl).button
+            val logoutFrame = logoutView.frame
+
+            // scrollView extends underneath BOTH logoutButton and bottomTabBar down to bottom of VStack (778pt)
+            val scrollBottomY = scrollFrame.useContents { origin.y + size.height }
+            expect(scrollBottomY).toBeCloseTo(778.0, 1)
+
+            // logoutButton sits cleanly above bottomTabBar with no overlap, and above scrollView in subviews
+            val logoutH = logoutFrame.useContents { size.height }
+            val logoutBottomY = logoutFrame.useContents { origin.y + size.height }
+            expect(logoutBottomY).toBeLessThanOrEqual(tabBarTopY + 0.5)
+            val acctSubs = acctView.uiView.subviews
+            expect(acctSubs.indexOf(logoutView)).toBeGreaterThan(acctSubs.indexOf(scrollImpl.scrollView))
+
+            // scrollView.contentInset.bottom >= logoutButtonHeight + tabBarHeight
+            val insetBottom = scrollImpl.scrollView.contentInset.useContents { bottom }
+            val indicatorBottom = scrollImpl.scrollView.verticalScrollIndicatorInsets.useContents { bottom }
+            expect(insetBottom).toBeGreaterThanOrEqual(logoutH + tabBarH)
+            expect(indicatorBottom).toBeCloseTo(insetBottom, 1)
+
+            win.dispose()
+        } finally {
+            com.nexustools.genericui.component.shell.Application.current?.dispose()
+            if (prevFactory != null) GenericUI.initialize(prevFactory) else GenericUI.activeFactory = null
+        }
+    }
+
+    it("darkModeProminentGlassLightFillButtonsOverrideInterfaceStyleAndNativeBadgeIgnoresWhiteStyleColor") {
+        com.nexustools.genericui.component.shell.Application.current?.dispose()
+        val prevFactory = GenericUI.activeFactory
+        val prevDefaultConfig = GenericUI.defaultThemeConfig
+        val factory = IosNativeFactory()
+        GenericUI.initialize(factory)
+
+        val handlerDarkTheme = ThemeConfig(
+            mode = ThemeMode.DARK,
+            darkColors = ThemeColorSet(
+                primary = RgbaColor.fromHex("#B8C6EE"),
+                secondary = RgbaColor.fromHex("#A9AAB5"),
+                success = RgbaColor.fromHex("#4EA889"),
+                danger = RgbaColor.fromHex("#F2B8B5"),
+                warning = RgbaColor.fromHex("#FFB74D"),
+                dark = RgbaColor(24, 28, 36)
+            )
+        )
+        val app = IosApplicationImpl()
+        try {
+            app.setThemeConfig(handlerDarkTheme)
+            val useGlass = UikitEnvironment.supportsLiquidGlassButtonConfiguration()
+
+            val lightFillTypes = listOf(
+                BootstrapType.PRIMARY,
+                BootstrapType.SECONDARY,
+                BootstrapType.SUCCESS,
+                BootstrapType.DANGER,
+                BootstrapType.WARNING
+            )
+            for (semType in lightFillTypes) {
+                val btn = IosButtonImpl()
+                btn.setText("Action")
+                btn.applyComponentBootstrap(ComponentBootstrap().apply { type = semType })
+                val fg = btn.button.configuration?.baseForegroundColor
+                expect(fg).toBeNotNull()
+                assertRedGreenBlue(fg!!, 33.0 / 255.0, 37.0 / 255.0, 41.0 / 255.0)
+                if (useGlass) {
+                    expect(btn.button.overrideUserInterfaceStyle).toEqual(UIUserInterfaceStyle.UIUserInterfaceStyleLight)
+                } else {
+                    expect(btn.button.overrideUserInterfaceStyle).toEqual(UIUserInterfaceStyle.UIUserInterfaceStyleUnspecified)
+                }
+                btn.dispose()
+            }
+
+            // Dark-filled semantic button keeps white foreground and UIUserInterfaceStyleUnspecified
+            val darkBtn = IosButtonImpl()
+            darkBtn.setText("Dark")
+            val darkBs = ComponentBootstrap().apply { type = BootstrapType.DARK }
+            darkBtn.applyComponentBootstrap(darkBs)
+            val darkFg = darkBtn.button.configuration?.baseForegroundColor
+            expect(darkFg).toBeNotNull()
+            assertRedGreenBlue(darkFg!!, 1.0, 1.0, 1.0)
+            expect(darkBtn.button.overrideUserInterfaceStyle).toEqual(UIUserInterfaceStyle.UIUserInterfaceStyleUnspecified)
+            darkBtn.dispose()
+
+            // Transitioning from filled light-fill button to outline / NONE / LINK resets overrideUserInterfaceStyle
+            val mutableBtn = IosButtonImpl()
+            mutableBtn.setText("Toggle")
+            val mutableBs = ComponentBootstrap().apply { type = BootstrapType.PRIMARY }
+            mutableBtn.applyComponentBootstrap(mutableBs)
+            if (useGlass) {
+                expect(mutableBtn.button.overrideUserInterfaceStyle).toEqual(UIUserInterfaceStyle.UIUserInterfaceStyleLight)
+            }
+
+            mutableBs.outline = true
+            mutableBtn.applyComponentBootstrap(mutableBs)
+            expect(mutableBtn.button.overrideUserInterfaceStyle).toEqual(UIUserInterfaceStyle.UIUserInterfaceStyleUnspecified)
+
+            mutableBs.outline = false
+            mutableBs.type = BootstrapType.NONE
+            mutableBtn.applyComponentBootstrap(mutableBs)
+            expect(mutableBtn.button.overrideUserInterfaceStyle).toEqual(UIUserInterfaceStyle.UIUserInterfaceStyleUnspecified)
+
+            mutableBs.type = BootstrapType.LINK
+            mutableBtn.applyComponentBootstrap(mutableBs)
+            expect(mutableBtn.button.overrideUserInterfaceStyle).toEqual(UIUserInterfaceStyle.UIUserInterfaceStyleUnspecified)
+
+            // Refresh via onThemeChanged when ThemeConfig switches back to dark-saturated primary
+            mutableBs.type = BootstrapType.PRIMARY
+            mutableBtn.applyComponentBootstrap(mutableBs)
+            if (useGlass) {
+                expect(mutableBtn.button.overrideUserInterfaceStyle).toEqual(UIUserInterfaceStyle.UIUserInterfaceStyleLight)
+            }
+            app.setThemeConfig(
+                ThemeConfig(
+                    mode = ThemeMode.DARK,
+                    darkColors = ThemeColorSet(primary = RgbaColor(13, 110, 253))
+                )
+            )
+            mutableBtn.onThemeChanged()
+            expect(mutableBtn.button.overrideUserInterfaceStyle).toEqual(UIUserInterfaceStyle.UIUserInterfaceStyleUnspecified)
+            mutableBtn.dispose()
+
+            // Restore Handler palette and verify native Badge ignores style.color = WHITE when !allowAesthetic
+            app.setThemeConfig(handlerDarkTheme)
+            val badgeImpl = IosTextImpl(classPrefix = "badge").apply {
+                setAttribute("componentRole", "badge")
+                setText("ACTIVE")
+                applyComponentBootstrap(ComponentBootstrap().apply { type = BootstrapType.SUCCESS })
+                applyComponentStyle(ComponentStyle().apply { color = RgbaColor.WHITE })
+            }
+            expect(badgeImpl.label.textColor).toBeNotNull()
+            assertRedGreenBlue(badgeImpl.label.textColor!!, 33.0 / 255.0, 37.0 / 255.0, 41.0 / 255.0)
+            badgeImpl.applyComponentBootstrap(ComponentBootstrap().apply {
+                type = BootstrapType.NONE
+                backgroundType = BootstrapType.WARNING
+            })
+            expect(badgeImpl.label.textColor).toBeNotNull()
+            assertRedGreenBlue(badgeImpl.label.textColor!!, 33.0 / 255.0, 37.0 / 255.0, 41.0 / 255.0)
+            badgeImpl.onThemeChanged()
+            badgeImpl.dispose()
+        } finally {
+            app.dispose()
+            GenericUI.defaultThemeConfig = prevDefaultConfig
+            if (prevFactory != null) GenericUI.initialize(prevFactory) else GenericUI.activeFactory = null
+        }
     }
 }

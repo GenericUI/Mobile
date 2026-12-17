@@ -218,7 +218,10 @@ class AndroidPreferenceStoreImpl(
             if (listenerRegistered) {
                 try {
                     boundPrefs?.unregisterOnSharedPreferenceChangeListener(nativeSharedPrefsListener)
-                } catch (_: Throwable) {
+                } catch (err: IllegalArgumentException) {
+                    android.util.Log.d("GenericUI", "SharedPreferences listener already unregistered", err)
+                } catch (err: IllegalStateException) {
+                    android.util.Log.d("GenericUI", "SharedPreferences listener unregister skipped", err)
                 }
                 listenerRegistered = false
             }
@@ -345,23 +348,22 @@ class AndroidPreferenceStoreImpl(
 
         if (committed) {
             for (file in filesToDelete) {
-                try {
-                    file.delete()
-                } catch (_: Throwable) {
-                }
+                deleteFileQuietly(file)
             }
             if (legacyDir.listFiles()?.isEmpty() == true) {
-                try {
-                    legacyDir.delete()
-                } catch (_: Throwable) {
-                }
+                deleteFileQuietly(legacyDir)
             }
             if (legacyParent.listFiles()?.isEmpty() == true) {
-                try {
-                    legacyParent.delete()
-                } catch (_: Throwable) {
-                }
+                deleteFileQuietly(legacyParent)
             }
+        }
+    }
+
+    private fun deleteFileQuietly(file: java.io.File) {
+        try {
+            file.delete()
+        } catch (err: SecurityException) {
+            android.util.Log.w("GenericUI", "Permission denied deleting legacy preference file ${file.path}", err)
         }
     }
 

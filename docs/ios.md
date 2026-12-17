@@ -55,3 +55,11 @@ When `styles { globalStyleSheet = "..." }` is set, startup attaches the precompi
 
 - **Optional Top Navbar (`IosWindowImpl`)**: `TitleCapabilities` sets `isTitleBarRequired = false`, `titleBarRendersAsNavbar = true`, `menuBarRendersAsNavbar = true`, and `menuBarMergesIntoTitleNavbar = true`, omitting top bars completely unless `TitleBar` or `MenuBar` is configured.
 - **Resources & OS Foundation**: Uses `:apple`'s [`AppleResourceResolverNativeImpl`](../../apple/src/appleMain/kotlin/com/nexustools/genericui/apple/AppleResourceResolverNativeImpl.kt) (`NSBundle.mainBundle` + `Resources.activeTable`), `AppleFileSystemBase`, `AppleDatabaseNativeImpl`, `AppleNetworkMonitorNativeImpl`, and `ApplePreferenceStoreNativeImpl`.
+
+---
+
+## Tree-Shaking, ObjC Hygiene, `.dSYM` Handling, & `R.` Asset Pruning
+
+- **Static Framework & ObjC Export Hygiene**: iOS frameworks compile with `isStatic = true`; `Release` builds add `-opt`, `-Xadd-light-debug=disable`, `-Xg-generate-debug-trampoline=disable`, `-Xno-objc-generics`, `SWIFT_OPTIMIZATION_LEVEL = "-Osize"`, and `pureUiKitHost` support, while internal helpers stay `internal` so unused Kotlin/ObjC code dead-strips cleanly.
+- **Native Stripping & External `.dSYM`**: `Release` Xcode builds enable `-Wl,-dead_strip`, `-Wl,-dead_strip_dylibs`, `DEAD_CODE_STRIPPING = YES`, `LLVM_LTO = YES_THIN`, `STRIP_STYLE = all`, `STRIP_SWIFT_SYMBOLS = YES`, `SWIFT_REFLECTION_METADATA_LEVEL = none`, and `DEBUG_INFORMATION_FORMAT = dwarf-with-dsym` (external `.dSYM`, stripped from `.app`/`.ipa` payloads alongside raw `.scss`/`.sass`, `.map`, and `.bcsymbolmap`). `Debug` builds keep `dwarf` without stripping.
+- **Dead-Stripped `R.` Asset Pruning**: `treeShakableRegistry` + [`GenericUiIosResourcePruner`](../../gradle-plugin/src/main/kotlin/com/nexustools/genericui/plugin/GenericUiIosResourcePruner.kt) parse `-Wl,-map` (`genericui-linkmap.txt`) against `genericui-module-resources.json` and `keepResources`, removing unreferenced bundle assets (`ios-resource-usage.txt`) while compressing asset catalogs (`ASSETCATALOG_COMPILER_OPTIMIZATION = space`).

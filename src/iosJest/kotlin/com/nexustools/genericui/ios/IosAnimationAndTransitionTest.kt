@@ -11,6 +11,8 @@ import com.nexustools.genericui.core.NativeFactory
 import com.nexustools.genericui.ipados.IpadosNativeFactory
 import com.nexustools.genericui.style.color.RgbaColor
 import com.nexustools.genericui.style.css.ComputedStyle
+import com.nexustools.genericui.style.css.CssLength
+import com.nexustools.genericui.style.css.CssTransitionProperty
 import com.nexustools.genericui.style.transition.CssTimingFunction
 import com.nexustools.genericui.style.transition.CssTransitionSpec
 import com.nexustools.genericui.threading.GenericUiThreading
@@ -129,10 +131,10 @@ val iosAnimationAndTransitionSuite: JestSuiteNode = jestSuite("IosAnimationAndTr
             fromValue = "1.0",
             toValue = "0.0",
             spec = CssTransitionSpec(
-                property = "opacity",
-                durationMs = 150f,
+                property = CssTransitionProperty.parse("opacity")!!,
+                duration = CssLength.ms(150f),
                 timingFunction = CssTimingFunction(0.4f, 0f, 0.2f, 1f),
-                delayMs = 50f
+                delay = CssLength.ms(50f)
             ),
             onComplete = { opacityCompleted = true }
         )
@@ -146,21 +148,21 @@ val iosAnimationAndTransitionSuite: JestSuiteNode = jestSuite("IosAnimationAndTr
                 property = "transform",
                 fromValue = "none",
                 toValue = "translate(20px, 10px) scale(1.25, 1.25) rotate(45deg)",
-                spec = CssTransitionSpec("transform", 120f, CssTimingFunction.EASE_OUT),
+                spec = CssTransitionSpec(CssTransitionProperty.parse("transform")!!, CssLength.ms(120f), CssTimingFunction.EASE_OUT),
                 onComplete = {}
             )).toBe(true)
         expect(styled.runNativeTransition(
                 property = "left",
                 fromValue = "0px",
                 toValue = "80px",
-                spec = CssTransitionSpec("left", 120f, CssTimingFunction.EASE_IN_OUT),
+                spec = CssTransitionSpec(CssTransitionProperty.parse("left")!!, CssLength.ms(120f), CssTimingFunction.EASE_IN_OUT),
                 onComplete = {}
             )).toBe(true)
         expect(styled.runNativeTransition(
                 property = "background-color",
                 fromValue = "rgb(255, 0, 0)",
                 toValue = "rgba(0, 128, 255, 0.5)",
-                spec = CssTransitionSpec("background-color", 120f, CssTimingFunction.EASE),
+                spec = CssTransitionSpec(CssTransitionProperty.parse("background-color")!!, CssLength.ms(120f), CssTimingFunction.EASE),
                 onComplete = {}
             )).toBe(true)
 
@@ -169,14 +171,14 @@ val iosAnimationAndTransitionSuite: JestSuiteNode = jestSuite("IosAnimationAndTr
                 property = "border-width",
                 fromValue = "1px",
                 toValue = "4px",
-                spec = CssTransitionSpec("border-width", 120f, CssTimingFunction.LINEAR),
+                spec = CssTransitionSpec(CssTransitionProperty.parse("border-width")!!, CssLength.ms(120f), CssTimingFunction.LINEAR),
                 onComplete = {}
             )).toBe(false)
         expect(styled.runNativeTransition(
                 property = "width",
                 fromValue = "50%",
                 toValue = "100%",
-                spec = CssTransitionSpec("width", 120f, CssTimingFunction.LINEAR),
+                spec = CssTransitionSpec(CssTransitionProperty.parse("width")!!, CssLength.ms(120f), CssTimingFunction.LINEAR),
                 onComplete = {}
             )).toBe(false)
 
@@ -185,7 +187,7 @@ val iosAnimationAndTransitionSuite: JestSuiteNode = jestSuite("IosAnimationAndTr
                 property = "background-color",
                 fromValue = "rgb(255, 0, 0)",
                 toValue = "rgb(0, 0, 255)",
-                spec = CssTransitionSpec("background-color", 120f, CssTimingFunction.LINEAR),
+                spec = CssTransitionSpec(CssTransitionProperty.parse("background-color")!!, CssLength.ms(120f), CssTimingFunction.LINEAR),
                 onComplete = {}
             )).toBe(false)
         stdContainer.dispose()

@@ -34,7 +34,7 @@ import com.nexustools.genericui.style.color.BootstrapColorPalette
  * Android Material [TabLayout] + content host implementation of [TabContainerNativeImpl],
  * rendering genuine Material tabs while ignoring `BootstrapType` overrides.
  */
-class AndroidTabContainerImpl : AndroidBaseContainerNativeImpl("com.google.android.material.tabs.TabLayout", "nav-tabs"), TabContainerNativeImpl<AndroidViewHandle> {
+internal class AndroidTabContainerImpl : AndroidBaseContainerNativeImpl("com.google.android.material.tabs.TabLayout", "nav-tabs"), TabContainerNativeImpl<AndroidViewHandle> {
     override val supportsNativeFadeTransition: Boolean = true
 
     private val tabImpls = mutableListOf<TabNativeImpl<*>?>()
@@ -285,10 +285,7 @@ class AndroidTabContainerImpl : AndroidBaseContainerNativeImpl("com.google.andro
         tabPositionVal = position
         nativeWidget.attributes["tabPosition"] = position.name
         AndroidViewHandle.runOnMainThread {
-            try {
-                rootLayout?.let { assembleRootChildren(it) }
-            } catch (_: Throwable) {
-            }
+            rootLayout?.let { assembleRootChildren(it) }
         }
     }
 
@@ -341,10 +338,7 @@ class AndroidTabContainerImpl : AndroidBaseContainerNativeImpl("com.google.andro
             (impl as? AndroidTabImpl)?.setSelectedNative(idx == selectedIndexVal)
         }
         AndroidViewHandle.runOnMainThread {
-            try {
-                hideTabPlaceholderViews()
-            } catch (_: Throwable) {
-            }
+            hideTabPlaceholderViews()
             rebuildMaterialTabs()
         }
     }
@@ -363,8 +357,7 @@ class AndroidTabContainerImpl : AndroidBaseContainerNativeImpl("com.google.andro
 
     private fun rebuildMaterialTabs() {
         AndroidViewHandle.runOnMainThread {
-            try {
-                val layout = tabLayout ?: return@runOnMainThread
+            val layout = tabLayout ?: return@runOnMainThread
                 val ctx = layout.context ?: return@runOnMainThread
                 val isDark = AndroidViewHandle.isDarkTheme()
                 val activeTheme = BootstrapColorPalette.activeThemeConfig
@@ -465,12 +458,14 @@ class AndroidTabContainerImpl : AndroidBaseContainerNativeImpl("com.google.andro
                                     isVisible = true
                                     text = bText
                                 }
-                            } catch (_: Throwable) {
+                            } catch (err: IllegalArgumentException) {
+                                android.util.Log.d("GenericUI", "Material badge requires MaterialComponents theme", err)
                             }
                         } else {
                             try {
                                 tab.removeBadge()
-                            } catch (_: Throwable) {
+                            } catch (err: IllegalArgumentException) {
+                                android.util.Log.d("GenericUI", "Material badge removal skipped", err)
                             }
                         }
 
@@ -490,8 +485,6 @@ class AndroidTabContainerImpl : AndroidBaseContainerNativeImpl("com.google.andro
                 }
                 layout.requestLayout()
                 rootLayout?.requestLayout()
-            } catch (_: Throwable) {
-            }
         }
     }
 
@@ -705,10 +698,7 @@ class AndroidTabContainerImpl : AndroidBaseContainerNativeImpl("com.google.andro
     override fun ensureAndroidView(context: Context?): View? {
         val view = super.ensureAndroidView(context)
         AndroidViewHandle.runOnMainThread {
-            try {
-                hideTabPlaceholderViews()
-            } catch (_: Throwable) {
-            }
+            hideTabPlaceholderViews()
         }
         return view
     }
@@ -721,10 +711,7 @@ class AndroidTabContainerImpl : AndroidBaseContainerNativeImpl("com.google.andro
     override fun syncAndroidView() {
         super.syncAndroidView()
         AndroidViewHandle.runOnMainThread {
-            try {
-                hideTabPlaceholderViews()
-            } catch (_: Throwable) {
-            }
+            hideTabPlaceholderViews()
         }
         rebuildMaterialTabs()
     }

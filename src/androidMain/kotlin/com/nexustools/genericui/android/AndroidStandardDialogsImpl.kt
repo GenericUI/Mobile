@@ -8,6 +8,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
+import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.SeekBar
@@ -20,6 +21,7 @@ import com.nexustools.genericui.nativeimpl.shell.WindowNativeImpl
 import com.nexustools.genericui.style.color.RgbaColor
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.roundToInt
 
 /**
@@ -59,7 +61,8 @@ class AndroidStandardDialogsImpl : StandardDialogsNativeImpl {
                     }
                     .create()
                 showTrackedDialog(activity, dialog)
-            } catch (_: Throwable) {
+            } catch (e: RuntimeException) {
+                if (e is CancellationException) throw e
                 AndroidViewHandle.dispatchOnLogicThread { onDismissed() }
             }
         }
@@ -76,7 +79,7 @@ class AndroidStandardDialogsImpl : StandardDialogsNativeImpl {
     ) {
         val activity = resolveActiveActivity()
         if (activity == null) {
-            AndroidViewHandle.dispatchOnLogicThread { onResult(true) }
+            AndroidViewHandle.dispatchOnLogicThread { onResult(false) }
             return
         }
         AndroidViewHandle.runOnMainThread {
@@ -105,8 +108,9 @@ class AndroidStandardDialogsImpl : StandardDialogsNativeImpl {
                     }
                     .create()
                 showTrackedDialog(activity, dialog)
-            } catch (_: Throwable) {
-                AndroidViewHandle.dispatchOnLogicThread { onResult(true) }
+            } catch (e: RuntimeException) {
+                if (e is CancellationException) throw e
+                AndroidViewHandle.dispatchOnLogicThread { onResult(false) }
             }
         }
     }
@@ -123,7 +127,7 @@ class AndroidStandardDialogsImpl : StandardDialogsNativeImpl {
     ) {
         val activity = resolveActiveActivity()
         if (activity == null) {
-            AndroidViewHandle.dispatchOnLogicThread { onResult(defaultValue) }
+            AndroidViewHandle.dispatchOnLogicThread { onResult(null) }
             return
         }
         AndroidViewHandle.runOnMainThread {
@@ -164,8 +168,9 @@ class AndroidStandardDialogsImpl : StandardDialogsNativeImpl {
                     }
                     .create()
                 showTrackedDialog(activity, dialog)
-            } catch (_: Throwable) {
-                AndroidViewHandle.dispatchOnLogicThread { onResult(defaultValue) }
+            } catch (e: RuntimeException) {
+                if (e is CancellationException) throw e
+                AndroidViewHandle.dispatchOnLogicThread { onResult(null) }
             }
         }
     }
@@ -180,7 +185,7 @@ class AndroidStandardDialogsImpl : StandardDialogsNativeImpl {
     ) {
         val activity = resolveActiveActivity()
         if (activity == null) {
-            AndroidViewHandle.dispatchOnLogicThread { onResult(selectedIndex.takeIf { it in options.indices }) }
+            AndroidViewHandle.dispatchOnLogicThread { onResult(null) }
             return
         }
         AndroidViewHandle.runOnMainThread {
@@ -213,8 +218,9 @@ class AndroidStandardDialogsImpl : StandardDialogsNativeImpl {
                     }
                     .create()
                 showTrackedDialog(activity, dialog)
-            } catch (_: Throwable) {
-                AndroidViewHandle.dispatchOnLogicThread { onResult(selectedIndex.takeIf { it in options.indices }) }
+            } catch (e: RuntimeException) {
+                if (e is CancellationException) throw e
+                AndroidViewHandle.dispatchOnLogicThread { onResult(null) }
             }
         }
     }
@@ -227,7 +233,7 @@ class AndroidStandardDialogsImpl : StandardDialogsNativeImpl {
     ) {
         val activity = resolveActiveActivity()
         if (activity == null) {
-            AndroidViewHandle.dispatchOnLogicThread { onResult(initialColor) }
+            AndroidViewHandle.dispatchOnLogicThread { onResult(null) }
             return
         }
         AndroidViewHandle.runOnMainThread {
@@ -338,8 +344,9 @@ class AndroidStandardDialogsImpl : StandardDialogsNativeImpl {
                     }
                     .create()
                 showTrackedDialog(activity, dialog)
-            } catch (_: Throwable) {
-                AndroidViewHandle.dispatchOnLogicThread { onResult(initialColor) }
+            } catch (e: RuntimeException) {
+                if (e is CancellationException) throw e
+                AndroidViewHandle.dispatchOnLogicThread { onResult(null) }
             }
         }
     }
@@ -375,7 +382,7 @@ class AndroidStandardDialogsImpl : StandardDialogsNativeImpl {
             } else if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
                 try {
                     activity.isInPictureInPictureMode
-                } catch (_: Throwable) {
+                } catch (_: UnsupportedOperationException) {
                     false
                 }
             } else {
@@ -422,7 +429,10 @@ class AndroidStandardDialogsImpl : StandardDialogsNativeImpl {
                         } else if (d.isShowing) {
                             entry.hiddenForPip = true
                         }
-                    } catch (_: Throwable) {
+                    } catch (_: WindowManager.BadTokenException) {
+                        entry.hiddenForPip = false
+                    } catch (_: IllegalStateException) {
+                        entry.hiddenForPip = false
                     }
                 }
             }
@@ -444,7 +454,10 @@ class AndroidStandardDialogsImpl : StandardDialogsNativeImpl {
                         if (d.isShowing) {
                             d.show()
                         }
-                    } catch (_: Throwable) {
+                    } catch (_: WindowManager.BadTokenException) {
+                        entry.hiddenForPip = false
+                    } catch (_: IllegalStateException) {
+                        entry.hiddenForPip = false
                     }
                 }
             }

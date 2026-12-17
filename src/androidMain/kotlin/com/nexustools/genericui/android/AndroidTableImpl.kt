@@ -10,7 +10,7 @@ import com.nexustools.genericui.nativeimpl.content.TableNativeImpl
 /**
  * Android table container implementation of [TableNativeImpl].
  */
-class AndroidTableImpl : AndroidBaseContainerNativeImpl("android.widget.TableLayout", "table"), TableNativeImpl<AndroidViewHandle> {
+internal class AndroidTableImpl : AndroidBaseContainerNativeImpl("android.widget.TableLayout", "table"), TableNativeImpl<AndroidViewHandle> {
     private var headersList: List<String> = emptyList()
     private var rowsList: List<List<String>> = emptyList()
     private var columnWeights: FloatArray = FloatArray(0)
@@ -49,55 +49,52 @@ class AndroidTableImpl : AndroidBaseContainerNativeImpl("android.widget.TableLay
 
     private fun rebuildTableViews() {
         if (childNativeImpls.isNotEmpty()) return
-        try {
-            val container = nativeWidget.androidView as? ViewGroup ?: return
-            val ctx = container.context ?: return
-            container.removeAllViews()
-            val isDark = AndroidViewHandle.isDarkTheme()
-            val textArgb = if (isDark) 0xFFECEFF4.toInt() else 0xFF1C1B1F.toInt()
-            val headerBgArgb = if (isDark) 0xFF232834.toInt() else 0xFFE9ECEF.toInt()
-            val stripeBgArgb = if (isDark) 0xFF1A1E26.toInt() else 0xFFF8F9FA.toInt()
-            val padH = AndroidViewHandle.dpToPx(8)
-            val padV = AndroidViewHandle.dpToPx(6)
+        val container = nativeWidget.androidView as? ViewGroup ?: return
+        val ctx = container.context ?: return
+        container.removeAllViews()
+        val isDark = AndroidViewHandle.isDarkTheme()
+        val textArgb = if (isDark) 0xFFECEFF4.toInt() else 0xFF1C1B1F.toInt()
+        val headerBgArgb = if (isDark) 0xFF232834.toInt() else 0xFFE9ECEF.toInt()
+        val stripeBgArgb = if (isDark) 0xFF1A1E26.toInt() else 0xFFF8F9FA.toInt()
+        val padH = AndroidViewHandle.dpToPx(8)
+        val padV = AndroidViewHandle.dpToPx(6)
 
-            if (headersList.isNotEmpty()) {
-                val hRow = LinearLayout(ctx).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    setBackgroundColor(headerBgArgb)
-                }
-                headersList.forEachIndexed { colIdx, h ->
-                    val tv = AppCompatTextView(ctx).apply {
-                        text = h
-                        setTypeface(null, Typeface.BOLD)
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                        setTextColor(textArgb)
-                        setPadding(padH, padV, padH, padV)
-                    }
-                    hRow.addView(tv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, resolveWeightForColumn(colIdx)))
-                }
-                container.addView(hRow, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        if (headersList.isNotEmpty()) {
+            val hRow = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setBackgroundColor(headerBgArgb)
             }
+            headersList.forEachIndexed { colIdx, h ->
+                val tv = AppCompatTextView(ctx).apply {
+                    text = h
+                    setTypeface(null, Typeface.BOLD)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                    setTextColor(textArgb)
+                    setPadding(padH, padV, padH, padV)
+                }
+                hRow.addView(tv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, resolveWeightForColumn(colIdx)))
+            }
+            container.addView(hRow, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
 
-            val striped = nativeWidget.classes.contains("table-striped")
-            rowsList.forEachIndexed { rIdx, rowCells ->
-                val dRow = LinearLayout(ctx).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    if (striped && rIdx % 2 == 1) {
-                        setBackgroundColor(stripeBgArgb)
-                    }
+        val striped = nativeWidget.classes.contains("table-striped")
+        rowsList.forEachIndexed { rIdx, rowCells ->
+            val dRow = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                if (striped && rIdx % 2 == 1) {
+                    setBackgroundColor(stripeBgArgb)
                 }
-                rowCells.forEachIndexed { colIdx, cell ->
-                    val tv = AppCompatTextView(ctx).apply {
-                        text = cell
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                        setTextColor(textArgb)
-                        setPadding(padH, padV, padH, padV)
-                    }
-                    dRow.addView(tv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, resolveWeightForColumn(colIdx)))
-                }
-                container.addView(dRow, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             }
-        } catch (_: Throwable) {
+            rowCells.forEachIndexed { colIdx, cell ->
+                val tv = AppCompatTextView(ctx).apply {
+                    text = cell
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                    setTextColor(textArgb)
+                    setPadding(padH, padV, padH, padV)
+                }
+                dRow.addView(tv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, resolveWeightForColumn(colIdx)))
+            }
+            container.addView(dRow, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
     }
 }

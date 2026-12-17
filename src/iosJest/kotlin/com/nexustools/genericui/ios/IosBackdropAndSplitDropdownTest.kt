@@ -5,6 +5,7 @@ package com.nexustools.genericui.ios
 import com.nexustools.genericui.component.layout.LayoutBackendTarget
 import com.nexustools.genericui.enums.bootstrap.BootstrapType
 import com.nexustools.genericui.enums.css.CssBorderStyle
+import com.nexustools.genericui.style.bootstrap.ComponentBootstrap
 import com.nexustools.genericui.style.color.RgbaColor
 import com.nexustools.genericui.style.css.ComponentStyle
 import com.nexustools.genericui.style.css.CssCornerRadii
@@ -50,7 +51,7 @@ val iosBackdropAndSplitDropdownSuite: JestSuiteNode = jestSuite("IosBackdropAndS
                     blur = CssLength.px(8f),
                     grayscale = 0.75f,
                     contrast = 1.15f,
-                    hueRotateDeg = 30f,
+                    hueRotate = CssLength.deg(30f),
                     dropShadow = CssShadow.px(2f, 4f, 6f, color = RgbaColor(0, 0, 0, 160))
                 ),
                 borderRadiusPx = 10f

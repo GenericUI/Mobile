@@ -3,6 +3,7 @@
 package com.nexustools.genericui.ios
 
 import com.nexustools.genericui.core.NativeImpl
+import com.nexustools.genericui.geometry.EdgeInsets
 import com.nexustools.genericui.mobile.system.MobileLazyViewportPool
 import com.nexustools.genericui.nativeimpl.lazy.LazyGridNativeImpl
 import kotlinx.cinterop.useContents
@@ -12,13 +13,14 @@ import platform.UIKit.UICollectionView
 import platform.UIKit.UICollectionViewCell
 import platform.UIKit.UICollectionViewFlowLayout
 import platform.UIKit.UICollectionViewScrollPositionNone
+import platform.UIKit.UIScrollViewContentInsetAdjustmentBehavior
 import platform.UIKit.indexPathForRow
 import kotlin.math.max
 
 /**
  * Virtualized UIKit `UICollectionView` multi-column grid driven by [MobileLazyViewportPool].
  */
-class IosLazyGridImpl : IosBaseContainerNativeImpl(
+internal class IosLazyGridImpl : IosBaseContainerNativeImpl(
     nativeWidget = UikitViewHandle(
         UICollectionView(
             frame = CGRectMake(0.0, 0.0, 360.0, 480.0),
@@ -43,8 +45,13 @@ class IosLazyGridImpl : IosBaseContainerNativeImpl(
     private var estimatedRowHeightPx: Float = 120f
     private var itemFactory: ((Int) -> NativeImpl<*>)? = null
     private var viewportListener: ((scrollOffsetPx: Float, viewportExtentPx: Float) -> Unit)? = null
+    private var explicitScrollInsets: EdgeInsets = EdgeInsets.ZERO
+
+    override val participatesInGlassUnderscroll: Boolean get() = true
 
     init {
+        collectionView.contentInsetAdjustmentBehavior =
+            UIScrollViewContentInsetAdjustmentBehavior.UIScrollViewContentInsetAdjustmentNever
         bridge.columnCount = columns
         bridge.estimatedItemExtentPt = estimatedRowHeightPx.toDouble()
         collectionView.registerClass(
@@ -153,6 +160,22 @@ class IosLazyGridImpl : IosBaseContainerNativeImpl(
             onUnmountItem = { _, impl ->
                 (impl.nativeWidget as? UikitViewHandle)?.uiView?.removeFromSuperview()
             }
+        )
+    }
+
+    override fun setScrollContentInsets(insets: EdgeInsets) {
+        if (explicitScrollInsets == insets) return
+        explicitScrollInsets = insets
+        syncGlassContentInsetsIfNeeded()
+    }
+
+    override fun getScrollContentInsets(): EdgeInsets = explicitScrollInsets
+
+    override fun syncGlassContentInsetsIfNeeded() {
+        syncUikitScrollViewGlassContentInsets(
+            scrollView = collectionView,
+            explicitInsets = explicitScrollInsets,
+            includeHorizontalAutoInsets = true
         )
     }
 

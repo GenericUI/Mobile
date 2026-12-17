@@ -24,7 +24,7 @@ import kotlin.math.roundToInt
  * Android implementation of [StyledContainerNativeImpl] using `GradientDrawable` for
  * RGBA alpha backgrounds, linear/radial gradients, rounded borders, and `RenderEffect` blur.
  */
-class AndroidStyledContainerImpl(
+internal class AndroidStyledContainerImpl(
     classPrefix: String = "styled-container",
     tagName: String = "div"
 ) : AndroidContainerImpl(classPrefix, tagName), StyledContainerNativeImpl<AndroidViewHandle> {
@@ -71,33 +71,30 @@ class AndroidStyledContainerImpl(
         val shadowColor = visuals.boxShadowColor
 
         AndroidViewHandle.runOnMainThread {
-            try {
-                val view = nativeWidget.androidView ?: return@runOnMainThread
-                if (Build.VERSION.SDK_INT >= 31) {
-                    view.setRenderEffect(null)
+            val view = nativeWidget.androidView ?: return@runOnMainThread
+            if (Build.VERSION.SDK_INT >= 31) {
+                view.setRenderEffect(null)
+            }
+            if (shadowBlurPx != null && shadowBlurPx > 0f) {
+                view.elevation = shadowBlurPx
+            }
+            if (shadowColor != null && Build.VERSION.SDK_INT >= 28) {
+                val argb = shadowColor.toArgbInt()
+                view.outlineAmbientShadowColor = argb
+                view.outlineSpotShadowColor = argb
+            }
+            val gradDrawable = buildGradientDrawable(visuals)
+            val flexView = view as? AndroidFlexContainerView
+            val hasBackdrop = CssFilter.backdropBlurOrFilter(visuals.backdropBlurPx, visuals.backdropFilter) != null
+            if (hasBackdrop && flexView != null) {
+                view.background = null
+                flexView.setWillNotDraw(false)
+                AndroidStyledVisualUtil.applyBackdropControllerSpec(flexView.backdropController, visuals, gradDrawable)
+            } else {
+                if (flexView != null) {
+                    AndroidStyledVisualUtil.applyBackdropControllerSpec(flexView.backdropController, StyledVisualSpec.EMPTY, null)
                 }
-                if (shadowBlurPx != null && shadowBlurPx > 0f) {
-                    view.elevation = shadowBlurPx
-                }
-                if (shadowColor != null && Build.VERSION.SDK_INT >= 28) {
-                    val argb = shadowColor.toArgbInt()
-                    view.outlineAmbientShadowColor = argb
-                    view.outlineSpotShadowColor = argb
-                }
-                val gradDrawable = buildGradientDrawable(visuals)
-                val flexView = view as? AndroidFlexContainerView
-                val hasBackdrop = CssFilter.backdropBlurOrFilter(visuals.backdropBlurPx, visuals.backdropFilter) != null
-                if (hasBackdrop && flexView != null) {
-                    view.background = null
-                    flexView.setWillNotDraw(false)
-                    AndroidStyledVisualUtil.applyBackdropControllerSpec(flexView.backdropController, visuals, gradDrawable)
-                } else {
-                    if (flexView != null) {
-                        AndroidStyledVisualUtil.applyBackdropControllerSpec(flexView.backdropController, StyledVisualSpec.EMPTY, null)
-                    }
-                    view.background = gradDrawable
-                }
-            } catch (_: Throwable) {
+                view.background = gradDrawable
             }
         }
     }

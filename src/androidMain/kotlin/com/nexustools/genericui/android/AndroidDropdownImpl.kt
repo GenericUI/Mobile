@@ -16,7 +16,7 @@ import com.nexustools.genericui.style.color.BootstrapColorPalette
 /**
  * Android `androidx.appcompat.widget.AppCompatButton` + `PopupMenu` implementation of [DropdownNativeImpl].
  */
-class AndroidDropdownImpl : AndroidBaseContainerNativeImpl("com.google.android.material.button.MaterialButton", "dropdown"), DropdownNativeImpl<AndroidViewHandle> {
+internal class AndroidDropdownImpl : AndroidBaseContainerNativeImpl("com.google.android.material.button.MaterialButton", "dropdown"), DropdownNativeImpl<AndroidViewHandle> {
     private var labelText: String = ""
     private val dropdownItems = mutableListOf<Pair<String, String>>()
     private var onItemSelectedListener: ((String) -> Unit)? = null
@@ -124,8 +124,9 @@ class AndroidDropdownImpl : AndroidBaseContainerNativeImpl("com.google.android.m
         }
         try {
             popup.show()
-        } catch (_: WindowManager.BadTokenException) {
+        } catch (err: WindowManager.BadTokenException) {
             // Detached host views in unit tests have no window token for PopupMenu display.
+            android.util.Log.d("GenericUI", "Dropdown PopupMenu window token unavailable", err)
         }
     }
 

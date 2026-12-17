@@ -10,7 +10,7 @@ import platform.UIKit.UITabBarItem
 /**
  * Native UIKit `UITabBar` + `UITabBarItem` implementation of [BottomNavigationBarNativeImpl].
  */
-class IosBottomNavigationBarImpl(
+internal class IosBottomNavigationBarImpl(
     val tabBar: UITabBar = UITabBar(frame = CGRectMake(0.0, 0.0, 390.0, 56.0))
 ) : IosBaseNativeImpl(
     nativeWidget = UikitViewHandle(tabBar),

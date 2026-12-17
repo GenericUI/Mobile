@@ -5,22 +5,37 @@ package com.nexustools.genericui.ios
 import com.nexustools.genericui.enums.ui.ThemeMode
 import com.nexustools.genericui.geometry.EdgeInsets
 import com.nexustools.genericui.style.css.CssResolveContext
+import com.nexustools.genericui.threading.GenericUiThreading
 import kotlinx.cinterop.CValue
 import kotlinx.cinterop.addressOf
+import kotlinx.cinterop.cValue
+import kotlinx.cinterop.interpretObjCPointerOrNull
+import kotlinx.cinterop.objcPtr
 import kotlinx.cinterop.useContents
 import kotlinx.cinterop.usePinned
 import platform.CoreGraphics.CGRect
 import platform.CoreGraphics.CGRectMake
+import platform.Foundation.NSClassFromString
 import platform.Foundation.NSData
+import platform.Foundation.NSOperatingSystemVersion
+import platform.Foundation.NSProcessInfo
+import platform.Foundation.NSSelectorFromString
+import platform.Foundation.NSThread
 import platform.Foundation.dataWithBytes
 import platform.UIKit.UIApplication
+import platform.UIKit.UIButtonConfiguration
+import platform.UIKit.UIGlassEffect
 import platform.UIKit.UIScreen
 import platform.UIKit.UITraitCollection
 import platform.UIKit.UIUserInterfaceStyle
 import platform.UIKit.UIViewController
 import platform.UIKit.UIWindow
 import platform.UIKit.currentTraitCollection
+import platform.darwin.NSObject
+import platform.darwin.dispatch_async
+import platform.darwin.dispatch_get_main_queue
 import platform.posix.memcpy
+import kotlin.concurrent.Volatile
 
 /**
  * Shared UIKit environment utilities that safely interact with `UIApplication`, active
@@ -30,6 +45,48 @@ import platform.posix.memcpy
 object UikitEnvironment {
     var registeredKeyWindow: UIWindow? = null
     var registeredRootViewController: UIViewController? = null
+    var isExternallyHostedRootViewController: Boolean = false
+    @Volatile
+    private var lastKnownMainThreadDarkMode: Boolean? = null
+
+    internal fun runOnUiKitMain(block: () -> Unit) {
+        if (!GenericUiThreading.isOnUiThread() && GenericUiThreading.isSplitThreadingEnabled) {
+            GenericUiThreading.runOnUi { block() }
+        } else if (!NSThread.isMainThread) {
+            dispatch_async(dispatch_get_main_queue()) { block() }
+        } else {
+            block()
+        }
+    }
+
+    val isLiquidGlassOsSupported: Boolean by lazy {
+        NSProcessInfo.processInfo.isOperatingSystemAtLeastVersion(
+            cValue<NSOperatingSystemVersion> {
+                majorVersion = 26L
+                minorVersion = 0L
+                patchVersion = 0L
+            }
+        )
+    }
+
+    private fun classRespondsToSelector(className: String, selectorName: String): Boolean {
+        val cls = NSClassFromString(className) ?: return false
+        val clsObj = interpretObjCPointerOrNull<NSObject>(cls.objcPtr()) ?: return false
+        return clsObj.respondsToSelector(NSSelectorFromString(selectorName))
+    }
+
+    fun supportsLiquidGlassButtonConfiguration(): Boolean =
+        isLiquidGlassOsSupported &&
+            classRespondsToSelector("UIButtonConfiguration", "glassButtonConfiguration") &&
+            classRespondsToSelector("UIButtonConfiguration", "prominentGlassButtonConfiguration")
+
+    fun supportsClearGlassButtonConfiguration(): Boolean =
+        isLiquidGlassOsSupported &&
+            classRespondsToSelector("UIButtonConfiguration", "clearGlassButtonConfiguration")
+
+    fun supportsLiquidGlassEffect(): Boolean =
+        isLiquidGlassOsSupported &&
+            classRespondsToSelector("UIGlassEffect", "effectWithStyle:")
 
     fun safeSharedApplication(): UIApplication? = try {
         UIApplication.sharedApplication
@@ -54,6 +111,7 @@ object UikitEnvironment {
 
     fun activeKeyWindow(): UIWindow? {
         registeredKeyWindow?.let { return it }
+        registeredRootViewController?.viewIfLoaded?.window?.let { return it }
         val app = safeSharedApplication() ?: return null
         return app.keyWindow ?: (app.windows.firstOrNull() as? UIWindow)
     }
@@ -130,13 +188,22 @@ object UikitEnvironment {
     }
 
     fun isSystemDarkMode(): Boolean {
-        val traitStyle = try {
-            activeKeyWindow()?.traitCollection?.userInterfaceStyle
-                ?: UITraitCollection.currentTraitCollection.userInterfaceStyle
-        } catch (_: Throwable) {
-            null
+        if (NSThread.isMainThread) {
+            val traitStyle = try {
+                activeKeyWindow()?.traitCollection?.userInterfaceStyle
+                    ?: UITraitCollection.currentTraitCollection.userInterfaceStyle
+            } catch (_: Throwable) {
+                null
+            }
+            val isDark = traitStyle == UIUserInterfaceStyle.UIUserInterfaceStyleDark
+            lastKnownMainThreadDarkMode = isDark
+            return isDark
         }
-        return traitStyle == UIUserInterfaceStyle.UIUserInterfaceStyleDark
+        return lastKnownMainThreadDarkMode ?: try {
+            UITraitCollection.currentTraitCollection.userInterfaceStyle == UIUserInterfaceStyle.UIUserInterfaceStyleDark
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     fun detectSystemThemeMode(): ThemeMode =
@@ -159,4 +226,11 @@ object UikitEnvironment {
         }
         return out
     }
+}
+
+internal fun sameObjCObject(a: Any?, b: Any?): Boolean {
+    if (a === b) return true
+    val objA = a as? NSObject ?: return false
+    val objB = b as? NSObject ?: return false
+    return objA.objcPtr() == objB.objcPtr()
 }

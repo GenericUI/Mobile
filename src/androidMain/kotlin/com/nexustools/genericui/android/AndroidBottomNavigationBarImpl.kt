@@ -10,7 +10,7 @@ import com.nexustools.genericui.nativeimpl.navigation.BottomNavigationBarNativeI
  * The Activity chrome (`GenericUiFragmentActivity.bottomNavigationView`) renders the actual Material
  * bottom navigation bar, so the in-layout placeholder view remains `View.GONE` (`0x0`).
  */
-class AndroidBottomNavigationBarImpl : AndroidBaseNativeImpl("com.google.android.material.bottomnavigation.BottomNavigationView", "navbar fixed-bottom"), BottomNavigationBarNativeImpl<AndroidViewHandle> {
+internal class AndroidBottomNavigationBarImpl : AndroidBaseNativeImpl("com.google.android.material.bottomnavigation.BottomNavigationView", "navbar fixed-bottom"), BottomNavigationBarNativeImpl<AndroidViewHandle> {
     private var selectedId: String? = null
     private var onItemSelectedListener: ((String) -> Unit)? = null
 
@@ -25,12 +25,9 @@ class AndroidBottomNavigationBarImpl : AndroidBaseNativeImpl("com.google.android
     override fun syncAndroidView() {
         super.syncAndroidView()
         AndroidViewHandle.runOnMainThread {
-            try {
-                val view = nativeWidget.androidView ?: return@runOnMainThread
-                if (view.visibility != View.GONE) {
-                    view.visibility = View.GONE
-                }
-            } catch (_: Throwable) {
+            val view = nativeWidget.androidView ?: return@runOnMainThread
+            if (view.visibility != View.GONE) {
+                view.visibility = View.GONE
             }
         }
     }

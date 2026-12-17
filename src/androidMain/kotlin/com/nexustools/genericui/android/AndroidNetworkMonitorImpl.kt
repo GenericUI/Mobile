@@ -10,7 +10,7 @@ import java.net.NetworkInterface
 /**
  * Android `android.net.ConnectivityManager` (`NetworkCallback`) implementation of [NetworkMonitorNativeImpl].
  */
-class AndroidNetworkMonitorImpl(
+internal class AndroidNetworkMonitorImpl(
     private val context: Context? = AndroidPreferenceStoreImpl.applicationContext ?: AndroidViewHandle.activeContext
 ) : NetworkMonitorNativeImpl {
 
@@ -51,7 +51,8 @@ class AndroidNetworkMonitorImpl(
         if (cm != null && cb != null && callbackRegistered) {
             try {
                 cm.unregisterNetworkCallback(cb)
-            } catch (_: Throwable) {
+            } catch (err: IllegalArgumentException) {
+                android.util.Log.d("GenericUI", "NetworkCallback already unregistered during dispose", err)
             }
         }
         callbackRegistered = false

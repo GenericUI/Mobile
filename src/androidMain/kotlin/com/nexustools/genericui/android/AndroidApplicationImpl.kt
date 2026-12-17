@@ -19,7 +19,7 @@ import com.nexustools.genericui.style.theme.ThemeConfig
  * (`MODE_NIGHT_FOLLOW_SYSTEM` for [ThemeMode.AUTO]), [ThemeConfig] system bar / task description
  * colors, and [MobileLifecycleBridge].
  */
-class AndroidApplicationImpl : ApplicationNativeImpl<AndroidViewHandle> {
+internal class AndroidApplicationImpl : ApplicationNativeImpl<AndroidViewHandle> {
     override val nativeApplication: AndroidViewHandle = AndroidViewHandle("android.app.Application")
     val lifecycleBridge: MobileLifecycleBridge = MobileLifecycleBridge()
     val pendingTasks: MutableList<() -> Unit> = mutableListOf()
@@ -59,7 +59,8 @@ class AndroidApplicationImpl : ApplicationNativeImpl<AndroidViewHandle> {
         applyThemeConfigToSystemBars(themeConfig, resolved == ThemeMode.DARK)
         try {
             AppCompatDelegate.setDefaultNightMode(nightMode)
-        } catch (_: Throwable) {
+        } catch (err: IllegalStateException) {
+            android.util.Log.w("GenericUI", "AppCompatDelegate.setDefaultNightMode unavailable", err)
         }
     }
 
@@ -107,14 +108,12 @@ class AndroidApplicationImpl : ApplicationNativeImpl<AndroidViewHandle> {
         nativeApplication.attributes["statusBarColor"] = themeColor ?: (colors.statusBar?.toHex() ?: surfaceHex)
         nativeApplication.attributes["navigationBarColor"] = surfaceHex
         nativeApplication.attributes["taskDescriptionColor"] = primaryHex
-        try {
-            val activity = AndroidViewHandle.activeContext as? Activity ?: return
-            activity.window?.statusBarColor = (colors.statusBar ?: surface).toArgbInt()
-            activity.window?.navigationBarColor = surface.toArgbInt()
-            @Suppress("DEPRECATION")
-            activity.setTaskDescription(ActivityManager.TaskDescription(null, null, primary.toArgbInt()))
-        } catch (_: Throwable) {
-        }
+        val activity = AndroidViewHandle.activeContext as? Activity ?: return
+        if (activity.isFinishing || activity.isDestroyed) return
+        activity.window?.statusBarColor = (colors.statusBar ?: surface).toArgbInt()
+        activity.window?.navigationBarColor = surface.toArgbInt()
+        @Suppress("DEPRECATION")
+        activity.setTaskDescription(ActivityManager.TaskDescription(null, null, primary.toArgbInt()))
     }
 
     override fun runEventLoop(onStarted: () -> Unit) {

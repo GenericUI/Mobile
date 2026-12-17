@@ -9,7 +9,7 @@ import com.nexustools.genericui.nativeimpl.shell.MenuNativeImpl
  * Android `SubMenu` / `PopupMenu` implementation of [MenuNativeImpl] supporting [MenuItemNativeImpl] items,
  * [DividerNativeImpl] (`MenuSeparator`) separators, and nested [MenuNativeImpl] submenus.
  */
-class AndroidMenuImpl : AndroidBaseContainerNativeImpl("android.view.Menu", "menu"), MenuNativeImpl<AndroidViewHandle> {
+internal class AndroidMenuImpl : AndroidBaseContainerNativeImpl("android.view.Menu", "menu"), MenuNativeImpl<AndroidViewHandle> {
     private var labelText: String = ""
     private var iconName: String? = null
     private val childItems = mutableListOf<NativeImpl<*>>()

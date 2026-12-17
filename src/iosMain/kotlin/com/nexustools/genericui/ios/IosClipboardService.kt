@@ -1,39 +1,47 @@
 package com.nexustools.genericui.ios
 
 import com.nexustools.genericui.system.ClipboardService
+import com.nexustools.genericui.threading.PlatformReentrantLock
+import com.nexustools.genericui.threading.withLock
 import platform.UIKit.UIPasteboard
-import kotlin.concurrent.Volatile
 
 /**
- * iOS & iPadOS implementation of [ClipboardService] backed by `UIPasteboard.generalPasteboard`.
+ * iOS & iPadOS implementation of [ClipboardService] backed by `UIPasteboard.generalPasteboard`
+ * with an in-memory fallback buffer when headless processes cannot read back pasteboard writes.
  */
 internal class IosClipboardService : ClipboardService {
 
-    @Volatile
-    override var isDisposed: Boolean = false
-        private set
+    private val lock = PlatformReentrantLock()
+    private var fallbackBuffer: String? = null
+    private var disposedState: Boolean = false
 
-    override fun hasText(): Boolean {
-        check(!isDisposed) { "IosClipboardService has been disposed." }
-        return !getText().isNullOrEmpty()
+    override val isDisposed: Boolean
+        get() = lock.withLock { disposedState }
+
+    override fun hasText(): Boolean = lock.withLock {
+        check(!disposedState) { "IosClipboardService has been disposed." }
+        !(UIPasteboard.generalPasteboard.string ?: fallbackBuffer).isNullOrEmpty()
     }
 
-    override fun getText(): String? {
-        check(!isDisposed) { "IosClipboardService has been disposed." }
-        return UIPasteboard.generalPasteboard.string
+    override fun getText(): String? = lock.withLock {
+        check(!disposedState) { "IosClipboardService has been disposed." }
+        UIPasteboard.generalPasteboard.string ?: fallbackBuffer
     }
 
-    override fun setText(text: String) {
-        check(!isDisposed) { "IosClipboardService has been disposed." }
+    override fun setText(text: String) = lock.withLock {
+        check(!disposedState) { "IosClipboardService has been disposed." }
+        fallbackBuffer = text
         UIPasteboard.generalPasteboard.string = text
     }
 
-    override fun clear() {
-        check(!isDisposed) { "IosClipboardService has been disposed." }
+    override fun clear() = lock.withLock {
+        check(!disposedState) { "IosClipboardService has been disposed." }
+        fallbackBuffer = null
         UIPasteboard.generalPasteboard.items = emptyList<Any>()
     }
 
-    override fun dispose() {
-        isDisposed = true
+    override fun dispose() = lock.withLock {
+        disposedState = true
+        fallbackBuffer = null
     }
 }

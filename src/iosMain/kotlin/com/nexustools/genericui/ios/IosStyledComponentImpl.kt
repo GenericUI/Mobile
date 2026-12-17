@@ -14,6 +14,7 @@ import com.nexustools.genericui.style.gradient.Gradient.Gradient
 import com.nexustools.genericui.style.policy.AestheticStylePolicy
 import com.nexustools.genericui.system.style.StyledWidgetVisualController
 import kotlinx.cinterop.CValue
+import kotlinx.cinterop.useContents
 import platform.CoreGraphics.CGRect
 import platform.CoreGraphics.CGRectMake
 import platform.UIKit.UIView
@@ -73,7 +74,7 @@ private class UikitStyledComponentView(
  * (via [IosStyledVisualUtil]), and [UikitBackdropBlurController] supporting all 10 W3C
  * `backdrop-filter` functions and `:hover`, `:focus`, `:active`, `:disabled` pseudo-states.
  */
-class IosStyledComponentImpl(
+internal class IosStyledComponentImpl(
     frame: CValue<CGRect> = CGRectMake(0.0, 0.0, 0.0, 0.0),
     classPrefix: String = "styled-component",
     tagName: String = "genericui:styled-component",
@@ -176,8 +177,6 @@ class IosStyledComponentImpl(
 
     override fun applyComponentBootstrap(bootstrap: ComponentBootstrap) {
         super<IosBaseNativeImpl>.applyComponentBootstrap(bootstrap)
-        syncControllerMetadata()
-        applyResolvedVisuals()
     }
 
     override fun onBootstrapAppearanceChanged() {
@@ -234,6 +233,7 @@ class IosStyledComponentImpl(
 
     private fun applyResolvedVisuals() {
         val v = resolveCurrentVisuals()
+        val effGradient = v.backgroundGradient ?: getBackgroundGradientInternal()
         IosStyledVisualUtil.applyLayerChrome(
             view = uiView,
             spec = v,
@@ -248,7 +248,17 @@ class IosStyledComponentImpl(
         chromeState.gradientLayer = IosStyledVisualUtil.applyGradientLayer(
             uiView,
             chromeState.gradientLayer,
-            v.backgroundGradient ?: getBackgroundGradientInternal()
+            effGradient
+        )
+        val (bw, bh) = uiView.bounds.useContents { size.width to size.height }
+        chromeState.recordLayoutChrome(
+            widthPt = bw,
+            heightPt = bh,
+            spec = v,
+            isFocused = isFocusedState(),
+            gradient = effGradient,
+            componentStyle = visualController.lastComponentStyle,
+            effectiveStyle = null
         )
         backdropController.apply(
             visuals = v,
@@ -260,24 +270,49 @@ class IosStyledComponentImpl(
 
     private fun refreshChromeAfterLayout() {
         val v = resolveCurrentVisuals()
-        IosStyledVisualUtil.applyLayerChrome(
-            view = uiView,
+        val effGradient = v.backgroundGradient ?: getBackgroundGradientInternal()
+        val (bw, bh) = uiView.bounds.useContents { size.width to size.height }
+        val focusedNow = isFocusedState()
+        val unchanged = chromeState.isLayoutChromeUnchanged(
+            widthPt = bw,
+            heightPt = bh,
             spec = v,
-            isFocused = isFocusedState(),
+            isFocused = focusedNow,
+            gradient = effGradient,
             componentStyle = visualController.lastComponentStyle,
-            chromeState = chromeState
+            effectiveStyle = null
         )
-        chromeState.gradientLayer = IosStyledVisualUtil.applyGradientLayer(
-            uiView,
-            chromeState.gradientLayer,
-            v.backgroundGradient ?: getBackgroundGradientInternal()
-        )
-        backdropController.refreshOnLayoutIfNeeded(
-            visuals = v,
-            cornerRadiusPt = uiView.layer.cornerRadius,
-            clipsToBounds = uiView.clipsToBounds,
-            effectiveFilter = visualController.resolveEffectiveBackdropFilter(v)
-        )
+        if (!unchanged) {
+            IosStyledVisualUtil.applyLayerChrome(
+                view = uiView,
+                spec = v,
+                isFocused = focusedNow,
+                componentStyle = visualController.lastComponentStyle,
+                chromeState = chromeState
+            )
+            chromeState.gradientLayer = IosStyledVisualUtil.applyGradientLayer(
+                uiView,
+                chromeState.gradientLayer,
+                effGradient
+            )
+            chromeState.recordLayoutChrome(
+                widthPt = bw,
+                heightPt = bh,
+                spec = v,
+                isFocused = focusedNow,
+                gradient = effGradient,
+                componentStyle = visualController.lastComponentStyle,
+                effectiveStyle = null
+            )
+        }
+        if (backdropController.isActive) {
+            backdropController.refreshOnLayoutIfNeeded(
+                visuals = v,
+                cornerRadiusPt = uiView.layer.cornerRadius,
+                clipsToBounds = uiView.clipsToBounds,
+                effectiveFilter = visualController.resolveEffectiveBackdropFilter(v)
+            )
+        }
     }
 
     override fun setAttribute(name: String, value: String?) {

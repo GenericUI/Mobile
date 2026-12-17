@@ -20,7 +20,7 @@ import platform.UIKit.tertiarySystemBackgroundColor
  * Native UIKit `UIScrollView` multi-column table implementation of [TableNativeImpl],
  * arranging header and data cells cleanly with real `UIView` rows and `UILabel`s.
  */
-class IosTableImpl(
+internal class IosTableImpl(
     val scrollView: UIScrollView = UIScrollView(frame = CGRectMake(0.0, 0.0, 360.0, 240.0))
 ) : IosBaseContainerNativeImpl(
     nativeWidget = UikitViewHandle(scrollView),

@@ -16,7 +16,7 @@ import com.nexustools.genericui.style.color.BootstrapColorPalette
 /**
  * Android `androidx.appcompat.widget.AppCompatSpinner` implementation of [SelectNativeImpl].
  */
-class AndroidSelectImpl : AndroidBaseNativeImpl("androidx.appcompat.widget.AppCompatSpinner", "form-select"), SelectNativeImpl<AndroidViewHandle> {
+internal class AndroidSelectImpl : AndroidBaseNativeImpl("androidx.appcompat.widget.AppCompatSpinner", "form-select"), SelectNativeImpl<AndroidViewHandle> {
     private var optionsList: List<Pair<String, String>> = emptyList()
     private var selectedValue: String? = null
     private var onSelectionChangedListener: ((String) -> Unit)? = null
@@ -89,8 +89,7 @@ class AndroidSelectImpl : AndroidBaseNativeImpl("androidx.appcompat.widget.AppCo
     override fun syncAndroidView() {
         super.syncAndroidView()
         AndroidViewHandle.runOnMainThread {
-            try {
-                val spinner = nativeWidget.androidView as? Spinner ?: return@runOnMainThread
+            val spinner = nativeWidget.androidView as? Spinner ?: return@runOnMainThread
                 val isDark = AndroidViewHandle.isDarkTheme()
                 val bgArgb = customStyleBackgroundColor?.toArgbInt()
                     ?: if (isDark) 0xFF161920.toInt() else 0xFFFFFFFF.toInt()
@@ -151,8 +150,6 @@ class AndroidSelectImpl : AndroidBaseNativeImpl("androidx.appcompat.widget.AppCo
                 } finally {
                     suppressSelectionListener = false
                 }
-            } catch (_: Throwable) {
-            }
         }
     }
 }

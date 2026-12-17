@@ -24,10 +24,12 @@ import platform.Foundation.NSOperationQueue
 import platform.UIKit.UIApplication
 import platform.UIKit.UIApplicationDidReceiveMemoryWarningNotification
 import platform.UIKit.UIApplicationMain
+import platform.UIKit.UIColor
 import platform.UIKit.UIUserInterfaceStyle
 import platform.UIKit.UIView
 import platform.UIKit.UIWindow
 import platform.UIKit.UIWindowScene
+import platform.UIKit.systemBackgroundColor
 import platform.darwin.NSObjectProtocol
 
 /**
@@ -35,7 +37,7 @@ import platform.darwin.NSObjectProtocol
  * `UITraitCollection.userInterfaceStyle` dark/light mode detection, [MobileLifecycleBridge],
  * [AppleNetworkMonitorNativeImpl] offline notifications, and optional `UIApplicationMain` startup.
  */
-class IosApplicationImpl(
+internal class IosApplicationImpl(
     private val launchArgs: Array<String> = emptyArray(),
     private val startNativeEventLoop: Boolean = false
 ) : ApplicationNativeImpl<UikitViewHandle> {
@@ -72,8 +74,12 @@ class IosApplicationImpl(
 
     override fun setThemeMode(mode: ThemeMode) {
         themeMode = mode
-        applyUserInterfaceStyle(mode)
-        SystemThemeDetector.notifySystemThemeChanged(detectSystemThemeMode())
+        UikitEnvironment.runOnUiKitMain {
+            if (!isDisposed) {
+                applyUserInterfaceStyle(mode)
+                SystemThemeDetector.notifySystemThemeChanged(detectSystemThemeMode())
+            }
+        }
     }
 
     override fun getThemeMode(): ThemeMode = themeMode
@@ -83,7 +89,11 @@ class IosApplicationImpl(
     override fun setThemeColor(colorHex: String?) {
         themeColor = colorHex?.trim()?.takeIf { it.isNotEmpty() }
         val resolved = resolveHexColor(themeColor)
-        applyWindowTintColor(resolved)
+        UikitEnvironment.runOnUiKitMain {
+            if (!isDisposed) {
+                applyWindowTintColor(resolved)
+            }
+        }
     }
 
     override fun getThemeColor(): String? = themeColor
@@ -94,7 +104,13 @@ class IosApplicationImpl(
         if (config.mode != ThemeMode.AUTO) {
             themeMode = config.mode
         }
-        applyUserInterfaceStyle(themeMode)
+        val targetMode = themeMode
+        UikitEnvironment.runOnUiKitMain {
+            if (!isDisposed) {
+                applyUserInterfaceStyle(targetMode)
+                SystemThemeDetector.notifySystemThemeChanged(detectSystemThemeMode())
+            }
+        }
     }
 
     override fun getThemeConfig(): ThemeConfig = themeConfig
@@ -157,6 +173,11 @@ class IosApplicationImpl(
         }
         val isDark = SystemThemeDetector.resolveTheme(mode) == ThemeMode.DARK
         val colors = themeConfig.resolveEffectiveColors(isDark)
+        if (themeConfig != ThemeConfig.DEFAULT) {
+            UikitEnvironment.registeredRootViewController?.viewIfLoaded?.backgroundColor =
+                colors.background?.toUiColor()
+                    ?: if (isDark) UIColor.blackColor else UIColor.systemBackgroundColor
+        }
         val primary = resolveHexColor(themeColor)
             ?: colors.primary
             ?: BootstrapColorPalette.resolveColor(BootstrapType.PRIMARY, isDark, themeConfig)

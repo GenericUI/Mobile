@@ -18,7 +18,7 @@ import com.nexustools.genericui.nativeimpl.dock.DockWorkspaceNativeImpl
  * `LEFT`, and `RIGHT` [DockAreaNativeImpl] zones (rendered inline in wide/desktop mode or as
  * sliding [DrawerLayout] drawers in compact mobile mode).
  */
-class AndroidDockWorkspaceImpl : AndroidBaseContainerNativeImpl("androidx.drawerlayout.widget.DrawerLayout", "dock-workspace"), DockWorkspaceNativeImpl<AndroidViewHandle> {
+internal class AndroidDockWorkspaceImpl : AndroidBaseContainerNativeImpl("androidx.drawerlayout.widget.DrawerLayout", "dock-workspace"), DockWorkspaceNativeImpl<AndroidViewHandle> {
     private var centralImpl: NativeImpl<*>? = null
     private val dockAreas = linkedMapOf<DockPosition, DockAreaNativeImpl<*>>()
     private var windowModeName: String = "MOBILE_DRAWERS"
@@ -193,44 +193,41 @@ class AndroidDockWorkspaceImpl : AndroidBaseContainerNativeImpl("androidx.drawer
 
     private fun syncWorkspaceViews() {
         AndroidViewHandle.runOnMainThread {
-            try {
-                val drawerRoot = drawerLayoutView ?: return@runOnMainThread
-                val ctx = drawerRoot.context ?: return@runOnMainThread
-                val compactDrawers = useSlidingDrawers()
+            val drawerRoot = drawerLayoutView ?: return@runOnMainThread
+            val ctx = drawerRoot.context ?: return@runOnMainThread
+            val compactDrawers = useSlidingDrawers()
 
-                mountSlotChild(centralSlot, centralImpl, ctx, visible = true)
+            mountSlotChild(centralSlot, centralImpl, ctx, visible = true)
 
-                val topArea = dockAreas[DockPosition.TOP]
-                mountSlotChild(topAreaSlot, topArea, ctx, visible = topArea != null && !topArea.isCollapsed())
+            val topArea = dockAreas[DockPosition.TOP]
+            mountSlotChild(topAreaSlot, topArea, ctx, visible = topArea != null && !topArea.isCollapsed())
 
-                val bottomArea = dockAreas[DockPosition.BOTTOM]
-                mountSlotChild(bottomAreaSlot, bottomArea, ctx, visible = bottomArea != null && !bottomArea.isCollapsed())
+            val bottomArea = dockAreas[DockPosition.BOTTOM]
+            mountSlotChild(bottomAreaSlot, bottomArea, ctx, visible = bottomArea != null && !bottomArea.isCollapsed())
 
-                val leftArea = dockAreas[DockPosition.LEFT]
-                val rightArea = dockAreas[DockPosition.RIGHT]
+            val leftArea = dockAreas[DockPosition.LEFT]
+            val rightArea = dockAreas[DockPosition.RIGHT]
 
-                if (compactDrawers) {
-                    mountSlotChild(inlineLeftSlot, null, ctx, visible = false)
-                    mountSlotChild(inlineRightSlot, null, ctx, visible = false)
-                    mountSlotChild(leftDrawerSlot, leftArea, ctx, visible = leftArea != null)
-                    mountSlotChild(rightDrawerSlot, rightArea, ctx, visible = rightArea != null)
-                    leftDrawerSlot?.let { slot ->
-                        if (leftArea == null || leftArea.isCollapsed()) {
-                            drawerRoot.closeDrawer(slot)
-                        }
+            if (compactDrawers) {
+                mountSlotChild(inlineLeftSlot, null, ctx, visible = false)
+                mountSlotChild(inlineRightSlot, null, ctx, visible = false)
+                mountSlotChild(leftDrawerSlot, leftArea, ctx, visible = leftArea != null)
+                mountSlotChild(rightDrawerSlot, rightArea, ctx, visible = rightArea != null)
+                leftDrawerSlot?.let { slot ->
+                    if (leftArea == null || leftArea.isCollapsed()) {
+                        drawerRoot.closeDrawer(slot)
                     }
-                    rightDrawerSlot?.let { slot ->
-                        if (rightArea == null || rightArea.isCollapsed()) {
-                            drawerRoot.closeDrawer(slot)
-                        }
-                    }
-                } else {
-                    mountSlotChild(leftDrawerSlot, null, ctx, visible = false)
-                    mountSlotChild(rightDrawerSlot, null, ctx, visible = false)
-                    mountSlotChild(inlineLeftSlot, leftArea, ctx, visible = leftArea != null && !leftArea.isCollapsed())
-                    mountSlotChild(inlineRightSlot, rightArea, ctx, visible = rightArea != null && !rightArea.isCollapsed())
                 }
-            } catch (_: Throwable) {
+                rightDrawerSlot?.let { slot ->
+                    if (rightArea == null || rightArea.isCollapsed()) {
+                        drawerRoot.closeDrawer(slot)
+                    }
+                }
+            } else {
+                mountSlotChild(leftDrawerSlot, null, ctx, visible = false)
+                mountSlotChild(rightDrawerSlot, null, ctx, visible = false)
+                mountSlotChild(inlineLeftSlot, leftArea, ctx, visible = leftArea != null && !leftArea.isCollapsed())
+                mountSlotChild(inlineRightSlot, rightArea, ctx, visible = rightArea != null && !rightArea.isCollapsed())
             }
         }
     }

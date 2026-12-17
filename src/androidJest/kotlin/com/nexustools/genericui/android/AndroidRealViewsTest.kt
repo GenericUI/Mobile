@@ -48,8 +48,11 @@ val androidRealViewsSuite: JestSuiteNode = jestSuite("AndroidRealViewsTest") {
 
     it("reparentingDetachedContainerRealizesAndAttachesGrandchildren") {
 
+        val prevFactory = GenericUI.activeFactory
         val factory = AndroidNativeFactory()
         GenericUI.initialize(factory)
+        var app: Application? = null
+        try {
 
         val rootStack = VStack()
         val bodyContainer = VStack()
@@ -60,8 +63,9 @@ val androidRealViewsSuite: JestSuiteNode = jestSuite("AndroidRealViewsTest") {
         bodyContainer.addChild(setupView)
         rootStack.addChild(bodyContainer)
 
-        val app = Application(initialContent = rootStack, title = "Reparent Test")
-        app.run(factory)
+        val appInstance = Application(initialContent = rootStack, title = "Reparent Test")
+        app = appInstance
+        appInstance.run(factory)
 
         val rootHandle = rootStack.nativeImpl?.nativeWidget as? AndroidViewHandle
         val bodyHandle = bodyContainer.nativeImpl?.nativeWidget as? AndroidViewHandle
@@ -97,11 +101,15 @@ val androidRealViewsSuite: JestSuiteNode = jestSuite("AndroidRealViewsTest") {
         // Grandchildren added while detached must now be realized and attached to chipsContainer's native handle
         expect(newChip.nativeImpl).toBeNotNull()
         expect(newLabel.nativeImpl).toBeNotNull()
-        expect(chipsHandle.children.size).toEqual(2)
-        expect(chipsHandle.children[0] === newChip.nativeImpl?.nativeWidget).toBe(true)
-        expect(chipsHandle.children[1] === newLabel.nativeImpl?.nativeWidget).toBe(true)
-
-        app.dispose()
+        val reattachedChipsHandle = chipsContainer.nativeImpl?.nativeWidget as? AndroidViewHandle
+        expect(reattachedChipsHandle).toBeNotNull()
+        expect(reattachedChipsHandle?.children?.size).toEqual(2)
+        expect(reattachedChipsHandle?.children?.get(0) === newChip.nativeImpl?.nativeWidget).toBe(true)
+        expect(reattachedChipsHandle?.children?.get(1) === newLabel.nativeImpl?.nativeWidget).toBe(true)
+        } finally {
+            app?.dispose()
+            GenericUI.activeFactory = prevFactory
+        }
 
     }
 }

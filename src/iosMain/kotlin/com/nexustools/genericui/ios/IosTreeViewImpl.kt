@@ -30,7 +30,7 @@ import platform.UIKit.systemFillColor
  * flattening expanded [TreeNode] items through [MobileLazyViewportPool] with native indent spacing,
  * SF Symbol disclosure chevrons, double-tap expansion/callback, and long-press context triggers.
  */
-class IosTreeViewImpl : IosBaseNativeImpl(
+internal class IosTreeViewImpl : IosBaseNativeImpl(
     nativeWidget = UikitViewHandle(
         UICollectionView(
             frame = CGRectMake(0.0, 0.0, 320.0, 400.0),
@@ -210,7 +210,7 @@ class IosTreeViewImpl : IosBaseNativeImpl(
         rowView.addGestureRecognizer(press)
 
         return IosContainerImpl(classPrefix = "tree-row").apply {
-            nativeWidget.uiView.addSubview(rowView)
+            (nativeWidget.uiView as UikitFlexContainerView).addManagedChild(rowView)
         }
     }
 

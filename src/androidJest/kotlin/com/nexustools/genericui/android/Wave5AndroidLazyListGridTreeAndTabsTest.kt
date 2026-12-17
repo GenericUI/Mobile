@@ -174,14 +174,19 @@ val wave5AndroidLazyListGridTreeAndTabsSuite: JestSuiteNode = jestSuite("Wave5An
             grid.setMinColumnWidthPx(120)
             expect(grid.getMinColumnWidthPx()).toEqual(120)
             grid.setEstimatedRowExtent(50f, 1)
-            val gridScrollEvents = mutableListOf<Pair<Float, Float>>()
-            grid.setOnViewportScrollChanged { off, ext -> gridScrollEvents.add(off to ext) }
+            val gridScrollEvents = java.util.Collections.synchronizedList(mutableListOf<Pair<Float, Float>>())
+            val gridScrollLatch = CountDownLatch(1)
+            grid.setOnViewportScrollChanged { off, ext ->
+                gridScrollEvents.add(off to ext)
+                gridScrollLatch.countDown()
+            }
             grid.setItemCount(10) { idx ->
                 AndroidTextImpl("div", "cell").apply { setText("Cell $idx") }
             }
             AndroidHostTestKit.idleMainLooper()
             grid.scrollToIndex(5)
             AndroidHostTestKit.idleMainLooper()
+            expect(gridScrollLatch.await(2, TimeUnit.SECONDS)).toBe(true)
             expect(gridScrollEvents.isNotEmpty()).toBe(true)
             grid.updateViewportMetrics(20f, 200f, 0, 3, 10f, 100f, 400f)
             AndroidHostTestKit.idleMainLooper()

@@ -22,7 +22,7 @@ import platform.UIKit.removeInteraction
  * Native UIKit `UIContextMenuInteraction` + `UIMenu` implementation of [ContextMenuNativeImpl],
  * also attaching `UIAlertControllerStyleActionSheet` fallback presentation for explicit programmatic [showAt].
  */
-class IosContextMenuImpl : IosBaseContainerNativeImpl(
+internal class IosContextMenuImpl : IosBaseContainerNativeImpl(
     nativeWidget = UikitViewHandle(UIView(frame = CGRectMake(0.0, 0.0, 0.0, 0.0))),
     componentClassPrefix = "context-menu"
 ), ContextMenuNativeImpl<UikitViewHandle> {

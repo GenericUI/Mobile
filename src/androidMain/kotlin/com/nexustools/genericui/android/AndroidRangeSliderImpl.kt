@@ -9,7 +9,7 @@ import kotlin.math.roundToInt
 /**
  * Android `android.widget.SeekBar` implementation of [RangeSliderNativeImpl].
  */
-class AndroidRangeSliderImpl : AndroidBaseNativeImpl("com.google.android.material.slider.Slider", "form-range"), RangeSliderNativeImpl<AndroidViewHandle> {
+internal class AndroidRangeSliderImpl : AndroidBaseNativeImpl("com.google.android.material.slider.Slider", "form-range"), RangeSliderNativeImpl<AndroidViewHandle> {
     private var minVal: Double = 0.0
     private var maxVal: Double = 100.0
     private var stepVal: Double = 1.0
@@ -62,23 +62,20 @@ class AndroidRangeSliderImpl : AndroidBaseNativeImpl("com.google.android.materia
 
     override fun syncAndroidView() {
         super.syncAndroidView()
+        val sb = nativeWidget.androidView as? SeekBar ?: return
+        val step = stepVal.takeIf { it > 0.0 } ?: 1.0
+        val stepsCount = (((maxVal - minVal) / step).roundToInt()).coerceAtLeast(1)
+        val progressVal = (((currentVal - minVal) / step).roundToInt()).coerceIn(0, stepsCount)
+        suppressSeekBarListener = true
         try {
-            val sb = nativeWidget.androidView as? SeekBar ?: return
-            val step = stepVal.takeIf { it > 0.0 } ?: 1.0
-            val stepsCount = (((maxVal - minVal) / step).roundToInt()).coerceAtLeast(1)
-            val progressVal = (((currentVal - minVal) / step).roundToInt()).coerceIn(0, stepsCount)
-            suppressSeekBarListener = true
-            try {
-                if (sb.max != stepsCount) {
-                    sb.max = stepsCount
-                }
-                if (sb.progress != progressVal) {
-                    sb.progress = progressVal
-                }
-            } finally {
-                suppressSeekBarListener = false
+            if (sb.max != stepsCount) {
+                sb.max = stepsCount
             }
-        } catch (_: Throwable) {
+            if (sb.progress != progressVal) {
+                sb.progress = progressVal
+            }
+        } finally {
+            suppressSeekBarListener = false
         }
     }
 }

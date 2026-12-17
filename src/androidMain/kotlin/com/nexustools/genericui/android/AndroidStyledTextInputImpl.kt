@@ -34,7 +34,7 @@ import kotlin.math.min
  * `:active`, and `:disabled` [StyledVisualSpec] states via `GradientDrawable`, pill radii,
  * backdrop blur, custom typography, placeholder colors, and focus rings without Bootstrap tinting.
  */
-class AndroidStyledTextInputImpl(
+internal class AndroidStyledTextInputImpl(
     multiline: Boolean = false,
     classPrefix: String = if (multiline) "styled-textarea" else "styled-textfield"
 ) : AndroidTextInputImpl(multiline, classPrefix), StyledTextInputNativeImpl<AndroidViewHandle> {
@@ -176,23 +176,20 @@ class AndroidStyledTextInputImpl(
         }
 
         AndroidViewHandle.runOnMainThread {
-            try {
-                val container = nativeWidget.androidView as? FrameLayout ?: return@runOnMainThread
-                val editText = activeEditText ?: return@runOnMainThread
-                val isDark = AndroidViewHandle.isDarkTheme()
-                applyStyledVisualsToViews(container, editText, current, isDark)
-                val parentVg = container.parent
-                if (parentVg is AndroidFlexContainerView) {
-                    val lp = (container.layoutParams as? AndroidFlexContainerView.LayoutParams)
-                        ?: AndroidFlexContainerView.buildLayoutParamsFor(nativeWidget)
-                    AndroidFlexContainerView.applyHandleToLayoutParams(nativeWidget, lp)
-                    container.layoutParams = lp
-                    container.requestLayout()
-                }
-                container.invalidate()
-                nativeWidget.onViewMutated?.invoke()
-            } catch (_: Throwable) {
+            val container = nativeWidget.androidView as? FrameLayout ?: return@runOnMainThread
+            val editText = activeEditText ?: return@runOnMainThread
+            val isDark = AndroidViewHandle.isDarkTheme()
+            applyStyledVisualsToViews(container, editText, current, isDark)
+            val parentVg = container.parent
+            if (parentVg is AndroidFlexContainerView) {
+                val lp = (container.layoutParams as? AndroidFlexContainerView.LayoutParams)
+                    ?: AndroidFlexContainerView.buildLayoutParamsFor(nativeWidget)
+                AndroidFlexContainerView.applyHandleToLayoutParams(nativeWidget, lp)
+                container.layoutParams = lp
+                container.requestLayout()
             }
+            container.invalidate()
+            nativeWidget.onViewMutated?.invoke()
         }
     }
 

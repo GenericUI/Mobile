@@ -249,10 +249,34 @@ val androidSystemThemeAndControlTintSuite: JestSuiteNode = jestSuite("AndroidSys
             }
             expect(badge.nativeWidget.attributes["useSystemControlAppearance"]).toEqual("false")
 
-            val card = AndroidStyledContainerImpl("card", "genericui:card").apply {
+            val card = AndroidContainerImpl("card", "genericui:card").apply {
                 applyComponentBootstrap(ComponentBootstrap().apply { type = BootstrapType.PRIMARY })
+                applyComponentStyle(
+                    ComponentStyle().apply {
+                        backgroundColor = RgbaColor(10, 240, 30, 255)
+                        borderColor = RgbaColor(240, 220, 10, 255)
+                        borderWidth = CssEdgeLengths.all(CssLength.px(5f))
+                        borderRadius = CssCornerRadii.px(24f)
+                    }
+                )
             }
-            expect(card.getStyledVisuals().backgroundColor).toEqual(customPrimary)
+            expect(card.nativeWidget.attributes["useSystemControlAppearance"]).toEqual("false")
+            expect(card.nativeWidget.attributes["bootstrapTintColor"]).toEqual(customPrimary.toHex())
+            expect(card.nativeWidget.attributes["backgroundColor"]).toBeNull()
+            expect(card.nativeWidget.attributes["borderColor"]).toBeNull()
+            expect(card.nativeWidget.attributes["borderWidthPx"]).toBeNull()
+            expect(card.nativeWidget.attributes["borderRadiusPx"]).toBeNull()
+
+            // Inside Alien (custom style engine), Card honors full CSS overrides
+            card.setAttribute("data-style-engine", "custom")
+            card.applyComponentStyle(
+                ComponentStyle().apply {
+                    backgroundColor = RgbaColor(10, 240, 30, 255)
+                    borderColor = RgbaColor(240, 220, 10, 255)
+                }
+            )
+            expect(card.nativeWidget.attributes["backgroundColor"]).toEqual(RgbaColor(10, 240, 30, 255).toCssRgbaString())
+            expect(card.nativeWidget.attributes["borderColor"]).toEqual(RgbaColor(240, 220, 10, 255).toCssRgbaString())
 
             val alert = AndroidContainerImpl("alert").apply {
                 setAttribute("data-genericui-tag", "genericui:alert")

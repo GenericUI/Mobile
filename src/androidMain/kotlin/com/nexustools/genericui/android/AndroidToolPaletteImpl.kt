@@ -23,7 +23,7 @@ import com.nexustools.genericui.style.color.RgbaColor
  * Android `GridLayout` + interactive foreground/background color swatch implementation of
  * [ToolPaletteNativeImpl].
  */
-class AndroidToolPaletteImpl : AndroidBaseContainerNativeImpl("android.widget.GridLayout", "tool-palette"), ToolPaletteNativeImpl<AndroidViewHandle> {
+internal class AndroidToolPaletteImpl : AndroidBaseContainerNativeImpl("android.widget.GridLayout", "tool-palette"), ToolPaletteNativeImpl<AndroidViewHandle> {
     private var columnsCount: Int = 2
     private var toolsList: List<ToolPaletteItem> = emptyList()
     private var activeToolIdVal: String? = null
@@ -125,10 +125,7 @@ class AndroidToolPaletteImpl : AndroidBaseContainerNativeImpl("android.widget.Gr
         columnsCount = columns.coerceAtLeast(1)
         nativeWidget.attributes["columns"] = columnsCount.toString()
         AndroidViewHandle.runOnMainThread {
-            try {
-                paletteGridView?.columnCount = columnsCount
-            } catch (_: Throwable) {
-            }
+            paletteGridView?.columnCount = columnsCount
         }
         rebuildToolsGrid()
     }
@@ -183,34 +180,30 @@ class AndroidToolPaletteImpl : AndroidBaseContainerNativeImpl("android.widget.Gr
 
     private fun syncSwatchColors() {
         AndroidViewHandle.runOnMainThread {
-            try {
-                val isDark = AndroidViewHandle.isDarkTheme()
-                val strokeColor = if (isDark) 0xFFD8DEE9.toInt() else 0xFF2E3440.toInt()
-                val radius = AndroidViewHandle.dpToPxFloat(4f)
-                val strokePx = AndroidViewHandle.dpToPx(1).coerceAtLeast(1)
+            val isDark = AndroidViewHandle.isDarkTheme()
+            val strokeColor = if (isDark) 0xFFD8DEE9.toInt() else 0xFF2E3440.toInt()
+            val radius = AndroidViewHandle.dpToPxFloat(4f)
+            val strokePx = AndroidViewHandle.dpToPx(1).coerceAtLeast(1)
 
-                foregroundSwatchView?.background = GradientDrawable().apply {
-                    shape = GradientDrawable.RECTANGLE
-                    cornerRadius = radius
-                    setColor(foregroundColorVal.toArgbInt())
-                    setStroke(strokePx, strokeColor)
-                }
-                backgroundSwatchView?.background = GradientDrawable().apply {
-                    shape = GradientDrawable.RECTANGLE
-                    cornerRadius = radius
-                    setColor(backgroundColorVal.toArgbInt())
-                    setStroke(strokePx, strokeColor)
-                }
-            } catch (_: Throwable) {
+            foregroundSwatchView?.background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = radius
+                setColor(foregroundColorVal.toArgbInt())
+                setStroke(strokePx, strokeColor)
+            }
+            backgroundSwatchView?.background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = radius
+                setColor(backgroundColorVal.toArgbInt())
+                setStroke(strokePx, strokeColor)
             }
         }
     }
 
     private fun rebuildToolsGrid() {
         AndroidViewHandle.runOnMainThread {
-            try {
-                val grid = paletteGridView ?: return@runOnMainThread
-                val ctx = grid.context ?: return@runOnMainThread
+            val grid = paletteGridView ?: return@runOnMainThread
+            val ctx = grid.context ?: return@runOnMainThread
                 grid.removeAllViews()
                 grid.columnCount = columnsCount.coerceAtLeast(1)
 
@@ -262,8 +255,6 @@ class AndroidToolPaletteImpl : AndroidBaseContainerNativeImpl("android.widget.Gr
                         setMargins(marginPx, marginPx, marginPx, marginPx)
                     }
                     grid.addView(btn, lp)
-                }
-            } catch (_: Throwable) {
             }
         }
     }

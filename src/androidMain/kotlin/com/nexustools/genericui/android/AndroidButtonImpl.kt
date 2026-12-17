@@ -47,6 +47,8 @@ open class AndroidButtonImpl(
     private var iconName: String? = null
     protected var iconResId: ResourceID? = null
         private set
+    protected var tintImageToTheme: Boolean = true
+        private set
     private var defaultNativeBackground: Drawable? = null
     private var capturedDefaultBackground: Boolean = false
     private var lastAppliedCustomBackground: Drawable? = null
@@ -363,6 +365,13 @@ open class AndroidButtonImpl(
         syncAndroidView()
     }
 
+    override fun setTintImageToTheme(tintToTheme: Boolean) {
+        if (tintImageToTheme == tintToTheme) return
+        tintImageToTheme = tintToTheme
+        appliedIconKey = null
+        syncAndroidView()
+    }
+
     override fun getIcon(): String? = iconName
 
     override fun syncAndroidView() {
@@ -431,8 +440,9 @@ open class AndroidButtonImpl(
             val ctx = tv.context ?: AndroidViewHandle.activeContext
             val viewId = System.identityHashCode(tv)
             val iconSizePx = AndroidViewHandle.dpToPx(16)
+            val iconTintArgb = if (tintImageToTheme) fgArgb else null
             val iconKey = if ((resId != null || !icon.isNullOrBlank()) && ctx != null) {
-                "${resId?.id ?: icon}|$fgArgb|${nativeWidget.text.isNotEmpty()}|$iconSizePx|$isDark"
+                "${resId?.id ?: icon}|$iconTintArgb|${nativeWidget.text.isNotEmpty()}|$iconSizePx|$isDark"
             } else {
                 ""
             }
@@ -442,9 +452,9 @@ open class AndroidButtonImpl(
             val drawable = if (iconAlreadyApplied) {
                 appliedIconDrawable
             } else if (resId != null && ctx != null) {
-                AndroidImageImpl.resolveDrawable(ctx, resId, fgArgb)
+                AndroidImageImpl.resolveDrawable(ctx, resId, iconTintArgb)
             } else if (!icon.isNullOrBlank() && ctx != null) {
-                AndroidImageImpl.resolveDrawable(ctx, icon, fgArgb)
+                AndroidImageImpl.resolveDrawable(ctx, icon, iconTintArgb)
             } else {
                 null
             }
@@ -453,7 +463,8 @@ open class AndroidButtonImpl(
                 resId == null &&
                 !icon.isNullOrBlank() &&
                 !icon.startsWith("res://") &&
-                !icon.startsWith("http")
+                !icon.startsWith("http") &&
+                !icon.startsWith("data:", ignoreCase = true)
             ) {
                 if (nativeWidget.text.isNotEmpty()) "$icon ${nativeWidget.text}" else icon
             } else {

@@ -13,7 +13,7 @@ import com.nexustools.genericui.nativeimpl.shell.MenuNativeImpl
  * [MenuItemNativeImpl] items, [DividerNativeImpl] (`MenuSeparator`) separators, and nested
  * [MenuNativeImpl] submenus.
  */
-class AndroidContextMenuImpl : AndroidBaseContainerNativeImpl("androidx.appcompat.widget.PopupMenu", "dropdown-menu"), ContextMenuNativeImpl<AndroidViewHandle> {
+internal class AndroidContextMenuImpl : AndroidBaseContainerNativeImpl("androidx.appcompat.widget.PopupMenu", "dropdown-menu"), ContextMenuNativeImpl<AndroidViewHandle> {
     private val childItems = mutableListOf<NativeImpl<*>>()
     internal val sourceMenus = mutableListOf<MenuNativeImpl<*>>()
 
@@ -139,7 +139,10 @@ class AndroidContextMenuImpl : AndroidBaseContainerNativeImpl("androidx.appcompa
                 }
                 activePopupMenu = popup
                 popup.show()
-            } catch (_: Throwable) {
+            } catch (err: android.view.WindowManager.BadTokenException) {
+                android.util.Log.w("GenericUI", "PopupMenu window token unavailable", err)
+            } catch (err: IllegalStateException) {
+                android.util.Log.w("GenericUI", "Unable to show PopupMenu", err)
             }
         }
     }
@@ -150,9 +153,12 @@ class AndroidContextMenuImpl : AndroidBaseContainerNativeImpl("androidx.appcompa
         AndroidViewHandle.runOnMainThread {
             try {
                 activePopupMenu?.dismiss()
-                activePopupMenu = null
-            } catch (_: Throwable) {
+            } catch (err: IllegalStateException) {
+                android.util.Log.d("GenericUI", "PopupMenu dismiss skipped", err)
+            } catch (err: IllegalArgumentException) {
+                android.util.Log.d("GenericUI", "PopupMenu already detached", err)
             }
+            activePopupMenu = null
         }
     }
 

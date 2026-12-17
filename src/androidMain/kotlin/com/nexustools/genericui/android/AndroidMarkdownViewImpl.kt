@@ -26,7 +26,7 @@ import com.nexustools.genericui.style.color.RgbaColor
  * `letterSpacing`, `textAlign`, `textDecoration`, `textTransform`, `textOverflow`, `whiteSpace`,
  * `wordBreak`) and [com.nexustools.genericui.style.bootstrap.ComponentBootstrap].
  */
-class AndroidMarkdownViewImpl : AndroidBaseNativeImpl("com.google.android.material.textview.MaterialTextView", "markdown-body"), MarkdownViewNativeImpl<AndroidViewHandle> {
+internal class AndroidMarkdownViewImpl : AndroidBaseNativeImpl("com.google.android.material.textview.MaterialTextView", "markdown-body"), MarkdownViewNativeImpl<AndroidViewHandle> {
     private var rawMarkdown: String = ""
 
     override fun createDefaultAndroidView(context: Context): View =
@@ -56,9 +56,8 @@ class AndroidMarkdownViewImpl : AndroidBaseNativeImpl("com.google.android.materi
         nativeWidget.text = displayMarkdown
         nativeWidget.attributes["renderedText"] = displayMarkdown
         super.syncAndroidView()
-        try {
-            val tv = nativeWidget.androidView as? TextView ?: return
-            if (tv.text?.toString() != displayMarkdown) {
+        val tv = nativeWidget.androidView as? TextView ?: return
+        if (tv.text?.toString() != displayMarkdown) {
                 tv.text = displayMarkdown
             }
             val spSize = customStyleFontSizePx?.takeIf { it > 0f } ?: 14f
@@ -105,7 +104,5 @@ class AndroidMarkdownViewImpl : AndroidBaseNativeImpl("com.google.android.materi
                 }
                 ?: defaultTextColor.toArgbInt()
             tv.setTextColor(textArgb)
-        } catch (_: Throwable) {
-        }
     }
 }

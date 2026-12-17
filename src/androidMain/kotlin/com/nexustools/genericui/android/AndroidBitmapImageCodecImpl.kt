@@ -133,7 +133,8 @@ class AndroidBitmapImageCodecImpl(
                 val converted = bitmapToImageBuffer(bitmap, premultiplyOutput = options.premultiplyAlpha)
                 if (!bitmap.isRecycled) bitmap.recycle()
                 if (converted != null) return converted
-            } catch (_: Throwable) {
+            } catch (err: Exception) {
+                android.util.Log.w("GenericUI", "ImageDecoder failed, falling back to BitmapFactory", err)
             }
         }
 

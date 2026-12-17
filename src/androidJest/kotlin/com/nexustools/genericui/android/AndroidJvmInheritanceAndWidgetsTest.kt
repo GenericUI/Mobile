@@ -95,10 +95,10 @@ val androidJvmInheritanceAndWidgetsSuite: JestSuiteNode = jestSuite("AndroidJvmI
         expect(book.printBook("Host Test Book", PrintPageSize.A4, PrintPageOrientation.PORTRAIT, 12f)).toBe(true)
         expect(book.nativeWidget.attributes["data-last-printed-title"]).toEqual("Host Test Book")
 
-        var chosenColor: RgbaColor? = null
+        var chosenColor: RgbaColor? = RgbaColor(12, 34, 56, 200)
         val initial = RgbaColor(12, 34, 56, 200)
         AndroidStandardDialogsImpl().showColorChooser(null, "Pick Color", initial) { chosenColor = it }
-        expect(chosenColor).toEqual(initial)
+        expect(chosenColor).toBeNull()
 
     }
 

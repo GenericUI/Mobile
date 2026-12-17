@@ -22,7 +22,7 @@ import kotlin.math.roundToInt
  * lazily mounting/unmounting visible rows via [MobileLazyViewportPool] inside a scrollable container,
  * and wiring single-tap selection, double-tap, and long-press context menu gesture listeners on row views.
  */
-class AndroidTreeViewImpl : AndroidBaseNativeImpl("androidx.recyclerview.widget.RecyclerView", "tree-view"), TreeViewNativeImpl<AndroidViewHandle> {
+internal class AndroidTreeViewImpl : AndroidBaseNativeImpl("androidx.recyclerview.widget.RecyclerView", "tree-view"), TreeViewNativeImpl<AndroidViewHandle> {
 
     private data class FlattenedTreeRow(
         val node: TreeNode<*>,
@@ -225,23 +225,20 @@ class AndroidTreeViewImpl : AndroidBaseNativeImpl("androidx.recyclerview.widget.
         nativeWidget.attributes["totalContentExtentPx"] = totalContentExtentPx.toString()
         nativeWidget.scrollY = scrollOffsetPx.roundToInt().coerceAtLeast(0)
         AndroidViewHandle.runOnMainThread {
+            isUpdatingFromMetrics = true
             try {
-                isUpdatingFromMetrics = true
-                try {
-                    val leadPx = AndroidViewHandle.dpToPxFloat(leadingSpacerPx).roundToInt().coerceAtLeast(0)
-                    val trailPx = AndroidViewHandle.dpToPxFloat(trailingSpacerPx).roundToInt().coerceAtLeast(0)
-                    leadingSpacerView?.let { v ->
-                        v.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, leadPx)
-                        v.requestLayout()
-                    }
-                    trailingSpacerView?.let { v ->
-                        v.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, trailPx)
-                        v.requestLayout()
-                    }
-                } finally {
-                    isUpdatingFromMetrics = false
+                val leadPx = AndroidViewHandle.dpToPxFloat(leadingSpacerPx).roundToInt().coerceAtLeast(0)
+                val trailPx = AndroidViewHandle.dpToPxFloat(trailingSpacerPx).roundToInt().coerceAtLeast(0)
+                leadingSpacerView?.let { v ->
+                    v.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, leadPx)
+                    v.requestLayout()
                 }
-            } catch (_: Throwable) {
+                trailingSpacerView?.let { v ->
+                    v.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, trailPx)
+                    v.requestLayout()
+                }
+            } finally {
+                isUpdatingFromMetrics = false
             }
         }
     }
@@ -319,38 +316,35 @@ class AndroidTreeViewImpl : AndroidBaseNativeImpl("androidx.recyclerview.widget.
     }
 
     private fun attachRowGestureHandlers(rowView: View, node: TreeNode<*>) {
-        try {
-            val ctx = rowView.context ?: return
-            var lastX = 0f
-            var lastY = 0f
-            val detector = GestureDetector(ctx, object : GestureDetector.SimpleOnGestureListener() {
-                override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
-                    setSelectedNodeId(node.id)
-                    return true
-                }
-
-                override fun onDoubleTap(e: MotionEvent): Boolean {
-                    onNodeDoubleClickedListener?.invoke(node)
-                    return true
-                }
-
-                override fun onLongPress(e: MotionEvent) {
-                    onNodeContextMenuListener?.invoke(node, e.rawX, e.rawY)
-                }
-            })
-            rowView.isClickable = true
-            rowView.isLongClickable = true
-            rowView.setOnTouchListener { _, event ->
-                lastX = event.rawX
-                lastY = event.rawY
-                detector.onTouchEvent(event)
-                false
+        val ctx = rowView.context ?: return
+        var lastX = 0f
+        var lastY = 0f
+        val detector = GestureDetector(ctx, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                setSelectedNodeId(node.id)
+                return true
             }
-            rowView.setOnLongClickListener {
-                onNodeContextMenuListener?.invoke(node, lastX, lastY)
-                true
+
+            override fun onDoubleTap(e: MotionEvent): Boolean {
+                onNodeDoubleClickedListener?.invoke(node)
+                return true
             }
-        } catch (_: Throwable) {
+
+            override fun onLongPress(e: MotionEvent) {
+                onNodeContextMenuListener?.invoke(node, e.rawX, e.rawY)
+            }
+        })
+        rowView.isClickable = true
+        rowView.isLongClickable = true
+        rowView.setOnTouchListener { _, event ->
+            lastX = event.rawX
+            lastY = event.rawY
+            detector.onTouchEvent(event)
+            false
+        }
+        rowView.setOnLongClickListener {
+            onNodeContextMenuListener?.invoke(node, lastX, lastY)
+            true
         }
     }
 

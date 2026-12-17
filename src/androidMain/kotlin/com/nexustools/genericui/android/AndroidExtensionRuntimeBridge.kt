@@ -67,86 +67,56 @@ object AndroidExtensionRuntimeBridge {
             ?: AndroidPreferenceStoreImpl.applicationContext?.applicationContext
             ?: applicationInstance?.applicationContext
 
-    fun notifyApplicationCreate(application: Application) {
-        applicationInstance = application
+    private inline fun notifyLifecycleObservers(
+        eventName: String,
+        dispatch: (AndroidActivityLifecycleObserver) -> Unit
+    ) {
         for (observer in lifecycleObservers) {
             try {
-                observer.onApplicationCreate(application)
-            } catch (_: Throwable) {
+                dispatch(observer)
+            } catch (err: kotlinx.coroutines.CancellationException) {
+                throw err
+            } catch (t: Throwable) {
+                android.util.Log.w("AndroidExtRuntime", "Observer failed in $eventName", t)
             }
         }
+    }
+
+    fun notifyApplicationCreate(application: Application) {
+        applicationInstance = application
+        notifyLifecycleObservers("onApplicationCreate") { it.onApplicationCreate(application) }
     }
 
     fun notifyActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
-        for (observer in lifecycleObservers) {
-            try {
-                observer.onActivityCreated(activity, savedInstanceState)
-            } catch (_: Throwable) {
-            }
-        }
+        notifyLifecycleObservers("onActivityCreated") { it.onActivityCreated(activity, savedInstanceState) }
     }
 
     fun notifyActivityStarted(activity: Activity) {
-        for (observer in lifecycleObservers) {
-            try {
-                observer.onActivityStarted(activity)
-            } catch (_: Throwable) {
-            }
-        }
+        notifyLifecycleObservers("onActivityStarted") { it.onActivityStarted(activity) }
     }
 
     fun notifyActivityResumed(activity: Activity) {
-        for (observer in lifecycleObservers) {
-            try {
-                observer.onActivityResumed(activity)
-            } catch (_: Throwable) {
-            }
-        }
+        notifyLifecycleObservers("onActivityResumed") { it.onActivityResumed(activity) }
     }
 
     fun notifyActivityPaused(activity: Activity) {
-        for (observer in lifecycleObservers) {
-            try {
-                observer.onActivityPaused(activity)
-            } catch (_: Throwable) {
-            }
-        }
+        notifyLifecycleObservers("onActivityPaused") { it.onActivityPaused(activity) }
     }
 
     fun notifyActivityStopped(activity: Activity) {
-        for (observer in lifecycleObservers) {
-            try {
-                observer.onActivityStopped(activity)
-            } catch (_: Throwable) {
-            }
-        }
+        notifyLifecycleObservers("onActivityStopped") { it.onActivityStopped(activity) }
     }
 
     fun notifyActivityDestroyed(activity: Activity) {
-        for (observer in lifecycleObservers) {
-            try {
-                observer.onActivityDestroyed(activity)
-            } catch (_: Throwable) {
-            }
-        }
+        notifyLifecycleObservers("onActivityDestroyed") { it.onActivityDestroyed(activity) }
     }
 
     fun notifyActivityNewIntent(activity: Activity, intent: Intent) {
-        for (observer in lifecycleObservers) {
-            try {
-                observer.onActivityNewIntent(activity, intent)
-            } catch (_: Throwable) {
-            }
-        }
+        notifyLifecycleObservers("onActivityNewIntent") { it.onActivityNewIntent(activity, intent) }
     }
 
     fun notifyActivityResult(activity: Activity, requestCode: Int, resultCode: Int, data: Intent?) {
-        for (observer in lifecycleObservers) {
-            try {
-                observer.onActivityResult(activity, requestCode, resultCode, data)
-            } catch (_: Throwable) {
-            }
-        }
+        notifyLifecycleObservers("onActivityResult") { it.onActivityResult(activity, requestCode, resultCode, data) }
     }
 
     fun notifyRequestPermissionsResult(
@@ -385,7 +355,10 @@ object AndroidExtensionRuntimeBridge {
     fun cancelNotification(context: Context, notificationId: Int) {
         try {
             NotificationManagerCompat.from(context).cancel(notificationId)
-        } catch (_: Throwable) {
+        } catch (err: SecurityException) {
+            android.util.Log.w("AndroidExtRuntime", "Permission denied cancelling notification $notificationId", err)
+        } catch (err: IllegalStateException) {
+            android.util.Log.w("AndroidExtRuntime", "Unable to cancel notification $notificationId", err)
         }
     }
 
@@ -417,7 +390,10 @@ object AndroidExtensionRuntimeBridge {
     fun unbindServiceSafe(context: Context, connection: ServiceConnection) {
         try {
             context.unbindService(connection)
-        } catch (_: Throwable) {
+        } catch (err: IllegalArgumentException) {
+            android.util.Log.d("AndroidExtRuntime", "ServiceConnection not registered during unbind", err)
+        } catch (err: IllegalStateException) {
+            android.util.Log.d("AndroidExtRuntime", "Service unbind skipped", err)
         }
     }
 

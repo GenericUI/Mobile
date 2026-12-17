@@ -8,18 +8,21 @@ import com.nexustools.genericui.nativeimpl.form.CheckboxNativeImpl
 import platform.CoreGraphics.CGRectMake
 import platform.UIKit.UIButton
 import platform.UIKit.UIButtonTypeSystem
+import platform.UIKit.UIColor
+import platform.UIKit.UIControlContentHorizontalAlignmentLeft
 import platform.UIKit.UIControlEventTouchUpInside
 import platform.UIKit.UIControlEventValueChanged
 import platform.UIKit.UIControlStateNormal
 import platform.UIKit.UIImage
 import platform.UIKit.UILabel
 import platform.UIKit.UISwitch
+import platform.UIKit.labelColor
 
 /**
  * Native UIKit checkbox / switch / radio implementation of [CheckboxNativeImpl] wrapping a
  * genuine `UISwitch` (when `switchStyle = true`) or SF-Symbol-backed `UIButton` + `UILabel`.
  */
-class IosCheckboxImpl(
+internal class IosCheckboxImpl(
     val switchStyle: Boolean = false,
     val radioStyle: Boolean = false
 ) : IosBaseNativeImpl(
@@ -36,7 +39,9 @@ class IosCheckboxImpl(
     private val switchControl: UISwitch? = if (switchStyle) UISwitch(frame = CGRectMake(0.0, 0.0, 51.0, 31.0)) else null
     private val toggleButton: UIButton? = if (!switchStyle) UIButton.buttonWithType(UIButtonTypeSystem) else null
     private val defaultToggleTintColor = toggleButton?.tintColor
-    private val titleLabel: UILabel = UILabel(frame = CGRectMake(0.0, 0.0, 140.0, 24.0))
+    private val titleLabel: UILabel = UILabel(frame = CGRectMake(0.0, 0.0, 0.0, 24.0)).apply {
+        hidden = true
+    }
 
     private var labelText: String = ""
     private var checkedState: Boolean = false
@@ -45,9 +50,9 @@ class IosCheckboxImpl(
     init {
         val host = uiView as UikitFlexContainerView
         if (switchControl != null) {
-            host.addSubview(switchControl)
+            host.addManagedChild(switchControl)
             host.setChildPreferredSize(switchControl, 51.0, 31.0)
-            host.addSubview(titleLabel)
+            host.addManagedChild(titleLabel)
             switchControl.addTarget(
                 target = actionTarget,
                 action = UikitControlActionTarget.SEL_VALUE_CHANGED,
@@ -61,8 +66,10 @@ class IosCheckboxImpl(
                 }
             }
         } else if (toggleButton != null) {
-            toggleButton.setFrame(CGRectMake(0.0, 0.0, 200.0, 36.0))
-            host.addSubview(toggleButton)
+            toggleButton.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft
+            toggleButton.setTitleColor(UIColor.labelColor, forState = UIControlStateNormal)
+            toggleButton.titleLabel?.numberOfLines = 0L
+            host.addManagedChild(toggleButton)
             toggleButton.addTarget(
                 target = actionTarget,
                 action = UikitControlActionTarget.SEL_PRIMARY_ACTION,
@@ -78,10 +85,19 @@ class IosCheckboxImpl(
     override fun setLabel(label: String) {
         labelText = label
         titleLabel.text = label
+        titleLabel.hidden = label.isEmpty()
         toggleButton?.setTitle(if (label.isEmpty()) null else " $label", forState = UIControlStateNormal)
+        toggleButton?.setTitleColor(UIColor.labelColor, forState = UIControlStateNormal)
+        invalidateUikitLayoutHierarchy(uiView)
     }
 
     override fun getLabel(): String = labelText
+
+    override fun setEnabled(enabled: Boolean) {
+        super.setEnabled(enabled)
+        switchControl?.enabled = enabled
+        toggleButton?.enabled = enabled
+    }
 
     override fun setChecked(checked: Boolean) {
         if (checkedState == checked) {

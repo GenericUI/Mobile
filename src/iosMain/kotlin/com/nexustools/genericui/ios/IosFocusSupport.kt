@@ -2,6 +2,7 @@
 
 package com.nexustools.genericui.ios
 
+import com.nexustools.genericui.apple.AppleReentrantLock
 import platform.UIKit.UIView
 
 /**
@@ -9,28 +10,35 @@ import platform.UIKit.UIView
  * non-focusable views and resolving inherited focusability up the `superview` chain.
  */
 internal object UikitFocusRegistry {
+    private val lock = AppleReentrantLock()
     private val viewFocusableMap = LinkedHashMap<UIView, Boolean>()
 
     fun setFocusable(view: UIView, focusable: Boolean) {
-        if (focusable) {
-            viewFocusableMap.remove(view)
-        } else {
-            viewFocusableMap[view] = false
+        lock.withLock {
+            if (focusable) {
+                viewFocusableMap.remove(view)
+            } else {
+                viewFocusableMap[view] = false
+            }
         }
     }
 
-    fun isOwnFocusable(view: UIView): Boolean = viewFocusableMap[view] != false
+    fun isOwnFocusable(view: UIView): Boolean = lock.withLock {
+        viewFocusableMap[view] != false
+    }
 
     fun isEffectivelyFocusable(view: UIView?): Boolean {
         var cur: UIView? = view
         while (cur != null) {
-            if (viewFocusableMap[cur] == false) return false
+            if (lock.withLock { viewFocusableMap[cur] == false }) return false
             cur = cur.superview
         }
         return true
     }
 
     fun remove(view: UIView) {
-        viewFocusableMap.remove(view)
+        lock.withLock {
+            viewFocusableMap.remove(view)
+        }
     }
 }

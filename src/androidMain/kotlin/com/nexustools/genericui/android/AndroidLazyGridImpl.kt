@@ -20,7 +20,7 @@ import kotlin.math.roundToInt
  * [MobileLazyViewportPool], wrapping an [AndroidFlexContainerView] (`FlexWrap.WRAP`) +
  * leading/trailing spacers inside a native [ScrollView] with live scroll listener recycling.
  */
-class AndroidLazyGridImpl : AndroidBaseContainerNativeImpl("androidx.recyclerview.widget.RecyclerView", "lazy-grid"), LazyGridNativeImpl<AndroidViewHandle> {
+internal class AndroidLazyGridImpl : AndroidBaseContainerNativeImpl("androidx.recyclerview.widget.RecyclerView", "lazy-grid"), LazyGridNativeImpl<AndroidViewHandle> {
     val viewportPool: MobileLazyViewportPool = MobileLazyViewportPool()
     private val viewportLock = Any()
     private val pendingLogicViewportSync = AtomicBoolean(false)
@@ -209,23 +209,20 @@ class AndroidLazyGridImpl : AndroidBaseContainerNativeImpl("androidx.recyclervie
         explicitFirstActiveIndex = firstActiveIndex.coerceAtLeast(0)
         explicitLastActiveIndex = lastActiveIndex.coerceAtLeast(-1)
         AndroidViewHandle.runOnMainThread {
+            isUpdatingFromMetrics = true
             try {
-                isUpdatingFromMetrics = true
-                try {
-                    val leadPx = AndroidViewHandle.dpToPxFloat(leadingSpacerPx).roundToInt().coerceAtLeast(0)
-                    val trailPx = AndroidViewHandle.dpToPxFloat(trailingSpacerPx).roundToInt().coerceAtLeast(0)
-                    leadingSpacerView?.let { v ->
-                        v.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, leadPx)
-                        v.requestLayout()
-                    }
-                    trailingSpacerView?.let { v ->
-                        v.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, trailPx)
-                        v.requestLayout()
-                    }
-                } finally {
-                    isUpdatingFromMetrics = false
+                val leadPx = AndroidViewHandle.dpToPxFloat(leadingSpacerPx).roundToInt().coerceAtLeast(0)
+                val trailPx = AndroidViewHandle.dpToPxFloat(trailingSpacerPx).roundToInt().coerceAtLeast(0)
+                leadingSpacerView?.let { v ->
+                    v.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, leadPx)
+                    v.requestLayout()
                 }
-            } catch (_: Throwable) {
+                trailingSpacerView?.let { v ->
+                    v.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, trailPx)
+                    v.requestLayout()
+                }
+            } finally {
+                isUpdatingFromMetrics = false
             }
         }
         recomputeVisibleWindow()
@@ -255,12 +252,12 @@ class AndroidLazyGridImpl : AndroidBaseContainerNativeImpl("androidx.recyclervie
             try {
                 isUpdatingFromMetrics = true
                 (nativeWidget.androidView as? ScrollView)?.scrollTo(0, AndroidViewHandle.dpToPx(targetOffset))
-            } catch (_: Throwable) {
             } finally {
                 isUpdatingFromMetrics = false
             }
         }
-        recomputeVisibleWindow()
+        val viewportHeight = nativeWidget.bounds.height.coerceAtLeast(estimatedRowHeightPx).toFloat()
+        dispatchViewportSync(targetOffset.toFloat(), viewportHeight)
     }
 
     fun recomputeVisibleWindow() {

@@ -6,7 +6,7 @@ import com.nexustools.genericui.nativeimpl.shell.MenuItemNativeImpl
 /**
  * Android `MenuItem` implementation of [MenuItemNativeImpl].
  */
-class AndroidMenuItemImpl(
+internal class AndroidMenuItemImpl(
     val checkable: Boolean = false,
     val radio: Boolean = false
 ) : AndroidBaseNativeImpl("android.view.MenuItem", "dropdown-item"), MenuItemNativeImpl<AndroidViewHandle> {

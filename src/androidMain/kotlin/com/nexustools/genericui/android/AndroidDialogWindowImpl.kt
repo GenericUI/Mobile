@@ -106,11 +106,8 @@ class AndroidDialogWindowImpl : AndroidBaseContainerNativeImpl("androidx.appcomp
         titleText = title
         nativeWidget.text = title
         AndroidViewHandle.runOnMainThread {
-            try {
-                dialogTitleView?.text = title
-                activeDialog?.setTitle(title)
-            } catch (_: Throwable) {
-            }
+            dialogTitleView?.text = title
+            activeDialog?.setTitle(title)
         }
     }
 
@@ -131,12 +128,9 @@ class AndroidDialogWindowImpl : AndroidBaseContainerNativeImpl("androidx.appcomp
         fullscreenFlag = fullscreen
         nativeWidget.attributes["fullscreen"] = fullscreen.toString()
         AndroidViewHandle.runOnMainThread {
-            try {
-                val dialog = activeDialog ?: return@runOnMainThread
-                val activity = dialogHostActivityRef?.get() ?: resolveHostActivity() ?: return@runOnMainThread
-                applyDialogWindowLayout(dialog, activity)
-            } catch (_: Throwable) {
-            }
+            val dialog = activeDialog ?: return@runOnMainThread
+            val activity = dialogHostActivityRef?.get() ?: resolveHostActivity() ?: return@runOnMainThread
+            applyDialogWindowLayout(dialog, activity)
         }
     }
 
@@ -154,13 +148,10 @@ class AndroidDialogWindowImpl : AndroidBaseContainerNativeImpl("androidx.appcomp
 
     private fun applyDialogCancelableState() {
         AndroidViewHandle.runOnMainThread {
-            try {
-                dialogCloseButton?.visibility = if (closableFlag) View.VISIBLE else View.GONE
-                val dialog = activeDialog ?: return@runOnMainThread
-                dialog.setCancelable(closableFlag)
-                dialog.setCanceledOnTouchOutside(closableFlag && dismissOnBackdropClickFlag)
-            } catch (_: Throwable) {
-            }
+            dialogCloseButton?.visibility = if (closableFlag) View.VISIBLE else View.GONE
+            val dialog = activeDialog ?: return@runOnMainThread
+            dialog.setCancelable(closableFlag)
+            dialog.setCanceledOnTouchOutside(closableFlag && dismissOnBackdropClickFlag)
         }
     }
 
@@ -386,27 +377,27 @@ class AndroidDialogWindowImpl : AndroidBaseContainerNativeImpl("androidx.appcomp
                 } else {
                     hiddenForPip = false
                 }
-            } catch (_: Throwable) {
+            } catch (err: android.view.WindowManager.BadTokenException) {
+                android.util.Log.w("GenericUI", "Dialog window token unavailable", err)
+            } catch (err: IllegalStateException) {
+                android.util.Log.w("GenericUI", "Unable to show dialog window", err)
             }
         }
     }
 
     override fun closeDialog() {
         AndroidViewHandle.runOnMainThread {
-            try {
-                unregisterShowingDialog(this)
-                hiddenForPip = false
-                val dialog = activeDialog
-                activeDialog = null
-                dialogHostActivityRef = null
-                dialogRootLayout = null
-                dialogTitleView = null
-                dialogCloseButton = null
-                dialogContentScrollView = null
-                if (dialog != null) {
-                    dismissDialogQuietly(dialog)
-                }
-            } catch (_: Throwable) {
+            unregisterShowingDialog(this)
+            hiddenForPip = false
+            val dialog = activeDialog
+            activeDialog = null
+            dialogHostActivityRef = null
+            dialogRootLayout = null
+            dialogTitleView = null
+            dialogCloseButton = null
+            dialogContentScrollView = null
+            if (dialog != null) {
+                dismissDialogQuietly(dialog)
             }
         }
         AndroidViewHandle.dispatchOnLogicThread {
@@ -417,20 +408,17 @@ class AndroidDialogWindowImpl : AndroidBaseContainerNativeImpl("androidx.appcomp
 
     override fun dispose() {
         AndroidViewHandle.runOnMainThread {
-            try {
-                unregisterShowingDialog(this)
-                hiddenForPip = false
-                val dialog = activeDialog
-                activeDialog = null
-                dialogHostActivityRef = null
-                dialogRootLayout = null
-                dialogTitleView = null
-                dialogCloseButton = null
-                dialogContentScrollView = null
-                if (dialog != null) {
-                    dismissDialogQuietly(dialog)
-                }
-            } catch (_: Throwable) {
+            unregisterShowingDialog(this)
+            hiddenForPip = false
+            val dialog = activeDialog
+            activeDialog = null
+            dialogHostActivityRef = null
+            dialogRootLayout = null
+            dialogTitleView = null
+            dialogCloseButton = null
+            dialogContentScrollView = null
+            if (dialog != null) {
+                dismissDialogQuietly(dialog)
             }
         }
         super.dispose()
@@ -508,7 +496,8 @@ class AndroidDialogWindowImpl : AndroidBaseContainerNativeImpl("androidx.appcomp
                 for (impl in snapshot) {
                     try {
                         impl.suspendForPipOnMainThread(activity)
-                    } catch (_: Throwable) {
+                    } catch (err: IllegalStateException) {
+                        android.util.Log.d("GenericUI", "Dialog PiP suspend skipped", err)
                     }
                 }
             }
@@ -525,7 +514,10 @@ class AndroidDialogWindowImpl : AndroidBaseContainerNativeImpl("androidx.appcomp
                 for (impl in snapshot) {
                     try {
                         impl.restoreAfterPipOnMainThread(activity)
-                    } catch (_: Throwable) {
+                    } catch (err: android.view.WindowManager.BadTokenException) {
+                        android.util.Log.w("GenericUI", "Dialog PiP restore token unavailable", err)
+                    } catch (err: IllegalStateException) {
+                        android.util.Log.d("GenericUI", "Dialog PiP restore skipped", err)
                     }
                 }
             }

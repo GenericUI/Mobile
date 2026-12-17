@@ -14,7 +14,7 @@ import platform.UIKit.UIView
 /**
  * Native UIKit `UINavigationBar` + `UINavigationItem` implementation of [NavbarNativeImpl].
  */
-class IosNavbarImpl(
+internal class IosNavbarImpl(
     val navigationBar: UINavigationBar = UINavigationBar(frame = CGRectMake(0.0, 0.0, 390.0, 44.0))
 ) : IosBaseContainerNativeImpl(
     nativeWidget = UikitViewHandle(navigationBar),

@@ -23,7 +23,7 @@ import com.nexustools.genericui.style.css.StyledVisualSpec
  * [StyledVisualSpec] surfaces, `:hover`, `:focus`, `:active`, and `:disabled` visual states,
  * opacity, `pointer-events: none` touch pass-through, and hardware backdrop-filter blur.
  */
-class AndroidStyledComponentImpl(
+internal class AndroidStyledComponentImpl(
     classPrefix: String = "styled-component",
     tagName: String = "genericui:styled-component"
 ) : AndroidBaseNativeImpl("android.view.View", classPrefix, initialTagName = tagName), StyledComponentNativeImpl<AndroidViewHandle> {
@@ -163,55 +163,52 @@ class AndroidStyledComponentImpl(
         }
 
         AndroidViewHandle.runOnMainThread {
-            try {
-                val view = nativeWidget.androidView ?: return@runOnMainThread
-                if (Build.VERSION.SDK_INT >= 31) {
-                    view.setRenderEffect(null)
-                }
-                view.elevation = if (current.boxShadowBlurPx != null && current.boxShadowBlurPx > 0f) {
-                    AndroidViewHandle.dpToPxFloat(current.boxShadowBlurPx)
-                } else {
-                    0f
-                }
-                if (current.boxShadowColor != null && Build.VERSION.SDK_INT >= 28) {
-                    val argb = current.boxShadowColor.toArgbInt()
-                    view.outlineAmbientShadowColor = argb
-                    view.outlineSpotShadowColor = argb
-                }
-                view.backgroundTintList = null
-                val gradDrawable = AndroidStyledVisualUtil.buildGradientDrawable(current)
-                val styledView = view as? AndroidStyledComponentView
-                val hasBackdrop = CssFilter.backdropBlurOrFilter(current.backdropBlurPx, current.backdropFilter) != null
-                if (hasBackdrop && styledView != null) {
-                    view.background = null
-                    styledView.setWillNotDraw(false)
-                    AndroidStyledVisualUtil.applyBackdropControllerSpec(styledView.backdropController, current, gradDrawable)
-                } else {
-                    if (styledView != null) {
-                        AndroidStyledVisualUtil.applyBackdropControllerSpec(styledView.backdropController, StyledVisualSpec.EMPTY, null)
-                    }
-                    view.background = gradDrawable
-                }
-                if (styledView != null) {
-                    styledView.focusRingColorArgb = current.focusRingColor?.takeIf { focused }?.toArgbInt()
-                    styledView.focusRingWidthPx = AndroidViewHandle.dpToPxFloat((current.focusRingWidthPx ?: 2f).coerceAtLeast(1f))
-                    styledView.cornerRadiusPx = AndroidViewHandle.dpToPxFloat((current.borderRadiusPx ?: 0f).coerceAtLeast(0f))
-                    styledView.setWillNotDraw(!hasBackdrop && styledView.focusRingColorArgb == null)
-                }
-
-                val parentVg = view.parent
-                if (parentVg is AndroidFlexContainerView) {
-                    val lp = (view.layoutParams as? AndroidFlexContainerView.LayoutParams)
-                        ?: AndroidFlexContainerView.buildLayoutParamsFor(nativeWidget)
-                    AndroidFlexContainerView.applyHandleToLayoutParams(nativeWidget, lp)
-                    view.layoutParams = lp
-                    view.requestLayout()
-                    parentVg.requestLayout()
-                }
-                view.invalidate()
-                nativeWidget.onViewMutated?.invoke()
-            } catch (_: Throwable) {
+            val view = nativeWidget.androidView ?: return@runOnMainThread
+            if (Build.VERSION.SDK_INT >= 31) {
+                view.setRenderEffect(null)
             }
+            view.elevation = if (current.boxShadowBlurPx != null && current.boxShadowBlurPx > 0f) {
+                AndroidViewHandle.dpToPxFloat(current.boxShadowBlurPx)
+            } else {
+                0f
+            }
+            if (current.boxShadowColor != null && Build.VERSION.SDK_INT >= 28) {
+                val argb = current.boxShadowColor.toArgbInt()
+                view.outlineAmbientShadowColor = argb
+                view.outlineSpotShadowColor = argb
+            }
+            view.backgroundTintList = null
+            val gradDrawable = AndroidStyledVisualUtil.buildGradientDrawable(current)
+            val styledView = view as? AndroidStyledComponentView
+            val hasBackdrop = CssFilter.backdropBlurOrFilter(current.backdropBlurPx, current.backdropFilter) != null
+            if (hasBackdrop && styledView != null) {
+                view.background = null
+                styledView.setWillNotDraw(false)
+                AndroidStyledVisualUtil.applyBackdropControllerSpec(styledView.backdropController, current, gradDrawable)
+            } else {
+                if (styledView != null) {
+                    AndroidStyledVisualUtil.applyBackdropControllerSpec(styledView.backdropController, StyledVisualSpec.EMPTY, null)
+                }
+                view.background = gradDrawable
+            }
+            if (styledView != null) {
+                styledView.focusRingColorArgb = current.focusRingColor?.takeIf { focused }?.toArgbInt()
+                styledView.focusRingWidthPx = AndroidViewHandle.dpToPxFloat((current.focusRingWidthPx ?: 2f).coerceAtLeast(1f))
+                styledView.cornerRadiusPx = AndroidViewHandle.dpToPxFloat((current.borderRadiusPx ?: 0f).coerceAtLeast(0f))
+                styledView.setWillNotDraw(!hasBackdrop && styledView.focusRingColorArgb == null)
+            }
+
+            val parentVg = view.parent
+            if (parentVg is AndroidFlexContainerView) {
+                val lp = (view.layoutParams as? AndroidFlexContainerView.LayoutParams)
+                    ?: AndroidFlexContainerView.buildLayoutParamsFor(nativeWidget)
+                AndroidFlexContainerView.applyHandleToLayoutParams(nativeWidget, lp)
+                view.layoutParams = lp
+                view.requestLayout()
+                parentVg.requestLayout()
+            }
+            view.invalidate()
+            nativeWidget.onViewMutated?.invoke()
         }
     }
 

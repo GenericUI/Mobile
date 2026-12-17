@@ -3,6 +3,8 @@
 package com.nexustools.genericui.ipados
 
 import com.nexustools.genericui.ios.UikitEnvironment
+import platform.Foundation.NSClassFromString
+import platform.Foundation.NSSelectorFromString
 import platform.UIKit.UIMainMenuSystem
 import platform.UIKit.UIMenu
 import platform.UIKit.UIMenuBuilderProtocol
@@ -29,11 +31,13 @@ object IpadosMenuBarBridge {
     fun registerAndRebuild(menuBar: IpadosMenuBarImpl?) {
         activeMenuBar = menuBar
         lastBuiltMenus = menuBar?.let { buildUiMenus(it) } ?: emptyList()
-        if (UikitEnvironment.safeSharedApplication() != null) {
-            try {
-                UIMenuSystem.mainSystem.setNeedsRebuild()
-                UIMenuSystem.mainSystem.setNeedsRevalidate()
-            } catch (_: Throwable) {
+        if (UikitEnvironment.hasHostedUiApplication()) {
+            val sys = UIMenuSystem.mainSystem
+            if (sys.respondsToSelector(NSSelectorFromString("setNeedsRebuild"))) {
+                sys.setNeedsRebuild()
+            }
+            if (sys.respondsToSelector(NSSelectorFromString("setNeedsRevalidate"))) {
+                sys.setNeedsRevalidate()
             }
         }
     }
@@ -77,10 +81,11 @@ object IpadosMenuBarBridge {
     }
 
     fun configureMainMenuSystemIfAvailable() {
-        try {
+        if (NSClassFromString("UIMainMenuSystem") != null && UikitEnvironment.hasHostedUiApplication()) {
             val shared = UIMainMenuSystem.sharedSystem
-            shared.setNeedsRebuild()
-        } catch (_: Throwable) {
+            if (shared.respondsToSelector(NSSelectorFromString("setNeedsRebuild"))) {
+                shared.setNeedsRebuild()
+            }
         }
     }
 }

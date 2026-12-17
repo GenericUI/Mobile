@@ -2,13 +2,18 @@
 
 package com.nexustools.genericui.ios
 
+import com.nexustools.genericui.apple.AppleReentrantLock
 import com.nexustools.genericui.core.NativeImpl
 import com.nexustools.genericui.enums.bootstrap.AlignItems
 import com.nexustools.genericui.enums.bootstrap.AlignSelf
 import com.nexustools.genericui.enums.bootstrap.BorderRadiusStyle
+import com.nexustools.genericui.enums.bootstrap.BootstrapFlexGrow
+import com.nexustools.genericui.enums.bootstrap.BootstrapFlexShrink
+import com.nexustools.genericui.enums.bootstrap.BootstrapHeight
 import com.nexustools.genericui.enums.bootstrap.BootstrapPointerEvents
 import com.nexustools.genericui.enums.bootstrap.BootstrapSize
 import com.nexustools.genericui.enums.bootstrap.BootstrapType
+import com.nexustools.genericui.enums.bootstrap.BootstrapWidth
 import com.nexustools.genericui.enums.bootstrap.DisplayMode
 import com.nexustools.genericui.enums.bootstrap.FlexDirection
 import com.nexustools.genericui.enums.bootstrap.FlexWrap
@@ -21,13 +26,18 @@ import com.nexustools.genericui.enums.bootstrap.SpacingScale
 import com.nexustools.genericui.enums.bootstrap.TextAlignment
 import com.nexustools.genericui.enums.bootstrap.TextOverflow
 import com.nexustools.genericui.enums.bootstrap.TextTransform
+import com.nexustools.genericui.enums.css.CssDisplay
 import com.nexustools.genericui.enums.css.CssPointerEvents
 import com.nexustools.genericui.enums.css.CssPosition
 import com.nexustools.genericui.enums.css.CssVisibility
+import com.nexustools.genericui.enums.css.CssWhiteSpace
+import com.nexustools.genericui.enums.ui.GlassSurfaceStyle
 import com.nexustools.genericui.enums.ui.ThemeMode
 import com.nexustools.genericui.event.KeyEvent
 import com.nexustools.genericui.event.PointerEvent
+import com.nexustools.genericui.event.PopupMouseCaptureManager
 import com.nexustools.genericui.event.WheelEvent
+import com.nexustools.genericui.util.WeakReference
 import com.nexustools.genericui.geometry.EdgeInsets
 import com.nexustools.genericui.geometry.Rect
 import com.nexustools.genericui.geometry.Size
@@ -78,6 +88,7 @@ import platform.UIKit.UIViewPropertyAnimator
 import platform.UIKit.accessibilityLabel
 import platform.UIKit.addInteraction
 import platform.UIKit.endEditing
+import platform.UIKit.removeInteraction
 import platform.objc.sel_registerName
 import platform.darwin.dispatch_after
 import platform.darwin.dispatch_async
@@ -111,14 +122,72 @@ open class IosBaseNativeImpl(
     private var longPressRecognizer: UILongPressGestureRecognizer? = null
     private var hoverRecognizer: UIHoverGestureRecognizer? = null
 
+    init {
+        registerViewImpl(nativeWidget.uiView, this)
+        if (isViewportFillHostTagOrPrefix()) {
+            UikitViewLayoutRegistry.update(nativeWidget.uiView) { prev ->
+                prev.copy(fillMaxWidth = true, fillMaxHeight = true)
+            }
+        }
+    }
+
+    private fun isViewportFillHostTagOrPrefix(): Boolean =
+        componentClassPrefix == "fragment-container" ||
+            componentTagName == "genericui:fragment-container" ||
+            componentTagName == "genericui:fragment" ||
+            componentTagName == "genericui:app"
+
     protected open val allowsTypographyStyleOverrides: Boolean get() = false
     protected open val allowsAestheticStyleSkinning: Boolean
         get() = if (resolveExplicitStyleEngineMode() == StyleEngineMode.NATIVE) {
             false
         } else {
-            AestheticStylePolicy.isExplicitlyStyledTagOrPrefix(componentTagName, componentClassPrefix) ||
-                isInCustomStyleEngineSubtree()
+            isInCustomStyleEngineSubtree()
         }
+
+    open val participatesInGlassUnderscroll: Boolean get() = false
+    open fun syncGlassContentInsetsIfNeeded() {
+        val meta = UikitViewLayoutRegistry.get(uiView)
+        onAutoGlassContentInsetsChanged(
+            topPt = meta.autoGlassContentInsetTopPt.coerceAtLeast(0.0),
+            bottomPt = meta.autoGlassContentInsetBottomPt.coerceAtLeast(0.0),
+            leftPt = meta.autoGlassContentInsetLeftPt.coerceAtLeast(0.0),
+            rightPt = meta.autoGlassContentInsetRightPt.coerceAtLeast(0.0)
+        )
+    }
+    open fun onAutoGlassContentInsetsChanged(
+        topPt: Double,
+        bottomPt: Double,
+        leftPt: Double,
+        rightPt: Double
+    ) {}
+    internal open fun onContainerLayoutSubviews() {}
+
+    internal var glassSurfaceStyle: GlassSurfaceStyle = GlassSurfaceStyle.NONE
+        private set
+    internal var glassSurfaceCornerRadiusPx: Float? = null
+        private set
+    internal var isFloatingGlassChrome: Boolean = false
+        private set
+
+    override fun setGlassSurfaceAppearance(
+        style: GlassSurfaceStyle,
+        cornerRadiusPx: Float?,
+        isFloatingChrome: Boolean
+    ) {
+        val changed = glassSurfaceStyle != style ||
+            glassSurfaceCornerRadiusPx != cornerRadiusPx ||
+            isFloatingGlassChrome != isFloatingChrome
+        glassSurfaceStyle = style
+        glassSurfaceCornerRadiusPx = cornerRadiusPx
+        isFloatingGlassChrome = isFloatingChrome
+        if (changed) {
+            onGlassSurfaceAppearanceChanged()
+            invalidateUikitLayoutHierarchy(uiView)
+        }
+    }
+
+    protected open fun onGlassSurfaceAppearanceChanged() {}
 
     internal fun resolveExplicitStyleEngineMode(
         rawValue: String? = attributesMap["data-style-engine"]
@@ -200,7 +269,7 @@ open class IosBaseNativeImpl(
             val bsFg = txType?.let { BootstrapColorPalette.resolveColor(it, isDark) }
                 ?: semType?.let {
                     if (outlineMode) BootstrapColorPalette.resolveColor(it, isDark)
-                    else BootstrapColorPalette.resolveForegroundOn(it)
+                    else BootstrapColorPalette.resolveForegroundOn(it, isDark)
                 }
             if (bsFg != null && sanitized.textColor == bsFg) {
                 sanitized = sanitized.copy(textColor = null)
@@ -239,6 +308,18 @@ open class IosBaseNativeImpl(
     private var textOverflow: TextOverflow? = null
     private var borderRadius: BorderRadiusStyle? = null
     private var shadowElevation: ShadowElevation? = null
+    private var bootstrapWidth: BootstrapWidth? = null
+    private var bootstrapHeight: BootstrapHeight? = null
+    private var bootstrapFlexGrow: BootstrapFlexGrow? = null
+    private var bootstrapFlexShrink: BootstrapFlexShrink? = null
+    private var bootstrapFlexFill: Boolean = false
+    private var bootstrapGap: SpacingScale? = null
+    private var bootstrapRowGap: SpacingScale? = null
+    private var bootstrapColumnGap: SpacingScale? = null
+    private var bootstrapPadding: EdgeInsets? = null
+    private var bootstrapMargin: EdgeInsets? = null
+    private var stylePadding: EdgeInsets? = null
+    private var styleMargin: EdgeInsets? = null
     private var displayMode: DisplayMode? = null
     private var flexDirection: FlexDirection? = null
     private var flexWrap: FlexWrap? = null
@@ -248,9 +329,11 @@ open class IosBaseNativeImpl(
     protected var overflowBehavior: OverflowBehavior? = null
     protected var overflowX: OverflowBehavior = OverflowBehavior.VISIBLE
     protected var overflowY: OverflowBehavior = OverflowBehavior.VISIBLE
+    protected var hasBootstrapOverflow: Boolean = false
     private var positionMode: PositionMode? = null
     private var marginAll: SpacingScale? = null
     private var paddingAll: SpacingScale? = null
+    private var componentVisibleFlag: Boolean = true
     private var tooltipText: String? = null
     private var preferredSize: Size? = null
     private var padding: EdgeInsets = EdgeInsets(0, 0, 0, 0)
@@ -267,6 +350,8 @@ open class IosBaseNativeImpl(
     private val attributesMap = linkedMapOf<String, String>()
     protected var rawLayoutComponentStyle: ComponentStyle? = null
     protected var rawLayoutComputedStyle: ComputedStyle? = null
+    private var rawInlineComputedStyle: ComputedStyle? = null
+    protected var isApplyingBootstrapBatch: Boolean = false
     private var hasAppliedCustomAestheticStyling: Boolean = false
     private var savedNativeBackgroundColor: UIColor? = null
     private var savedNativeClipsToBounds: Boolean = false
@@ -278,6 +363,16 @@ open class IosBaseNativeImpl(
     private var activeOpacityTransitionFrom: Float? = null
     private var activeBackgroundColorTransitionTarget: RgbaColor? = null
 
+    var onClickListener: (() -> Unit)? = null
+        protected set
+    var onDoubleClickListener: (() -> Unit)? = null
+        protected set
+    var onContextMenuListener: ((PointerEvent) -> Unit)? = null
+        protected set
+    var onPointerEnterListener: ((PointerEvent) -> Unit)? = null
+        protected set
+    var onPointerLeaveListener: ((PointerEvent) -> Unit)? = null
+        protected set
     var onKeyDownListener: ((KeyEvent) -> Unit)? = null
         protected set
     var onKeyUpListener: ((KeyEvent) -> Unit)? = null
@@ -297,7 +392,7 @@ open class IosBaseNativeImpl(
 
     override fun setClass(className: String) {
         classTokens.clear()
-        for (token in className.trim().split(Regex("\\s+"))) {
+        for (token in className.trim().split(WHITESPACE_REGEX)) {
             if (token.isNotEmpty() && !classTokens.contains(token)) {
                 classTokens += token
             }
@@ -311,7 +406,7 @@ open class IosBaseNativeImpl(
     override fun getClasses(): Set<String> = classTokens.toSet()
 
     override fun addClass(className: String) {
-        for (token in className.trim().split(Regex("\\s+"))) {
+        for (token in className.trim().split(WHITESPACE_REGEX)) {
             if (token.isNotEmpty() && !classTokens.contains(token)) {
                 classTokens += token
             }
@@ -321,7 +416,7 @@ open class IosBaseNativeImpl(
     }
 
     override fun removeClass(className: String) {
-        for (token in className.trim().split(Regex("\\s+"))) {
+        for (token in className.trim().split(WHITESPACE_REGEX)) {
             classTokens.remove(token)
         }
         syncUserInteractionEnabled()
@@ -332,42 +427,42 @@ open class IosBaseNativeImpl(
 
     protected open fun applyTypeInternal(type: BootstrapType?) {
         bootstrapType = type
-        onBootstrapAppearanceChanged()
+        if (!isApplyingBootstrapBatch) onBootstrapAppearanceChanged()
     }
 
     internal fun getTypeInternal(): BootstrapType? = bootstrapType
 
     protected open fun applyOutlineInternal(outline: Boolean) {
         outlineMode = outline
-        onBootstrapAppearanceChanged()
+        if (!isApplyingBootstrapBatch) onBootstrapAppearanceChanged()
     }
 
     internal fun isOutlineInternal(): Boolean = outlineMode
 
     protected open fun applySizeInternal(size: BootstrapSize?) {
         bootstrapSize = size
-        onBootstrapAppearanceChanged()
+        if (!isApplyingBootstrapBatch) onBootstrapAppearanceChanged()
     }
 
     internal fun getSizeInternal(): BootstrapSize? = bootstrapSize
 
     protected open fun applyBackgroundTypeInternal(type: BootstrapType?) {
         bgType = type
-        onBootstrapAppearanceChanged()
+        if (!isApplyingBootstrapBatch) onBootstrapAppearanceChanged()
     }
 
     internal fun getBackgroundTypeInternal(): BootstrapType? = bgType
 
     protected open fun applyTextColorTypeInternal(type: BootstrapType?) {
         textType = type
-        onBootstrapAppearanceChanged()
+        if (!isApplyingBootstrapBatch) onBootstrapAppearanceChanged()
     }
 
     internal fun getTextColorTypeInternal(): BootstrapType? = textType
 
     protected open fun applyBorderTypeInternal(type: BootstrapType?) {
         borderType = type
-        onBootstrapAppearanceChanged()
+        if (!isApplyingBootstrapBatch) onBootstrapAppearanceChanged()
     }
 
     internal fun getBorderTypeInternal(): BootstrapType? = borderType
@@ -410,6 +505,7 @@ open class IosBaseNativeImpl(
             applyComputedStyle(computedStyle)
         }
         onBootstrapAppearanceChanged()
+        onGlassSurfaceAppearanceChanged()
     }
 
     protected open fun onBootstrapAppearanceChanged() {
@@ -487,57 +583,44 @@ open class IosBaseNativeImpl(
 
     protected open fun applyDisplayInternal(display: DisplayMode?) {
         displayMode = display
-        if (display == DisplayMode.NONE) {
-            uiView.hidden = true
-        }
-        (uiView.superview as? UikitFlexContainerView)?.setNeedsLayout()
+        syncEffectiveHiddenState()
+        syncEffectiveFlexAndSpacing()
+        invalidateUikitLayoutHierarchy(uiView)
     }
 
     internal fun getDisplayInternal(): DisplayMode? = displayMode
 
     protected open fun applyFlexDirectionInternal(direction: FlexDirection?) {
         flexDirection = direction
-        (uiView as? UikitFlexContainerView)?.let {
-            it.flexDirection = direction ?: FlexDirection.COLUMN
-            it.setNeedsLayout()
-        }
+        syncEffectiveFlexAndSpacing()
     }
 
     internal fun getFlexDirectionInternal(): FlexDirection? = flexDirection
 
     protected open fun applyFlexWrapInternal(wrap: FlexWrap?) {
         flexWrap = wrap
-        (uiView as? UikitFlexContainerView)?.let {
-            it.wrapLines = wrap != null && wrap != FlexWrap.NOWRAP
-            it.setNeedsLayout()
-        }
+        syncEffectiveFlexAndSpacing()
     }
 
     internal fun getFlexWrapInternal(): FlexWrap? = flexWrap
 
     protected open fun applyJustifyContentInternal(justify: JustifyContent?) {
         justifyContent = justify
-        (uiView as? UikitFlexContainerView)?.let {
-            it.justifyContent = justify ?: JustifyContent.START
-            it.setNeedsLayout()
-        }
+        syncEffectiveFlexAndSpacing()
     }
 
     internal fun getJustifyContentInternal(): JustifyContent? = justifyContent
 
     protected open fun applyAlignItemsInternal(align: AlignItems?) {
         alignItems = align
-        (uiView as? UikitFlexContainerView)?.let {
-            it.alignItems = align ?: AlignItems.STRETCH
-            it.setNeedsLayout()
-        }
+        syncEffectiveFlexAndSpacing()
     }
 
     internal fun getAlignItemsInternal(): AlignItems? = alignItems
 
     protected open fun applyAlignSelfInternal(align: AlignSelf?) {
         alignSelf = align
-        uiView.superview?.setNeedsLayout()
+        syncLayoutMetadataToUikit()
     }
 
     internal fun getAlignSelfInternal(): AlignSelf? = alignSelf
@@ -552,6 +635,14 @@ open class IosBaseNativeImpl(
         } else {
             uiView.clipsToBounds = x != OverflowBehavior.VISIBLE || y != OverflowBehavior.VISIBLE || uiView.layer.cornerRadius > 0.0
         }
+    }
+
+    protected open fun applyOverflowAxesInternal(
+        x: OverflowBehavior,
+        y: OverflowBehavior,
+        isImplicitDefault: Boolean
+    ) {
+        applyOverflowAxesInternal(x, y)
     }
 
     protected open fun applyOverflowInternal(overflow: OverflowBehavior?) {
@@ -586,11 +677,19 @@ open class IosBaseNativeImpl(
     internal fun getPaddingAllInternal(): SpacingScale? = paddingAll
 
     override fun setVisible(visible: Boolean) {
-        uiView.hidden = !visible
-        uiView.superview?.setNeedsLayout()
+        componentVisibleFlag = visible
+        syncEffectiveHiddenState()
+        invalidateUikitLayoutHierarchy(uiView)
     }
 
     override fun isVisible(): Boolean = !uiView.hidden
+
+    protected fun syncEffectiveHiddenState() {
+        val effStyle = effectiveMergedStyle()
+        val displayNone = effStyle.display == CssDisplay.NONE || displayMode == DisplayMode.NONE
+        val cssHidden = effStyle.visibility == CssVisibility.HIDDEN || effStyle.visibility == CssVisibility.COLLAPSE
+        uiView.hidden = !componentVisibleFlag || displayNone || cssHidden
+    }
 
     private fun hasLayerPassThroughFlag(): Boolean =
         attributesMap["layerPassThrough"]?.equals("true", ignoreCase = true) == true ||
@@ -649,7 +748,7 @@ open class IosBaseNativeImpl(
         focusableState = focusable
         val target = resolveFocusTargetUiView()
         UikitFocusRegistry.setFocusable(uiView, focusable)
-        if (target !== uiView) {
+        if (!sameObjCObject(target, uiView)) {
             UikitFocusRegistry.setFocusable(target, focusable)
         }
         if (!focusable) {
@@ -720,6 +819,7 @@ open class IosBaseNativeImpl(
                 syncLayoutMetadataToUikit()
             }
             "z-index", "zindex", "layerzindex" -> syncLayoutMetadataToUikit()
+            "islayeredhost", "data-stacking-mode" -> syncLayoutMetadataToUikit()
             "data-style-engine" -> onStyleEngineModeChanged()
         }
     }
@@ -760,15 +860,29 @@ open class IosBaseNativeImpl(
         this.padding = padding
         (uiView as? UikitFlexContainerView)?.let {
             it.paddingInsets = padding
-            it.setNeedsLayout()
+            invalidateUikitLayoutHierarchy(it)
         }
     }
 
     protected fun getPaddingInternal(): EdgeInsets = padding
 
+    internal fun effectiveMergedStyle(): ComputedStyle {
+        val base = rawLayoutComputedStyle
+        val inline = rawInlineComputedStyle ?: rawLayoutComponentStyle?.toComputedStyle()
+        return when {
+            base != null && inline != null -> base.mergeWith(inline)
+            inline != null -> inline
+            base != null -> base
+            else -> ComputedStyle.EMPTY
+        }
+    }
+
+    internal open fun resolveTargetFlexContainerView(): UikitFlexContainerView? =
+        uiView as? UikitFlexContainerView
+
     internal fun resolveEffectiveCssPosition(): CssPosition {
-        rawLayoutComponentStyle?.position?.let { return it }
-        rawLayoutComputedStyle?.position?.let { return it }
+        val eff = effectiveMergedStyle()
+        eff.position?.let { return it }
         return when (positionMode) {
             PositionMode.RELATIVE -> CssPosition.RELATIVE
             PositionMode.ABSOLUTE -> CssPosition.ABSOLUTE
@@ -778,28 +892,132 @@ open class IosBaseNativeImpl(
         }
     }
 
-    internal fun resolveEffectiveTransform(): CssTransform {
-        rawLayoutComponentStyle?.transform?.let { return it }
-        rawLayoutComputedStyle?.transform?.let { return it }
-        return CssTransform.IDENTITY
+    internal fun resolveEffectiveTransform(): CssTransform =
+        effectiveMergedStyle().transform ?: CssTransform.IDENTITY
+
+    private fun resolveBootstrapWidthFraction(w: BootstrapWidth?): Float? = when (w) {
+        BootstrapWidth.W_25, BootstrapWidth.W_50, BootstrapWidth.W_75 -> w.fraction
+        else -> null
+    }
+
+    private fun resolveBootstrapHeightFraction(h: BootstrapHeight?): Float? = when (h) {
+        BootstrapHeight.H_25, BootstrapHeight.H_50, BootstrapHeight.H_75 -> h.fraction
+        else -> null
+    }
+
+    private fun resolveBootstrapWidthFill(w: BootstrapWidth?): Boolean = when (w) {
+        BootstrapWidth.W_100, BootstrapWidth.VW_100, BootstrapWidth.MIN_VW_100 -> true
+        else -> false
+    }
+
+    private fun resolveBootstrapHeightFill(h: BootstrapHeight?): Boolean = when (h) {
+        BootstrapHeight.H_100, BootstrapHeight.VH_100, BootstrapHeight.MIN_VH_100 -> true
+        else -> false
+    }
+
+    protected open fun syncEffectiveFlexAndSpacing() {
+        val effPadding = stylePadding ?: bootstrapPadding ?: EdgeInsets.ZERO
+        if (this.padding != effPadding) {
+            applyPaddingInternal(effPadding)
+        }
+        this.margin = styleMargin ?: bootstrapMargin ?: EdgeInsets.ZERO
+
+        val eff = effectiveMergedStyle()
+        val resolveCtx = UikitEnvironment.resolveContext()
+        val flexView = resolveTargetFlexContainerView()
+        if (flexView != null) {
+            val isExplicitVertical = componentTagName == "genericui:vstack" ||
+                componentClassPrefix == "vstack" ||
+                hasClass("flex-column") ||
+                hasClass("flex-column-reverse")
+            val isFlexBoxOrRowContainer = componentTagName == "genericui:flexbox" ||
+                componentClassPrefix == "d-flex" ||
+                componentClassPrefix == "hstack" ||
+                hasClass("flex-row") ||
+                hasClass("flex-row-reverse") ||
+                hasClass("d-flex") ||
+                eff.display == CssDisplay.FLEX ||
+                eff.display == CssDisplay.INLINE_FLEX ||
+                displayMode == DisplayMode.FLEX ||
+                displayMode == DisplayMode.INLINE_FLEX
+            flexView.isFlexDisplay = isFlexBoxOrRowContainer ||
+                isExplicitVertical ||
+                eff.flexDirection != null ||
+                flexDirection != null ||
+                eff.justifyContent != null ||
+                justifyContent != null ||
+                eff.flexWrap != null ||
+                flexWrap != null
+            flexView.flexDirection = eff.flexDirection
+                ?: flexDirection
+                ?: when {
+                    hasClass("flex-column-reverse") -> FlexDirection.COLUMN_REVERSE
+                    isExplicitVertical -> FlexDirection.COLUMN
+                    hasClass("flex-row-reverse") -> FlexDirection.ROW_REVERSE
+                    isFlexBoxOrRowContainer -> FlexDirection.ROW
+                    else -> FlexDirection.COLUMN
+                }
+            (eff.justifyContent ?: justifyContent)?.let { flexView.justifyContent = it }
+            (eff.alignItems ?: alignItems)?.let { flexView.alignItems = it }
+            (eff.flexWrap?.let { it != FlexWrap.NOWRAP } ?: flexWrap?.let { it != FlexWrap.NOWRAP })?.let {
+                flexView.wrapLines = it
+            }
+
+            val baseGap = eff.gap?.resolvePx(resolveCtx)?.toDouble()
+                ?: bootstrapGap?.let { UikitGeometryAndColorUtil.resolveSpacingPt(it) }
+            val rGap = eff.rowGap?.resolvePx(resolveCtx)?.toDouble()
+                ?: bootstrapRowGap?.let { UikitGeometryAndColorUtil.resolveSpacingPt(it) }
+            val cGap = eff.columnGap?.resolvePx(resolveCtx)?.toDouble()
+                ?: bootstrapColumnGap?.let { UikitGeometryAndColorUtil.resolveSpacingPt(it) }
+            baseGap?.let { flexView.itemGapPt = it }
+            flexView.rowGapPt = rGap
+            flexView.columnGapPt = cGap
+            invalidateUikitLayoutHierarchy(flexView)
+        }
     }
 
     internal fun syncLayoutMetadataToUikit() {
+        val eff = effectiveMergedStyle()
         val pos = resolveEffectiveCssPosition()
-        val top = rawLayoutComponentStyle?.top ?: rawLayoutComputedStyle?.top
-        val right = rawLayoutComponentStyle?.right ?: rawLayoutComputedStyle?.right
-        val bottom = rawLayoutComponentStyle?.bottom ?: rawLayoutComputedStyle?.bottom
-        val left = rawLayoutComponentStyle?.left ?: rawLayoutComputedStyle?.left
-        val wLen = rawLayoutComponentStyle?.width ?: rawLayoutComputedStyle?.width
-        val hLen = rawLayoutComponentStyle?.height ?: rawLayoutComputedStyle?.height
-        val z = rawLayoutComponentStyle?.zIndex
-            ?: rawLayoutComputedStyle?.zIndex
+        val top = eff.top
+        val right = eff.right
+        val bottom = eff.bottom
+        val left = eff.left
+        val wLen = eff.width
+        val hLen = eff.height
+        val minW = eff.minWidth
+        val maxW = eff.maxWidth ?: if (bootstrapWidth == BootstrapWidth.MW_100) CssLength.PERCENT_100 else null
+        val minH = eff.minHeight
+        val maxH = eff.maxHeight ?: if (bootstrapHeight == BootstrapHeight.MH_100) CssLength.PERCENT_100 else null
+        val effFlexGrow = eff.flexGrow
+            ?: bootstrapFlexGrow?.factor?.toFloat()
+            ?: if (bootstrapFlexFill) 1f else 0f
+        val effFlexShrink = eff.flexShrink
+            ?: bootstrapFlexShrink?.factor?.toFloat()
+            ?: 1f
+        val effFlexBasis = eff.flexBasis
+        val effAlignSelf = eff.alignSelf ?: alignSelf
+        val effWFrac = resolveBootstrapWidthFraction(bootstrapWidth)
+        val effHFrac = resolveBootstrapHeightFraction(bootstrapHeight)
+        val viewportFillDefault = isViewportFillHostTagOrPrefix()
+        val effFillW = resolveBootstrapWidthFill(bootstrapWidth) ||
+            (viewportFillDefault && wLen == null && effWFrac == null)
+        val effFillH = resolveBootstrapHeightFill(bootstrapHeight) ||
+            (viewportFillDefault && hLen == null && effHFrac == null)
+        val effWhiteSpaceNowrap = eff.whiteSpace == CssWhiteSpace.NOWRAP
+        val z = eff.zIndex
             ?: attributesMap["z-index"]?.toIntOrNull()
             ?: attributesMap["zIndex"]?.toIntOrNull()
             ?: attributesMap["layerZIndex"]?.toIntOrNull()
             ?: 0
         val tf = resolveEffectiveTransform()
-        UikitViewLayoutRegistry.update(uiView) {
+        (uiView as? UikitFlexContainerView)?.isLayeredHost =
+            attributesMap["isLayeredHost"]?.equals("true", ignoreCase = true) == true ||
+                attributesMap["data-stacking-mode"]?.equals("layered", ignoreCase = true) == true ||
+                hasClass("gui-layered-container") ||
+                componentTagName.contains("layered", ignoreCase = true) ||
+                componentClassPrefix.contains("layered", ignoreCase = true)
+        UikitViewLayoutRegistry.update(uiView) { prev ->
             UikitNodeLayoutMetadata(
                 position = pos,
                 top = top,
@@ -808,12 +1026,34 @@ open class IosBaseNativeImpl(
                 left = left,
                 width = wLen,
                 height = hLen,
+                minWidth = minW,
+                maxWidth = maxW,
+                minHeight = minH,
+                maxHeight = maxH,
+                flexGrow = effFlexGrow,
+                flexShrink = effFlexShrink,
+                flexBasis = effFlexBasis,
+                alignSelf = effAlignSelf,
+                fillMaxWidth = effFillW,
+                fillMaxHeight = effFillH,
+                widthFraction = effWFrac,
+                heightFraction = effHFrac,
+                preferredHeightPt = prev.preferredHeightPt,
+                whiteSpaceNowrap = effWhiteSpaceNowrap,
                 margin = margin,
                 zIndex = z,
                 transform = tf,
                 pointerEventsNone = pointerEventsNoneState,
                 explicitPointerEventsAuto = explicitPointerEventsAutoState,
-                styleEngineMode = resolveExplicitStyleEngineMode()
+                styleEngineMode = resolveExplicitStyleEngineMode(),
+                inheritedGlassOverlayTopPt = prev.inheritedGlassOverlayTopPt,
+                inheritedGlassOverlayBottomPt = prev.inheritedGlassOverlayBottomPt,
+                inheritedGlassOverlayLeftPt = prev.inheritedGlassOverlayLeftPt,
+                inheritedGlassOverlayRightPt = prev.inheritedGlassOverlayRightPt,
+                autoGlassContentInsetTopPt = prev.autoGlassContentInsetTopPt,
+                autoGlassContentInsetBottomPt = prev.autoGlassContentInsetBottomPt,
+                autoGlassContentInsetLeftPt = prev.autoGlassContentInsetLeftPt,
+                autoGlassContentInsetRightPt = prev.autoGlassContentInsetRightPt
             )
         }
         uiView.layer.zPosition = z.toDouble()
@@ -821,61 +1061,101 @@ open class IosBaseNativeImpl(
             val dims = uiView.bounds.useContents { size.width to size.height }
             uiView.transform = UikitViewLayoutRegistry.buildCgAffineTransform(tf, dims.first, dims.second)
         }
-        (uiView.superview as? UikitFlexContainerView)?.setNeedsLayout()
+        invalidateUikitLayoutHierarchy(uiView)
     }
 
     override fun applyComputedStyle(style: ComputedStyle) {
         rawLayoutComputedStyle = style
-        val filtered = style.copyFilteredForSystemComponent(
+        applyResolvedComputedStyleInternal()
+    }
+
+    override fun applyComponentStyle(style: ComponentStyle) {
+        rawLayoutComponentStyle = style
+        rawInlineComputedStyle = style.toComputedStyle().resolveForState(
+            hovered = hovered,
+            focused = focused,
+            active = activePressed,
+            enabled = isEnabled()
+        )
+        applyResolvedComputedStyleInternal()
+    }
+
+    private fun applyResolvedComputedStyleInternal() {
+        val merged = effectiveMergedStyle()
+        val filtered = merged.copyFilteredForSystemComponent(
             allowTypography = allowsTypographyStyleOverrides,
             allowAestheticSkin = allowsAestheticStyleSkinning
         )
-        filtered.visibility?.let { vis ->
-            uiView.hidden = vis == CssVisibility.HIDDEN || vis == CssVisibility.COLLAPSE
-        }
+        syncEffectiveHiddenState()
         val resolveCtx = UikitEnvironment.resolveContext()
-        if (style.margin != null ||
-            style.marginTop != null ||
-            style.marginRight != null ||
-            style.marginBottom != null ||
-            style.marginLeft != null
+        if (merged.margin != null ||
+            merged.marginTop != null ||
+            merged.marginRight != null ||
+            merged.marginBottom != null ||
+            merged.marginLeft != null
         ) {
-            val base = style.margin?.toEdgeInsets(resolveCtx) ?: EdgeInsets(0, 0, 0, 0)
-            applyMarginInternal(
-                EdgeInsets(
-                    top = style.marginTop?.resolvePx(resolveCtx)?.roundToInt() ?: base.top,
-                    right = style.marginRight?.resolvePx(resolveCtx)?.roundToInt() ?: base.right,
-                    bottom = style.marginBottom?.resolvePx(resolveCtx)?.roundToInt() ?: base.bottom,
-                    left = style.marginLeft?.resolvePx(resolveCtx)?.roundToInt() ?: base.left
-                )
+            val base = merged.margin?.toEdgeInsets(
+                referenceWidthPx = resolveCtx.referenceBasisPx ?: 0f,
+                referenceHeightPx = resolveCtx.referenceBasisPx ?: 0f,
+                rootFontSizePx = resolveCtx.rootFontSizePx
+            ) ?: EdgeInsets(0, 0, 0, 0)
+            styleMargin = EdgeInsets(
+                top = merged.marginTop?.resolvePx(resolveCtx)?.roundToInt() ?: base.top,
+                right = merged.marginRight?.resolvePx(resolveCtx)?.roundToInt() ?: base.right,
+                bottom = merged.marginBottom?.resolvePx(resolveCtx)?.roundToInt() ?: base.bottom,
+                left = merged.marginLeft?.resolvePx(resolveCtx)?.roundToInt() ?: base.left
             )
+        } else {
+            styleMargin = null
         }
-        if (style.padding != null ||
-            style.paddingTop != null ||
-            style.paddingRight != null ||
-            style.paddingBottom != null ||
-            style.paddingLeft != null
+        if (merged.padding != null ||
+            merged.paddingTop != null ||
+            merged.paddingRight != null ||
+            merged.paddingBottom != null ||
+            merged.paddingLeft != null
         ) {
-            val base = style.padding?.toEdgeInsets(resolveCtx) ?: EdgeInsets(0, 0, 0, 0)
-            applyPaddingInternal(
-                EdgeInsets(
-                    top = style.paddingTop?.resolvePx(resolveCtx)?.roundToInt() ?: base.top,
-                    right = style.paddingRight?.resolvePx(resolveCtx)?.roundToInt() ?: base.right,
-                    bottom = style.paddingBottom?.resolvePx(resolveCtx)?.roundToInt() ?: base.bottom,
-                    left = style.paddingLeft?.resolvePx(resolveCtx)?.roundToInt() ?: base.left
-                )
+            val base = merged.padding?.toEdgeInsets(
+                referenceWidthPx = resolveCtx.referenceBasisPx ?: 0f,
+                referenceHeightPx = resolveCtx.referenceBasisPx ?: 0f,
+                rootFontSizePx = resolveCtx.rootFontSizePx
+            ) ?: EdgeInsets(0, 0, 0, 0)
+            stylePadding = EdgeInsets(
+                top = merged.paddingTop?.resolvePx(resolveCtx)?.roundToInt() ?: base.top,
+                right = merged.paddingRight?.resolvePx(resolveCtx)?.roundToInt() ?: base.right,
+                bottom = merged.paddingBottom?.resolvePx(resolveCtx)?.roundToInt() ?: base.bottom,
+                left = merged.paddingLeft?.resolvePx(resolveCtx)?.roundToInt() ?: base.left
             )
+        } else {
+            stylePadding = null
         }
-        if (style.overflowX != null || style.overflowY != null || style.overflow != null) {
-            val (effX, effY) = style.resolveEffectiveOverflowAxes(overflowBehavior ?: OverflowBehavior.VISIBLE)
-            applyOverflowAxesInternal(effX, effY)
+        if (merged.overflowX != null || merged.overflowY != null || merged.overflow != null) {
+            val (effX, effY) = merged.resolveEffectiveOverflowAxes(overflowBehavior ?: OverflowBehavior.VISIBLE)
+            val inlineOverflow = rawInlineComputedStyle?.let {
+                it.overflow != null || it.overflowX != null || it.overflowY != null
+            } ?: (rawLayoutComponentStyle?.let {
+                it.overflow != null || it.overflowX != null || it.overflowY != null
+            } ?: false)
+            val explicitClassOverflow = classTokens.contains("overflow-hidden") ||
+                classTokens.contains("overflow-auto") ||
+                classTokens.contains("overflow-scroll") ||
+                classTokens.contains("overflow-visible")
+            val isImplicitSheetHidden = !inlineOverflow &&
+                !hasBootstrapOverflow &&
+                !explicitClassOverflow &&
+                effX == OverflowBehavior.HIDDEN &&
+                effY == OverflowBehavior.HIDDEN &&
+                this is IosBaseContainerNativeImpl &&
+                this !is IosScrollViewImpl
+            applyOverflowAxesInternal(effX, effY, isImplicitDefault = isImplicitSheetHidden)
         }
+        syncEffectiveFlexAndSpacing()
         syncUserInteractionEnabled()
         syncLayoutMetadataToUikit()
         if (allowsAestheticStyleSkinning) {
             applyOpacityInternal(filtered.opacity)
-            filtered.backgroundColor?.let { bg ->
-                val pendingBg = activeBackgroundColorTransitionTarget
+            val pendingBg = activeBackgroundColorTransitionTarget
+            if (filtered.backgroundColor != null) {
+                val bg = filtered.backgroundColor!!
                 if (pendingBg == null || bg != pendingBg) {
                     if (pendingBg != null) {
                         cancelNativeAnimator("background-color")
@@ -884,13 +1164,18 @@ open class IosBaseNativeImpl(
                     uiView.backgroundColor = bg.toUiColor()
                 }
             }
-            filtered.borderColor?.let {
+            if (filtered.borderColor != null) {
                 captureNativeAestheticBaselineIfNeeded()
-                uiView.layer.borderColor = it.toCgColor()
+                uiView.layer.borderColor = filtered.borderColor!!.toCgColor()
+            } else if (filtered.borderWidth == null && filtered.borderTopWidth == null) {
+                uiView.layer.borderColor = null
             }
-            (filtered.borderWidth?.top ?: filtered.borderTopWidth)?.resolvePx(resolveCtx)?.let {
+            val uniformBorderW = (filtered.borderWidth?.top ?: filtered.borderTopWidth)?.resolvePx(resolveCtx)
+            if (uniformBorderW != null) {
                 captureNativeAestheticBaselineIfNeeded()
-                uiView.layer.borderWidth = it.toDouble()
+                uiView.layer.borderWidth = uniformBorderW.toDouble()
+            } else if (filtered.borderColor == null) {
+                uiView.layer.borderWidth = 0.0
             }
             filtered.borderRadius?.topLeft?.resolvePx(resolveCtx)?.let { radiusPt ->
                 captureNativeAestheticBaselineIfNeeded()
@@ -922,43 +1207,98 @@ open class IosBaseNativeImpl(
 
     protected open fun applyTypographyFromStyle(style: ComputedStyle) {}
 
-    override fun applyComponentStyle(style: ComponentStyle) {
-        rawLayoutComponentStyle = style
-        val resolvedComputed = style.toComputedStyle().resolveForState(
-            hovered = hovered,
-            focused = focused,
-            active = activePressed,
-            enabled = isEnabled()
-        )
-        applyComputedStyle(resolvedComputed)
-    }
-
     override fun applyComponentBootstrap(bootstrap: ComponentBootstrap) {
         bootstrapPointerEvents = bootstrap.getPointerEvents()
-        applyTypeInternal(bootstrap.getType())
-        applyOutlineInternal(bootstrap.isOutline())
-        applySizeInternal(bootstrap.getSize())
-        applyBackgroundTypeInternal(bootstrap.getBackgroundType())
-        applyTextColorTypeInternal(bootstrap.getTextColorType())
-        applyBorderTypeInternal(bootstrap.getBorderType())
-        applyTextAlignmentInternal(bootstrap.getTextAlignment())
-        applyFontWeightInternal(bootstrap.getFontWeight())
-        applyTextTransformInternal(bootstrap.getTextTransform())
-        applyTextOverflowInternal(bootstrap.getTextOverflow())
-        applyBorderRadiusInternal(bootstrap.getBorderRadius())
-        applyShadowInternal(bootstrap.getShadow())
-        applyDisplayInternal(bootstrap.getDisplay())
-        applyFlexDirectionInternal(bootstrap.getFlexDirection())
-        applyFlexWrapInternal(bootstrap.getFlexWrap())
-        applyJustifyContentInternal(bootstrap.getJustifyContent())
-        applyAlignItemsInternal(bootstrap.getAlignItems())
-        applyAlignSelfInternal(bootstrap.getAlignSelf())
-        applyOverflowInternal(bootstrap.getOverflow())
-        applyPositionInternal(bootstrap.getPosition())
-        applyMarginAllInternal(bootstrap.getMargin())
-        applyPaddingAllInternal(bootstrap.getPadding())
-        syncUserInteractionEnabled()
-        syncLayoutMetadataToUikit()
+        bootstrapWidth = bootstrap.getWidth()
+        bootstrapHeight = bootstrap.getHeight()
+        bootstrapFlexGrow = bootstrap.getFlexGrow()
+        bootstrapFlexShrink = bootstrap.getFlexShrink()
+        bootstrapFlexFill = bootstrap.isFlexFill()
+        bootstrapGap = bootstrap.getGap()
+        bootstrapRowGap = bootstrap.getRowGap()
+        bootstrapColumnGap = bootstrap.getColumnGap()
+
+        marginAll = bootstrap.getMargin()
+        val hasMargin = bootstrap.getMargin() != null ||
+            bootstrap.getMarginX() != null ||
+            bootstrap.getMarginY() != null ||
+            bootstrap.getMarginTop() != null ||
+            bootstrap.getMarginBottom() != null ||
+            bootstrap.getMarginStart() != null ||
+            bootstrap.getMarginEnd() != null
+        bootstrapMargin = if (hasMargin) {
+            val mAll = UikitGeometryAndColorUtil.resolveSpacingPt(bootstrap.getMargin()).toInt()
+            val mX = bootstrap.getMarginX()?.let { UikitGeometryAndColorUtil.resolveSpacingPt(it).toInt() } ?: mAll
+            val mY = bootstrap.getMarginY()?.let { UikitGeometryAndColorUtil.resolveSpacingPt(it).toInt() } ?: mAll
+            EdgeInsets(
+                top = bootstrap.getMarginTop()?.let { UikitGeometryAndColorUtil.resolveSpacingPt(it).toInt() } ?: mY,
+                right = bootstrap.getMarginEnd()?.let { UikitGeometryAndColorUtil.resolveSpacingPt(it).toInt() } ?: mX,
+                bottom = bootstrap.getMarginBottom()?.let { UikitGeometryAndColorUtil.resolveSpacingPt(it).toInt() } ?: mY,
+                left = bootstrap.getMarginStart()?.let { UikitGeometryAndColorUtil.resolveSpacingPt(it).toInt() } ?: mX
+            )
+        } else {
+            null
+        }
+
+        paddingAll = bootstrap.getPadding()
+        val hasPadding = bootstrap.getPadding() != null ||
+            bootstrap.getPaddingX() != null ||
+            bootstrap.getPaddingY() != null ||
+            bootstrap.getPaddingTop() != null ||
+            bootstrap.getPaddingBottom() != null ||
+            bootstrap.getPaddingStart() != null ||
+            bootstrap.getPaddingEnd() != null
+        bootstrapPadding = if (hasPadding) {
+            val pAll = UikitGeometryAndColorUtil.resolveSpacingPt(bootstrap.getPadding()).toInt()
+            val pX = bootstrap.getPaddingX()?.let { UikitGeometryAndColorUtil.resolveSpacingPt(it).toInt() } ?: pAll
+            val pY = bootstrap.getPaddingY()?.let { UikitGeometryAndColorUtil.resolveSpacingPt(it).toInt() } ?: pAll
+            EdgeInsets(
+                top = bootstrap.getPaddingTop()?.let { UikitGeometryAndColorUtil.resolveSpacingPt(it).toInt() } ?: pY,
+                right = bootstrap.getPaddingEnd()?.let { UikitGeometryAndColorUtil.resolveSpacingPt(it).toInt() } ?: pX,
+                bottom = bootstrap.getPaddingBottom()?.let { UikitGeometryAndColorUtil.resolveSpacingPt(it).toInt() } ?: pY,
+                left = bootstrap.getPaddingStart()?.let { UikitGeometryAndColorUtil.resolveSpacingPt(it).toInt() } ?: pX
+            )
+        } else {
+            null
+        }
+
+        isApplyingBootstrapBatch = true
+        try {
+            applyTypeInternal(bootstrap.getType())
+            applyOutlineInternal(bootstrap.isOutline())
+            applySizeInternal(bootstrap.getSize())
+            applyBackgroundTypeInternal(bootstrap.getBackgroundType())
+            applyTextColorTypeInternal(bootstrap.getTextColorType())
+            applyBorderTypeInternal(bootstrap.getBorderType())
+            applyTextAlignmentInternal(bootstrap.getTextAlignment())
+            applyFontWeightInternal(bootstrap.getFontWeight())
+            applyTextTransformInternal(bootstrap.getTextTransform())
+            applyTextOverflowInternal(bootstrap.getTextOverflow())
+            applyBorderRadiusInternal(bootstrap.getBorderRadius())
+            applyShadowInternal(bootstrap.getShadow())
+            displayMode = bootstrap.getDisplay()
+            flexDirection = bootstrap.getFlexDirection()
+            flexWrap = bootstrap.getFlexWrap()
+            justifyContent = bootstrap.getJustifyContent()
+            alignItems = bootstrap.getAlignItems()
+            alignSelf = bootstrap.getAlignSelf()
+            hasBootstrapOverflow = bootstrap.getOverflow() != null
+            if (hasBootstrapOverflow) {
+                applyOverflowInternal(bootstrap.getOverflow())
+            } else {
+                overflowBehavior = null
+            }
+            positionMode = bootstrap.getPosition()
+
+            syncEffectiveHiddenState()
+            syncEffectiveFlexAndSpacing()
+            syncUserInteractionEnabled()
+            syncLayoutMetadataToUikit()
+        } finally {
+            isApplyingBootstrapBatch = false
+        }
+        onBootstrapAppearanceChanged()
+        onGlassSurfaceAppearanceChanged()
     }
 
     internal fun applyCustomCursorInternal(cursor: CssCursorValue?) {
@@ -989,16 +1329,24 @@ open class IosBaseNativeImpl(
 
     override fun isHoveredState(): Boolean = hovered
 
+    private var isSyncingFirstResponder: Boolean = false
+
     override fun setFocusedState(focused: Boolean) {
         val coerced = if (!enabledState || !focusableState) false else focused
         this.focused = coerced
+        if (isSyncingFirstResponder) return
         val target = resolveFocusTargetUiView()
-        if (coerced) {
-            if (!target.isFirstResponder) {
-                target.becomeFirstResponder()
+        isSyncingFirstResponder = true
+        try {
+            if (coerced) {
+                if (!target.isFirstResponder) {
+                    target.becomeFirstResponder()
+                }
+            } else if (target.isFirstResponder) {
+                target.resignFirstResponder()
             }
-        } else if (target.isFirstResponder) {
-            target.resignFirstResponder()
+        } finally {
+            isSyncingFirstResponder = false
         }
     }
 
@@ -1189,7 +1537,7 @@ open class IosBaseNativeImpl(
                     applyTargetValues()
                 }
                 animator.addCompletion { _ ->
-                    if (activeAnimators[canonicalKey] === animator) {
+                    if (sameObjCObject(activeAnimators[canonicalKey], animator)) {
                         activeAnimators.remove(canonicalKey)
                         activeAnimatorCompletions.remove(canonicalKey)
                         if (canonicalKey == "opacity") {
@@ -1248,11 +1596,11 @@ open class IosBaseNativeImpl(
             return CGAffineTransformMakeTranslation(0.0, 0.0)
         }
         if (!isSupportedCssTransformExpression(cleaned)) return null
-        val tf = CssTransform.parse(cleaned)
+        val tf = CssTransform.parse(cleaned) ?: return null
         val ctx = UikitEnvironment.resolveContext(referenceBasisPx = widthPt.toFloat())
-        val (dx, dy) = tf.resolveTranslationPx(widthPt.toFloat(), heightPt.toFloat(), ctx)
+        val (dx, dy) = tf.resolveTranslationPx(widthPt, heightPt, ctx)
         val (sx, sy) = tf.resolveScale()
-        val rotateDeg = tf.operations.filterIsInstance<CssTransformOp.Rotate>().sumOf { it.angleDeg.toDouble() }
+        val rotateDeg = tf.operations.filterIsInstance<CssTransformOp.Rotate>().sumOf { (it.angle.resolveDegrees() ?: 0f).toDouble() }
         var result = CGAffineTransformMakeTranslation(dx.toDouble(), dy.toDouble())
         if (rotateDeg != 0.0) {
             result = CGAffineTransformRotate(result, rotateDeg * PI / 180.0)
@@ -1264,13 +1612,12 @@ open class IosBaseNativeImpl(
     }
 
     private fun isSupportedCssTransformExpression(cleaned: String): Boolean {
-        val fnRegex = Regex("""([a-zA-Z0-9]+)\(([^)]*)\)""")
-        val matches = fnRegex.findAll(cleaned).toList()
+        val matches = TRANSFORM_FN_REGEX.findAll(cleaned).toList()
         if (matches.isEmpty()) return false
         for (m in matches) {
             if (m.groupValues[1].lowercase() !in SUPPORTED_TRANSFORM_FUNCTIONS) return false
         }
-        return cleaned.replace(fnRegex, "").trim().isEmpty()
+        return cleaned.replace(TRANSFORM_FN_REGEX, "").trim().isEmpty()
     }
 
     private fun parseCssPx(raw: String): Double? {
@@ -1295,7 +1642,8 @@ open class IosBaseNativeImpl(
         }
         try {
             prevAnimator?.stopAnimation(true)
-        } catch (_: Throwable) {
+        } catch (err: Throwable) {
+            println("[GenericUI:iOS] Failed stopping animator for '$canonicalKey': ${err.message ?: err}")
         }
         prevCompletion?.invoke()
     }
@@ -1331,7 +1679,8 @@ open class IosBaseNativeImpl(
     }
 
     override fun setOnClick(listener: (() -> Unit)?) {
-        actionTarget.onClick = listener
+        onClickListener = listener
+        actionTarget.onClick = if (listener != null) ({ dispatchClick() }) else null
         if (uiView !is UIControl) {
             if (listener != null && tapRecognizer == null) {
                 val tap = UITapGestureRecognizer(target = actionTarget, action = UikitControlActionTarget.SEL_SINGLE_TAP)
@@ -1344,15 +1693,16 @@ open class IosBaseNativeImpl(
             }
             syncUserInteractionEnabled()
         } else {
-            if (this !is IosCheckboxImpl) {
-                actionTarget.onPrimaryAction = listener
+            if (shouldBubblePrimaryActionFallback()) {
+                actionTarget.onPrimaryAction = if (listener != null) ({ dispatchClick() }) else null
             }
             syncUserInteractionEnabled()
         }
     }
 
     override fun setOnDoubleClick(listener: (() -> Unit)?) {
-        actionTarget.onDoubleClick = listener
+        onDoubleClickListener = listener
+        actionTarget.onDoubleClick = if (listener != null) ({ dispatchDoubleClick() }) else null
         if (listener != null && doubleTapRecognizer == null) {
             val tap = UITapGestureRecognizer(target = actionTarget, action = UikitControlActionTarget.SEL_DOUBLE_TAP)
             tap.numberOfTapsRequired = 2uL
@@ -1362,7 +1712,8 @@ open class IosBaseNativeImpl(
     }
 
     override fun setOnContextMenu(listener: ((PointerEvent) -> Unit)?) {
-        actionTarget.onContextMenu = listener
+        onContextMenuListener = listener
+        actionTarget.onContextMenu = if (listener != null) ({ ev -> dispatchContextMenu(ev) }) else null
         if (listener != null && longPressRecognizer == null) {
             val press = UILongPressGestureRecognizer(target = actionTarget, action = UikitControlActionTarget.SEL_LONG_PRESS)
             uiView.addGestureRecognizer(press)
@@ -1376,7 +1727,7 @@ open class IosBaseNativeImpl(
 
     override fun setOnPointerMove(listener: ((PointerEvent) -> Unit)?) {
         onPointerMoveListener = listener
-        actionTarget.onPointerMove = listener
+        actionTarget.onPointerMove = if (listener != null) ({ ev -> dispatchPointerMove(ev) }) else null
         ensureHoverRecognizerIfNeeded()
     }
 
@@ -1385,12 +1736,14 @@ open class IosBaseNativeImpl(
     }
 
     override fun setOnPointerEnter(listener: ((PointerEvent) -> Unit)?) {
-        actionTarget.onPointerEnter = listener
+        onPointerEnterListener = listener
+        actionTarget.onPointerEnter = if (listener != null) ({ ev -> dispatchPointerEnter(ev) }) else null
         ensureHoverRecognizerIfNeeded()
     }
 
     override fun setOnPointerLeave(listener: ((PointerEvent) -> Unit)?) {
-        actionTarget.onPointerLeave = listener
+        onPointerLeaveListener = listener
+        actionTarget.onPointerLeave = if (listener != null) ({ ev -> dispatchPointerLeave(ev) }) else null
         ensureHoverRecognizerIfNeeded()
     }
 
@@ -1404,6 +1757,237 @@ open class IosBaseNativeImpl(
 
     override fun setOnKeyUp(listener: ((KeyEvent) -> Unit)?) {
         onKeyUpListener = listener
+    }
+
+    fun dispatchPointerDown(event: PointerEvent = PointerEvent()): Boolean {
+        if (!canReceivePointerEvents()) return event.isPropagationStopped
+        if (PopupMouseCaptureManager.interceptPointerDown(event.x, event.y, this)) {
+            return event.isPropagationStopped
+        }
+        return bubblePointerEvent(event) { cur, localEvent ->
+            if (cur.canReceivePointerEvents()) {
+                cur.onPointerDownListener?.invoke(localEvent)
+            }
+        }
+    }
+
+    fun dispatchPointerMove(event: PointerEvent = PointerEvent()): Boolean {
+        if (!canReceivePointerEvents()) return event.isPropagationStopped
+        return bubblePointerEvent(event) { cur, localEvent ->
+            if (cur.canReceivePointerEvents()) {
+                cur.onPointerMoveListener?.invoke(localEvent)
+            }
+        }
+    }
+
+    fun dispatchPointerUp(event: PointerEvent = PointerEvent()): Boolean {
+        if (!canReceivePointerEvents()) return event.isPropagationStopped
+        if (PopupMouseCaptureManager.interceptPointerUp(event.x, event.y, this)) {
+            return event.isPropagationStopped
+        }
+        return bubblePointerEvent(event) { cur, localEvent ->
+            if (cur.canReceivePointerEvents()) {
+                cur.onPointerUpListener?.invoke(localEvent)
+            }
+        }
+    }
+
+    fun dispatchClick() {
+        if (!canReceivePointerEvents()) return
+        if (PopupMouseCaptureManager.interceptClick(Float.NaN, Float.NaN, this)) return
+        bubbleSimple { cur ->
+            if (cur.canReceivePointerEvents()) {
+                cur.onClickListener?.invoke()
+            }
+        }
+    }
+
+    fun dispatchDoubleClick() {
+        if (!canReceivePointerEvents()) return
+        bubbleSimple { cur ->
+            if (cur.canReceivePointerEvents()) {
+                cur.onDoubleClickListener?.invoke()
+            }
+        }
+    }
+
+    fun dispatchContextMenu(event: PointerEvent = PointerEvent()): Boolean {
+        if (!canReceivePointerEvents()) return event.isPropagationStopped
+        return bubblePointerEvent(event) { cur, localEvent ->
+            if (cur.canReceivePointerEvents()) {
+                cur.onContextMenuListener?.invoke(localEvent)
+            }
+        }
+    }
+
+    fun dispatchWheel(event: WheelEvent): Boolean {
+        if (!canReceivePointerEvents()) return event.isPropagationStopped
+        return bubbleLocalCoordinateEvent(
+            event = event,
+            isStopped = { it.isPropagationStopped },
+            markStopped = { it.stopPropagation() },
+            translate = { ev, dx, dy -> ev.copy(x = ev.x + dx, y = ev.y + dy) }
+        ) { cur, localEvent ->
+            if (cur.canReceivePointerEvents()) {
+                cur.onWheelListener?.invoke(localEvent)
+            }
+        }
+    }
+
+    fun dispatchKeyDown(event: KeyEvent): Boolean {
+        if (!canReceiveKeyEvents()) return event.isPropagationStopped
+        return bubbleKeyEvent(event) { cur, keyEvent ->
+            if (cur.canReceiveKeyEvents()) {
+                cur.onKeyDownListener?.invoke(keyEvent)
+            }
+        }
+    }
+
+    fun dispatchKeyUp(event: KeyEvent): Boolean {
+        if (!canReceiveKeyEvents()) return event.isPropagationStopped
+        return bubbleKeyEvent(event) { cur, keyEvent ->
+            if (cur.canReceiveKeyEvents()) {
+                cur.onKeyUpListener?.invoke(keyEvent)
+            }
+        }
+    }
+
+    fun dispatchPointerEnter(event: PointerEvent = PointerEvent()) {
+        if (canReceivePointerEvents()) {
+            onPointerEnterListener?.invoke(event)
+        }
+    }
+
+    fun dispatchPointerLeave(event: PointerEvent = PointerEvent()) {
+        if (canReceivePointerEvents()) {
+            onPointerLeaveListener?.invoke(event)
+        }
+    }
+
+    internal fun shouldBubblePrimaryActionFallback(): Boolean =
+        this !is IosCheckboxImpl && this !is IosTabImpl && this !is IosDropdownImpl
+
+    internal fun controlActionTarget(): UikitControlActionTarget = actionTarget
+
+    private fun canReceivePointerEvents(): Boolean =
+        enabledState && !isDisposed && !pointerEventsNoneState
+
+    private fun canReceiveKeyEvents(): Boolean =
+        enabledState && !isDisposed
+
+    private fun resolveParentWithOffset(): Pair<IosBaseNativeImpl, Pair<Float, Float>>? {
+        var dx = 0f
+        var dy = 0f
+        var curView: UIView? = uiView
+        while (curView != null) {
+            curView.frame.useContents {
+                dx += origin.x.toFloat()
+                dy += origin.y.toFloat()
+            }
+            val superView = curView.superview ?: return null
+            val parentImpl = resolveImplForView(superView)
+            if (parentImpl != null) {
+                return parentImpl to (dx to dy)
+            }
+            curView = superView
+        }
+        return null
+    }
+
+    private inline fun bubblePointerEvent(
+        event: PointerEvent,
+        crossinline invoke: (IosBaseNativeImpl, PointerEvent) -> Unit
+    ): Boolean = bubbleLocalCoordinateEvent(
+        event = event,
+        isStopped = { it.isPropagationStopped },
+        markStopped = { it.stopPropagation() },
+        translate = { ev, dx, dy -> ev.copy(x = ev.x + dx, y = ev.y + dy) },
+        invoke = invoke
+    )
+
+    private data class IosBubbleNode(
+        val impl: IosBaseNativeImpl,
+        val dx: Float,
+        val dy: Float
+    )
+
+    private fun snapshotBubbleChain(): List<IosBubbleNode> {
+        val list = ArrayList<IosBubbleNode>(4)
+        var dx = 0f
+        var dy = 0f
+        var cur: IosBaseNativeImpl? = this
+        while (cur != null) {
+            list.add(IosBubbleNode(cur, dx, dy))
+            val next = cur.resolveParentWithOffset() ?: break
+            dx += next.second.first
+            dy += next.second.second
+            cur = next.first
+        }
+        return list
+    }
+
+    private inline fun runOnLogicThread(crossinline block: () -> Unit) {
+        if (GenericUiThreading.isOnLogicThread()) {
+            block()
+        } else {
+            GenericUiThreading.runOnLogic { block() }
+        }
+    }
+
+    private inline fun <E> bubbleLocalCoordinateEvent(
+        event: E,
+        crossinline isStopped: (E) -> Boolean,
+        crossinline markStopped: (E) -> Unit,
+        crossinline translate: (E, Float, Float) -> E,
+        crossinline invoke: (IosBaseNativeImpl, E) -> Unit
+    ): Boolean {
+        if (isStopped(event)) return true
+        val nodes = snapshotBubbleChain()
+        if (nodes.isEmpty()) return isStopped(event)
+        runOnLogicThread {
+            for (i in 0 until nodes.size) {
+                val node = nodes[i]
+                val localEvent = if (i == 0 || (node.dx == 0f && node.dy == 0f)) {
+                    event
+                } else {
+                    translate(event, node.dx, node.dy)
+                }
+                invoke(node.impl, localEvent)
+                if (isStopped(localEvent) || isStopped(event)) {
+                    markStopped(event)
+                    break
+                }
+            }
+        }
+        return isStopped(event)
+    }
+
+    private inline fun bubbleKeyEvent(
+        event: KeyEvent,
+        crossinline invoke: (IosBaseNativeImpl, KeyEvent) -> Unit
+    ): Boolean {
+        if (event.isPropagationStopped) return true
+        val nodes = snapshotBubbleChain()
+        if (nodes.isEmpty()) return event.isPropagationStopped
+        runOnLogicThread {
+            for (node in nodes) {
+                invoke(node.impl, event)
+                if (event.isPropagationStopped) break
+            }
+        }
+        return event.isPropagationStopped
+    }
+
+    private inline fun bubbleSimple(
+        crossinline invoke: (IosBaseNativeImpl) -> Unit
+    ) {
+        val nodes = snapshotBubbleChain()
+        if (nodes.isEmpty()) return
+        runOnLogicThread {
+            for (node in nodes) {
+                invoke(node.impl)
+            }
+        }
     }
 
     private fun ensureHoverRecognizerIfNeeded() {
@@ -1420,12 +2004,54 @@ open class IosBaseNativeImpl(
         for (key in activeAnimators.keys.toList()) {
             cancelNativeAnimator(key)
         }
+        tapRecognizer?.let { uiView.removeGestureRecognizer(it) }
+        tapRecognizer = null
+        doubleTapRecognizer?.let { uiView.removeGestureRecognizer(it) }
+        doubleTapRecognizer = null
+        longPressRecognizer?.let { uiView.removeGestureRecognizer(it) }
+        longPressRecognizer = null
+        hoverRecognizer?.let { uiView.removeGestureRecognizer(it) }
+        hoverRecognizer = null
+        pointerInteraction?.let { uiView.removeInteraction(it) }
+        pointerInteraction = null
+        pointerDelegate = null
+        unregisterViewImpl(uiView, this)
         UikitViewLayoutRegistry.remove(uiView)
         UikitFocusRegistry.remove(uiView)
         uiView.removeFromSuperview()
     }
 
-    private companion object {
+    internal companion object {
+        private val viewImplRegistryLock = AppleReentrantLock()
+        private val viewImplRegistry = LinkedHashMap<UIView, WeakReference<IosBaseNativeImpl>>()
+
+        private fun registerViewImpl(view: UIView, impl: IosBaseNativeImpl) {
+            viewImplRegistryLock.withLock {
+                viewImplRegistry[view] = WeakReference(impl)
+            }
+        }
+
+        private fun unregisterViewImpl(view: UIView, impl: IosBaseNativeImpl) {
+            viewImplRegistryLock.withLock {
+                val existing = viewImplRegistry[view]?.get()
+                if (existing == null || existing === impl) {
+                    viewImplRegistry.remove(view)
+                }
+            }
+        }
+
+        internal fun resolveImplForView(view: UIView): IosBaseNativeImpl? = viewImplRegistryLock.withLock {
+            val ref = viewImplRegistry[view] ?: return@withLock null
+            val resolved = ref.get()
+            if (resolved == null) {
+                viewImplRegistry.remove(view)
+            }
+            resolved
+        }
+
+        private val WHITESPACE_REGEX = Regex("\\s+")
+        private val TRANSFORM_FN_REGEX = Regex("""([a-zA-Z0-9]+)\(([^)]*)\)""")
+
         val SUPPORTED_TRANSFORM_FUNCTIONS = setOf(
             "translate", "translate3d", "translatex", "translatey",
             "scale", "scale3d", "scalex", "scaley",

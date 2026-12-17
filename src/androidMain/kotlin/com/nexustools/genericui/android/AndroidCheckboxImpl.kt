@@ -12,7 +12,7 @@ import com.nexustools.genericui.nativeimpl.form.CheckboxNativeImpl
 /**
  * Android `AppCompatCheckBox` / `SwitchCompat` / `AppCompatRadioButton` implementation of [CheckboxNativeImpl].
  */
-class AndroidCheckboxImpl(
+internal class AndroidCheckboxImpl(
     val switchStyle: Boolean = false,
     val radioStyle: Boolean = false
 ) : AndroidBaseNativeImpl(
@@ -59,17 +59,14 @@ class AndroidCheckboxImpl(
     override fun setChecked(checked: Boolean) {
         checkedState = checked
         AndroidViewHandle.runOnMainThread {
-            try {
-                val cb = nativeWidget.androidView as? CompoundButton
-                if (cb != null && cb.isChecked != checked) {
-                    suppressCheckedListener = true
-                    try {
-                        cb.isChecked = checked
-                    } finally {
-                        suppressCheckedListener = false
-                    }
+            val cb = nativeWidget.androidView as? CompoundButton
+            if (cb != null && cb.isChecked != checked) {
+                suppressCheckedListener = true
+                try {
+                    cb.isChecked = checked
+                } finally {
+                    suppressCheckedListener = false
                 }
-            } catch (_: Throwable) {
             }
         }
         onCheckedChangedListener?.invoke(checked)
@@ -91,27 +88,24 @@ class AndroidCheckboxImpl(
     override fun syncAndroidView() {
         super.syncAndroidView()
         AndroidViewHandle.runOnMainThread {
-            try {
-                val cb = nativeWidget.androidView as? CompoundButton ?: return@runOnMainThread
-                if (cb.text?.toString() != nativeWidget.text) {
-                    cb.text = nativeWidget.text
-                }
-                if (cb.isChecked != checkedState) {
-                    suppressCheckedListener = true
-                    try {
-                        cb.isChecked = checkedState
-                    } finally {
-                        suppressCheckedListener = false
-                    }
-                }
-                val spSize = customStyleFontSizePx?.takeIf { it > 0f } ?: 14f
-                cb.setTextSize(TypedValue.COMPLEX_UNIT_SP, spSize)
-                val isDark = AndroidViewHandle.isDarkTheme()
-                val textArgb = customStyleTextColor?.toArgbInt()
-                    ?: if (isDark) 0xFFECEFF4.toInt() else 0xFF1C1B1F.toInt()
-                cb.setTextColor(textArgb)
-            } catch (_: Throwable) {
+            val cb = nativeWidget.androidView as? CompoundButton ?: return@runOnMainThread
+            if (cb.text?.toString() != nativeWidget.text) {
+                cb.text = nativeWidget.text
             }
+            if (cb.isChecked != checkedState) {
+                suppressCheckedListener = true
+                try {
+                    cb.isChecked = checkedState
+                } finally {
+                    suppressCheckedListener = false
+                }
+            }
+            val spSize = customStyleFontSizePx?.takeIf { it > 0f } ?: 14f
+            cb.setTextSize(TypedValue.COMPLEX_UNIT_SP, spSize)
+            val isDark = AndroidViewHandle.isDarkTheme()
+            val textArgb = customStyleTextColor?.toArgbInt()
+                ?: if (isDark) 0xFFECEFF4.toInt() else 0xFF1C1B1F.toInt()
+            cb.setTextColor(textArgb)
         }
     }
 }

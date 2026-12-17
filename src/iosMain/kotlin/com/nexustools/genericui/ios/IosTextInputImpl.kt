@@ -2,20 +2,29 @@
 
 package com.nexustools.genericui.ios
 
+import com.nexustools.genericui.enums.bootstrap.AlignItems
 import com.nexustools.genericui.enums.bootstrap.FlexDirection
+import com.nexustools.genericui.enums.ui.ThemeMode
+import com.nexustools.genericui.event.InputFocusManager
 import com.nexustools.genericui.nativeimpl.form.TextInputNativeImpl
+import com.nexustools.genericui.style.theme.SystemThemeDetector
 import kotlinx.cinterop.useContents
 import platform.CoreGraphics.CGRectMake
 import platform.Foundation.setValue
 import platform.UIKit.UIColor
 import platform.UIKit.UIControlEventEditingChanged
-import platform.UIKit.UIControlEventEditingDidEndOnExit
 import platform.UIKit.UIFont
 import platform.UIKit.UIFontWeightMedium
+import platform.UIKit.UIImage
+import platform.UIKit.UIImageView
 import platform.UIKit.UILabel
+import platform.UIKit.UIReturnKeyType
 import platform.UIKit.UITextBorderStyle
 import platform.UIKit.UITextField
+import platform.UIKit.UITextFieldViewMode
 import platform.UIKit.UITextView
+import platform.UIKit.UIView
+import platform.UIKit.UIViewContentMode
 import platform.UIKit.secondaryLabelColor
 import platform.UIKit.separatorColor
 
@@ -23,13 +32,14 @@ import platform.UIKit.separatorColor
  * Native UIKit `UITextField` / `UITextView` implementation of [TextInputNativeImpl] with optional
  * floating/header `UILabel` caption (`TextField.label` parity from commit `398102f`).
  */
-open class IosTextInputImpl(
+internal open class IosTextInputImpl(
     initialMultiline: Boolean = false,
     classPrefix: String = "text-input"
 ) : IosBaseNativeImpl(
     nativeWidget = UikitViewHandle(
         UikitFlexContainerView(CGRectMake(0.0, 0.0, 240.0, if (initialMultiline) 104.0 else 44.0)).apply {
             flexDirection = FlexDirection.COLUMN
+            alignItems = AlignItems.STRETCH
             itemGapPt = 4.0
         }
     ),
@@ -60,6 +70,13 @@ open class IosTextInputImpl(
     protected var multilineMode: Boolean = initialMultiline
     private var onValueChangedListener: ((String) -> Unit)? = null
     private var onSubmitListener: ((String) -> Unit)? = null
+    private val inputThemeListener: (ThemeMode) -> Unit = {
+        UikitEnvironment.runOnUiKitMain {
+            if (!isDisposed && this !is IosStyledTextInputImpl) {
+                textView.layer.borderColor = UIColor.separatorColor.CGColor
+            }
+        }
+    }
 
     init {
         textField.delegate = delegateBridge
@@ -69,11 +86,6 @@ open class IosTextInputImpl(
             action = UikitControlActionTarget.SEL_EDITING_CHANGED,
             forControlEvents = UIControlEventEditingChanged
         )
-        textField.addTarget(
-            target = actionTarget,
-            action = UikitControlActionTarget.SEL_EDITING_END_EXIT,
-            forControlEvents = UIControlEventEditingDidEndOnExit
-        )
         actionTarget.onEditingChanged = {
             if (!multilineMode) {
                 val updated = textField.text ?: ""
@@ -82,9 +94,6 @@ open class IosTextInputImpl(
                     onValueChangedListener?.invoke(updated)
                 }
             }
-        }
-        actionTarget.onEditingDidEndOnExit = {
-            onSubmitListener?.invoke(currentValue)
         }
         delegateBridge.onTextChanged = { text ->
             if (multilineMode && text != currentValue) {
@@ -101,8 +110,10 @@ open class IosTextInputImpl(
                 if (isFocusedState() != hasFocus) {
                     setFocusedState(hasFocus)
                 }
+                InputFocusManager.setEditableInputFocused(hasFocus && isEnabled() && !readOnlyMode, this)
             }
         }
+        SystemThemeDetector.addSystemThemeListener(inputThemeListener)
         rebuildInputSubviews()
     }
 
@@ -149,7 +160,12 @@ open class IosTextInputImpl(
     override fun setReadOnly(readOnly: Boolean) {
         readOnlyMode = readOnly
         delegateBridge.isReadOnly = readOnly
-        textView.setEditable(!readOnly)
+        textView.setEditable(isEnabled() && !readOnly)
+        if (readOnly) {
+            InputFocusManager.setEditableInputFocused(false, this)
+        } else if (isFocusedState()) {
+            InputFocusManager.setEditableInputFocused(true, this)
+        }
     }
 
     override fun setPasswordMode(password: Boolean) {
@@ -180,6 +196,14 @@ open class IosTextInputImpl(
         super.setEnabled(enabled)
         textField.enabled = enabled
         textView.setEditable(enabled && !readOnlyMode)
+        if (!enabled) {
+            InputFocusManager.setEditableInputFocused(false, this)
+        }
+    }
+
+    override fun setFocusedState(focused: Boolean) {
+        super<IosBaseNativeImpl>.setFocusedState(focused)
+        InputFocusManager.setEditableInputFocused(isFocusedState() && !readOnlyMode, this)
     }
 
     override fun resolveFocusTargetUiView(): platform.UIKit.UIView =
@@ -191,29 +215,56 @@ open class IosTextInputImpl(
         super<IosBaseNativeImpl>.setFocusable(focusable)
     }
 
+    override fun setAttribute(name: String, value: String?) {
+        super<IosBaseNativeImpl>.setAttribute(name, value)
+        if (name == "data-control-variant") {
+            val isSearch = value?.trim()?.equals("search", ignoreCase = true) == true
+            if (isSearch) {
+                val iconImg = UIImage.systemImageNamed("magnifyingglass")
+                val iconView = UIImageView(image = iconImg).apply {
+                    tintColor = UIColor.secondaryLabelColor
+                    contentMode = UIViewContentMode.UIViewContentModeScaleAspectFit
+                    setFrame(CGRectMake(8.0, 0.0, 18.0, 18.0))
+                }
+                val leftWrap = UIView(frame = CGRectMake(0.0, 0.0, 30.0, 18.0)).apply {
+                    addSubview(iconView)
+                }
+                textField.leftView = leftWrap
+                textField.leftViewMode = UITextFieldViewMode.UITextFieldViewModeAlways
+                textField.clearButtonMode = UITextFieldViewMode.UITextFieldViewModeWhileEditing
+                textField.returnKeyType = UIReturnKeyType.UIReturnKeySearch
+            } else {
+                textField.leftView = null
+                textField.leftViewMode = UITextFieldViewMode.UITextFieldViewModeNever
+                textField.clearButtonMode = UITextFieldViewMode.UITextFieldViewModeNever
+                textField.returnKeyType = UIReturnKeyType.UIReturnKeyDefault
+            }
+        }
+    }
+
     override fun dispose() {
+        InputFocusManager.setEditableInputFocused(false, this)
+        SystemThemeDetector.removeSystemThemeListener(inputThemeListener)
         UikitFocusRegistry.remove(textField)
         UikitFocusRegistry.remove(textView)
         super.dispose()
     }
 
     protected open fun rebuildInputSubviews() {
-        for (sub in hostContainer.subviews.filterIsInstance<platform.UIKit.UIView>()) {
-            sub.removeFromSuperview()
-        }
+        hostContainer.clearManagedChildren()
         captionLabel?.let { lbl ->
-            hostContainer.addSubview(lbl)
-            hostContainer.setChildPreferredSize(lbl, 240.0, 18.0)
+            hostContainer.addManagedChild(lbl)
+            UikitViewLayoutRegistry.update(lbl) { it.copy(preferredHeightPt = 18.0) }
         }
         val inputView = if (multilineMode) textView else textField
-        hostContainer.addSubview(inputView)
+        hostContainer.addManagedChild(inputView)
         val inputH = if (multilineMode) 96.0 else 40.0
-        hostContainer.setChildPreferredSize(inputView, 240.0, inputH)
+        UikitViewLayoutRegistry.update(inputView) { it.copy(preferredHeightPt = inputH) }
         val totalH = inputH + (if (captionLabel != null) 22.0 else 0.0)
         hostContainer.frame.useContents {
-            val w = size.width.coerceAtLeast(240.0)
+            val w = size.width.takeIf { it > 0.0 } ?: 120.0
             hostContainer.setFrame(CGRectMake(origin.x, origin.y, w, totalH))
         }
-        hostContainer.setNeedsLayout()
+        invalidateUikitLayoutHierarchy(hostContainer)
     }
 }

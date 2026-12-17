@@ -24,7 +24,7 @@ import kotlin.math.roundToInt
  * [MobileLazyViewportPool], wrapping an [AndroidFlexContainerView] + leading/trailing spacers
  * inside a native [ScrollView] / [HorizontalScrollView] with live scroll listener recycling.
  */
-class AndroidLazyListImpl : AndroidBaseContainerNativeImpl("androidx.recyclerview.widget.RecyclerView", "lazy-list"), LazyListNativeImpl<AndroidViewHandle> {
+internal class AndroidLazyListImpl : AndroidBaseContainerNativeImpl("androidx.recyclerview.widget.RecyclerView", "lazy-list"), LazyListNativeImpl<AndroidViewHandle> {
     val viewportPool: MobileLazyViewportPool = MobileLazyViewportPool()
     private val viewportLock = Any()
     private val pendingLogicViewportSync = AtomicBoolean(false)
@@ -303,26 +303,23 @@ class AndroidLazyListImpl : AndroidBaseContainerNativeImpl("androidx.recyclervie
             val ctx = nativeWidget.androidView?.context ?: AndroidViewHandle.activeContext
             if (ctx != null) {
                 AndroidViewHandle.runOnMainThread {
-                    try {
-                        if (nativeWidget.disposed) return@runOnMainThread
-                        if (nativeWidget.androidView == null) {
-                            ensureOwnAndroidView(ctx)
-                            return@runOnMainThread
+                    if (nativeWidget.disposed) return@runOnMainThread
+                    if (nativeWidget.androidView == null) {
+                        ensureOwnAndroidView(ctx)
+                        return@runOnMainThread
+                    }
+                    val rebuilt = createDefaultAndroidView(ctx)
+                    if (rebuilt != null) {
+                        val oldView = nativeWidget.androidView
+                        val parent = oldView?.parent as? ViewGroup
+                        val idx = parent?.indexOfChild(oldView) ?: -1
+                        val oldLp = oldView?.layoutParams
+                        parent?.removeView(oldView)
+                        nativeWidget.androidView = rebuilt
+                        if (parent != null) {
+                            if (idx >= 0) parent.addView(rebuilt, idx, oldLp) else parent.addView(rebuilt, oldLp)
                         }
-                        val rebuilt = createDefaultAndroidView(ctx)
-                        if (rebuilt != null) {
-                            val oldView = nativeWidget.androidView
-                            val parent = oldView?.parent as? ViewGroup
-                            val idx = parent?.indexOfChild(oldView) ?: -1
-                            val oldLp = oldView?.layoutParams
-                            parent?.removeView(oldView)
-                            nativeWidget.androidView = rebuilt
-                            if (parent != null) {
-                                if (idx >= 0) parent.addView(rebuilt, idx, oldLp) else parent.addView(rebuilt, oldLp)
-                            }
-                            ensureAndroidView(ctx)
-                        }
-                    } catch (_: Throwable) {
+                        ensureAndroidView(ctx)
                     }
                 }
             }
@@ -669,7 +666,6 @@ class AndroidLazyListImpl : AndroidBaseContainerNativeImpl("androidx.recyclervie
                 isUpdatingFromMetrics = true
                 try {
                     (nativeWidget.androidView as? HorizontalScrollView)?.scrollTo(AndroidViewHandle.dpToPx(targetOffset), 0)
-                } catch (_: Throwable) {
                 } finally {
                     AndroidViewHandle.postOnMainThread {
                         if (gen == metricsCommitGeneration) {
@@ -685,7 +681,6 @@ class AndroidLazyListImpl : AndroidBaseContainerNativeImpl("androidx.recyclervie
                 isUpdatingFromMetrics = true
                 try {
                     (nativeWidget.androidView as? ScrollView)?.scrollTo(0, AndroidViewHandle.dpToPx(targetOffset))
-                } catch (_: Throwable) {
                 } finally {
                     AndroidViewHandle.postOnMainThread {
                         if (gen == metricsCommitGeneration) {

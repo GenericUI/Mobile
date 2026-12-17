@@ -15,7 +15,7 @@ import platform.UIKit.UILabel
 /**
  * Native UIKit `UIActivityIndicatorView` implementation of [SpinnerNativeImpl].
  */
-class IosSpinnerImpl : IosBaseNativeImpl(
+internal class IosSpinnerImpl : IosBaseNativeImpl(
     nativeWidget = UikitViewHandle(
         UikitFlexContainerView(CGRectMake(0.0, 0.0, 120.0, 40.0)).apply {
             flexDirection = FlexDirection.ROW
@@ -36,7 +36,7 @@ class IosSpinnerImpl : IosBaseNativeImpl(
 
     init {
         val host = uiView as UikitFlexContainerView
-        host.addSubview(activityIndicator)
+        host.addManagedChild(activityIndicator)
         host.setChildPreferredSize(activityIndicator, 28.0, 28.0)
     }
 
@@ -52,12 +52,12 @@ class IosSpinnerImpl : IosBaseNativeImpl(
         val host = uiView as UikitFlexContainerView
         val clean = label?.takeIf { it.isNotEmpty() }
         if (clean == null) {
-            captionLabel?.removeFromSuperview()
+            captionLabel?.let { host.removeManagedChild(it) }
             captionLabel = null
         } else {
             val lbl = captionLabel ?: UILabel(frame = CGRectMake(0.0, 0.0, 100.0, 20.0)).apply {
                 font = UIFont.systemFontOfSize(13.0)
-                host.addSubview(this)
+                host.addManagedChild(this)
                 captionLabel = this
             }
             lbl.text = clean

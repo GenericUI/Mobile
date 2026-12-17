@@ -12,7 +12,7 @@ import com.nexustools.knode.io.KNodeReadable
  * [JvmResourceResolverBase] to check Android `AssetManager` and `Context.resources` (`getIdentifier`)
  * first before falling back to JVM classpath/local resources and [DefaultResourceResolverNativeImpl].
  */
-class AndroidResourceResolverImpl(
+internal class AndroidResourceResolverImpl(
     private val context: Context? = null
 ) : JvmResourceResolverBase(
     customClassLoader = try {
@@ -98,7 +98,8 @@ class AndroidResourceResolverImpl(
             if (id != 0) {
                 try {
                     return ctx.resources.getString(id)
-                } catch (_: Throwable) {
+                } catch (err: android.content.res.Resources.NotFoundException) {
+                    android.util.Log.d("GenericUI", "String resource $id not found for ${resId.canonicalRelativePath}", err)
                 }
             }
         }
@@ -117,7 +118,8 @@ class AndroidResourceResolverImpl(
                     val g = (argb ushr 8) and 0xFF
                     val b = argb and 0xFF
                     return RgbaColor(r, g, b, a)
-                } catch (_: Throwable) {
+                } catch (err: android.content.res.Resources.NotFoundException) {
+                    android.util.Log.d("GenericUI", "Color resource $id not found for ${resId.canonicalRelativePath}", err)
                 }
             }
         }
@@ -131,7 +133,8 @@ class AndroidResourceResolverImpl(
             if (id != 0) {
                 try {
                     return ctx.resources.getDimension(id)
-                } catch (_: Throwable) {
+                } catch (err: android.content.res.Resources.NotFoundException) {
+                    android.util.Log.d("GenericUI", "Dimen resource $id not found for ${resId.canonicalRelativePath}", err)
                 }
             }
         }
@@ -145,7 +148,10 @@ class AndroidResourceResolverImpl(
             if (id != 0) {
                 try {
                     return ctx.resources.openRawResource(id).use { it.readBytes() }
-                } catch (_: Throwable) {
+                } catch (err: android.content.res.Resources.NotFoundException) {
+                    android.util.Log.d("GenericUI", "Raw resource $id not found for ${resId.canonicalRelativePath}", err)
+                } catch (err: java.io.IOException) {
+                    android.util.Log.w("GenericUI", "Failed reading raw resource $id for ${resId.canonicalRelativePath}", err)
                 }
             }
             openAssetStream(ctx, resId)?.use { stream ->
@@ -175,7 +181,8 @@ class AndroidResourceResolverImpl(
                 try {
                     val stream = ctx.resources.openRawResource(id)
                     return readableFromInputStream(stream)
-                } catch (_: Throwable) {
+                } catch (err: android.content.res.Resources.NotFoundException) {
+                    android.util.Log.d("GenericUI", "Raw stream $id not found for ${resId.canonicalRelativePath}", err)
                 }
             }
             for (rel in candidateClasspathPaths(resId)) {
@@ -183,7 +190,8 @@ class AndroidResourceResolverImpl(
                 try {
                     val stream = ctx.assets.open(clean)
                     return readableFromInputStream(stream)
-                } catch (_: Throwable) {
+                } catch (err: java.io.IOException) {
+                    android.util.Log.d("GenericUI", "Asset '$clean' not openable for ${resId.canonicalRelativePath}", err)
                 }
             }
         }

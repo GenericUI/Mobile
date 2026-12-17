@@ -80,10 +80,7 @@ object AndroidTextureBackdropSnapshotCache {
         }
         if (entryToCleanup != null) {
             entryToCleanup.captureScheduled = false
-            try {
-                tv.removeCallbacks(entryToCleanup.captureRunnable)
-            } catch (_: Throwable) {
-            }
+            tv.removeCallbacks(entryToCleanup.captureRunnable)
             recycleEntryBitmaps(entryToCleanup)
         }
     }
@@ -128,7 +125,7 @@ object AndroidTextureBackdropSnapshotCache {
             }
         }
         if (runnableToCancel != null) {
-            try { tv.removeCallbacks(runnableToCancel) } catch (_: Throwable) {}
+            tv.removeCallbacks(runnableToCancel)
         }
         if (shouldSchedule) {
             scheduleCaptureIfNeeded(tv, entry)
@@ -150,9 +147,9 @@ object AndroidTextureBackdropSnapshotCache {
             runnableToCancel = entry.captureRunnable
             observersCopy = entry.observers.mapNotNull { it.get() }.filter { it.isActivelyVisibleForBackdrop() }
         }
-        try { tv.removeCallbacks(runnableToCancel) } catch (_: Throwable) {}
+        tv.removeCallbacks(runnableToCancel)
         if (bitmapToRecycle != null && !bitmapToRecycle.isRecycled) {
-            try { bitmapToRecycle.recycle() } catch (_: Throwable) {}
+            bitmapToRecycle.recycle()
         }
         for (observer in observersCopy) {
             observer.onObservedTextureFrameUpdated()
@@ -297,10 +294,10 @@ object AndroidTextureBackdropSnapshotCache {
         entry.cachedBitmap = null
         entry.scratchBitmap = null
         if (prevCached != null && !prevCached.isRecycled) {
-            try { prevCached.recycle() } catch (_: Throwable) {}
+            prevCached.recycle()
         }
         if (prevScratch != null && prevScratch !== prevCached && !prevScratch.isRecycled) {
-            try { prevScratch.recycle() } catch (_: Throwable) {}
+            prevScratch.recycle()
         }
     }
 

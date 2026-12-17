@@ -20,6 +20,7 @@ import androidx.appcompat.widget.AppCompatEditText
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
 import com.nexustools.genericui.enums.bootstrap.BootstrapType
+import com.nexustools.genericui.event.InputFocusManager
 import com.nexustools.genericui.nativeimpl.form.TextInputNativeImpl
 import com.nexustools.genericui.style.color.BootstrapColorPalette
 
@@ -31,7 +32,7 @@ import com.nexustools.genericui.style.color.BootstrapColorPalette
  * [AppCompatEditText] when [getLabel] is `null`/blank and a Material outlined [TextInputLayout]
  * + [TextInputEditText] when a floating [label] is set.
  */
-open class AndroidTextInputImpl(
+internal open class AndroidTextInputImpl(
     val multiline: Boolean = false,
     classPrefix: String = "form-control"
 ) : AndroidBaseNativeImpl("com.google.android.material.textfield.TextInputEditText", classPrefix), TextInputNativeImpl<AndroidViewHandle> {
@@ -115,6 +116,7 @@ open class AndroidTextInputImpl(
                 if (isFocusedState() != hasFocus) {
                     setFocusedState(hasFocus)
                 }
+                InputFocusManager.setEditableInputFocused(hasFocus && isEnabled() && !readOnlyState, this)
             }
         }
         onEditTextCreated(editText)
@@ -251,10 +253,7 @@ open class AndroidTextInputImpl(
         }
         val textLen = nextEditText.text?.length ?: 0
         if (prevSelStart in 0..textLen && prevSelEnd in 0..textLen) {
-            try {
-                nextEditText.setSelection(prevSelStart, prevSelEnd)
-            } catch (_: Throwable) {
-            }
+            nextEditText.setSelection(prevSelStart, prevSelEnd)
         }
         if (prevFocus && isEnabled() && isFocusable() && !readOnlyState) {
             applyAndroidFocusToTarget(nextEditText, true)
@@ -269,18 +268,15 @@ open class AndroidTextInputImpl(
     override fun setValue(value: String) {
         nativeWidget.text = value
         AndroidViewHandle.runOnMainThread {
-            try {
-                val editText = activeEditText
-                if (editText != null && editText.text?.toString() != value) {
-                    suppressTextWatcher = true
-                    try {
-                        editText.setText(value)
-                        editText.setSelection(value.length.coerceAtMost(editText.text?.length ?: 0))
-                    } finally {
-                        suppressTextWatcher = false
-                    }
+            val editText = activeEditText
+            if (editText != null && editText.text?.toString() != value) {
+                suppressTextWatcher = true
+                try {
+                    editText.setText(value)
+                    editText.setSelection(value.length.coerceAtMost(editText.text?.length ?: 0))
+                } finally {
+                    suppressTextWatcher = false
                 }
-            } catch (_: Throwable) {
             }
         }
         onValueChangedListener?.invoke(value)
@@ -311,6 +307,11 @@ open class AndroidTextInputImpl(
 
     override fun setReadOnly(readOnly: Boolean) {
         readOnlyState = readOnly
+        if (readOnly) {
+            InputFocusManager.setEditableInputFocused(false, this)
+        } else if (isFocusedState()) {
+            InputFocusManager.setEditableInputFocused(true, this)
+        }
         syncAndroidView()
     }
 
@@ -334,9 +335,28 @@ open class AndroidTextInputImpl(
         onSubmitListener = listener
     }
 
+    override fun setEnabled(enabled: Boolean) {
+        super<AndroidBaseNativeImpl>.setEnabled(enabled)
+        if (!enabled) {
+            InputFocusManager.setEditableInputFocused(false, this)
+        }
+    }
+
+    override fun setFocusedState(focused: Boolean) {
+        super<AndroidBaseNativeImpl>.setFocusedState(focused)
+        InputFocusManager.setEditableInputFocused(isFocusedState() && !readOnlyState, this)
+    }
+
     override fun setFocusable(focusable: Boolean) {
         super<AndroidBaseNativeImpl>.setFocusable(focusable)
         syncAndroidView()
+    }
+
+    override fun dispose() {
+        bareEditText?.onFocusChangeListener = null
+        labeledEditText?.onFocusChangeListener = null
+        InputFocusManager.setEditableInputFocused(false, this)
+        super.dispose()
     }
 
     protected open fun hasExplicitEditTextPadding(): Boolean {
@@ -459,8 +479,7 @@ open class AndroidTextInputImpl(
         super.syncAndroidView()
         if (!initialized) return
         AndroidViewHandle.runOnMainThread {
-            try {
-                val container = nativeWidget.androidView as? FrameLayout ?: return@runOnMainThread
+            val container = nativeWidget.androidView as? FrameLayout ?: return@runOnMainThread
                 val isDark = AndroidViewHandle.isDarkTheme()
                 val wantLabeled = !labelText.isNullOrBlank()
                 val editText = ensureActiveEditText(container, wantLabeled, isDark)
@@ -547,8 +566,6 @@ open class AndroidTextInputImpl(
                     editText.clearFocus()
                 }
                 onAfterSyncAndroidView(container, editText)
-            } catch (_: Throwable) {
-            }
         }
     }
 }

@@ -3,16 +3,24 @@
 package com.nexustools.genericui.ios
 
 import com.nexustools.genericui.apple.style.AppleStyledSurfaceHelper
+import com.nexustools.genericui.ios.UikitGeometryAndColorUtil.toCgColor
 import com.nexustools.genericui.ios.UikitGeometryAndColorUtil.toUiColor
+import com.nexustools.genericui.style.color.RgbaColor
 import com.nexustools.genericui.style.css.ComponentStyle
+import com.nexustools.genericui.style.css.ComputedStyle
+import com.nexustools.genericui.style.css.CssShadowList
+import com.nexustools.genericui.style.css.CssCornerRadii
+import com.nexustools.genericui.style.css.CssLength
 import com.nexustools.genericui.style.css.StyledVisualSpec
 import com.nexustools.genericui.style.gradient.Gradient.Gradient
 import kotlinx.cinterop.useContents
-import platform.CoreGraphics.CGAffineTransformMakeTranslation
 import platform.CoreGraphics.CGRectMake
 import platform.QuartzCore.CAGradientLayer
+import platform.QuartzCore.CALayer
 import platform.QuartzCore.CAShapeLayer
+import platform.QuartzCore.CATransaction
 import platform.UIKit.UIView
+import kotlin.math.abs
 
 /**
  * Shared UIKit visual styling adapter delegating surface chrome, per-corner radii, border
@@ -25,6 +33,77 @@ internal object IosStyledVisualUtil {
         var gradientLayer: CAGradientLayer? = null
         var borderLayer: CAShapeLayer? = null
         var focusRingLayer: CAShapeLayer? = null
+        var sideBorderLayers: MutableList<CALayer> = mutableListOf()
+
+        private var lastLayoutWidthPt: Double = -1.0
+        private var lastLayoutHeightPt: Double = -1.0
+        private var lastAppliedSpec: StyledVisualSpec? = null
+        private var lastAppliedFocused: Boolean = false
+        private var lastAppliedGradient: Gradient? = null
+        private var lastAppliedBorderTopWidth: CssLength? = null
+        private var lastAppliedBorderBottomWidth: CssLength? = null
+        private var lastAppliedBorderLeftWidth: CssLength? = null
+        private var lastAppliedBorderRightWidth: CssLength? = null
+        private var lastAppliedBorderColor: RgbaColor? = null
+        private var lastAppliedBorderTopColor: RgbaColor? = null
+        private var lastAppliedBorderBottomColor: RgbaColor? = null
+        private var lastAppliedBorderLeftColor: RgbaColor? = null
+        private var lastAppliedBorderRightColor: RgbaColor? = null
+        private var lastAppliedRadii: CssCornerRadii? = null
+        private var lastAppliedShadow: CssShadowList? = null
+
+        fun isLayoutChromeUnchanged(
+            widthPt: Double,
+            heightPt: Double,
+            spec: StyledVisualSpec,
+            isFocused: Boolean,
+            gradient: Gradient?,
+            componentStyle: ComponentStyle?,
+            effectiveStyle: ComputedStyle?
+        ): Boolean =
+            abs(widthPt - lastLayoutWidthPt) <= 0.25 &&
+                abs(heightPt - lastLayoutHeightPt) <= 0.25 &&
+                spec == lastAppliedSpec &&
+                isFocused == lastAppliedFocused &&
+                gradient == lastAppliedGradient &&
+                componentStyle?.borderRadius == lastAppliedRadii &&
+                componentStyle?.boxShadow == lastAppliedShadow &&
+                effectiveStyle?.borderTopWidth == lastAppliedBorderTopWidth &&
+                effectiveStyle?.borderBottomWidth == lastAppliedBorderBottomWidth &&
+                effectiveStyle?.borderLeftWidth == lastAppliedBorderLeftWidth &&
+                effectiveStyle?.borderRightWidth == lastAppliedBorderRightWidth &&
+                effectiveStyle?.borderColor == lastAppliedBorderColor &&
+                effectiveStyle?.borderTopColor == lastAppliedBorderTopColor &&
+                effectiveStyle?.borderBottomColor == lastAppliedBorderBottomColor &&
+                effectiveStyle?.borderLeftColor == lastAppliedBorderLeftColor &&
+                effectiveStyle?.borderRightColor == lastAppliedBorderRightColor
+
+        fun recordLayoutChrome(
+            widthPt: Double,
+            heightPt: Double,
+            spec: StyledVisualSpec,
+            isFocused: Boolean,
+            gradient: Gradient?,
+            componentStyle: ComponentStyle?,
+            effectiveStyle: ComputedStyle?
+        ) {
+            lastLayoutWidthPt = widthPt
+            lastLayoutHeightPt = heightPt
+            lastAppliedSpec = spec
+            lastAppliedFocused = isFocused
+            lastAppliedGradient = gradient
+            lastAppliedRadii = componentStyle?.borderRadius
+            lastAppliedShadow = componentStyle?.boxShadow
+            lastAppliedBorderTopWidth = effectiveStyle?.borderTopWidth
+            lastAppliedBorderBottomWidth = effectiveStyle?.borderBottomWidth
+            lastAppliedBorderLeftWidth = effectiveStyle?.borderLeftWidth
+            lastAppliedBorderRightWidth = effectiveStyle?.borderRightWidth
+            lastAppliedBorderColor = effectiveStyle?.borderColor
+            lastAppliedBorderTopColor = effectiveStyle?.borderTopColor
+            lastAppliedBorderBottomColor = effectiveStyle?.borderBottomColor
+            lastAppliedBorderLeftColor = effectiveStyle?.borderLeftColor
+            lastAppliedBorderRightColor = effectiveStyle?.borderRightColor
+        }
     }
 
     fun applyLayerChrome(
@@ -32,18 +111,13 @@ internal object IosStyledVisualUtil {
         spec: StyledVisualSpec,
         isFocused: Boolean = false,
         componentStyle: ComponentStyle? = null,
-        chromeState: ChromeLayersState? = null
+        chromeState: ChromeLayersState? = null,
+        clearNullBackground: Boolean = false
     ) {
-        spec.backgroundColor?.let { view.backgroundColor = it.toUiColor() }
-        if (spec.widthPx != null || spec.heightPx != null) {
-            val savedTransform = view.transform
-            view.transform = CGAffineTransformMakeTranslation(0.0, 0.0)
-            view.frame.useContents {
-                val w = (spec.widthPx ?: size.width.toInt()).toDouble()
-                val h = (spec.heightPx ?: size.height.toInt()).toDouble()
-                view.setFrame(CGRectMake(origin.x, origin.y, w, h))
-            }
-            view.transform = savedTransform
+        if (spec.backgroundColor != null) {
+            view.backgroundColor = spec.backgroundColor!!.toUiColor()
+        } else if (clearNullBackground && spec.backgroundGradient == null) {
+            view.backgroundColor = null
         }
 
         val boundsW = view.bounds.useContents { size.width }
@@ -142,6 +216,82 @@ internal object IosStyledVisualUtil {
             fallbackBlurPx = spec.boxShadowBlurPx,
             topLeftIsMinY = true
         )
+    }
+
+    fun applySideBorders(
+        view: UIView,
+        style: ComputedStyle,
+        existingLayers: MutableList<CALayer>
+    ) {
+        val bw = view.bounds.useContents { size.width }
+        val bh = view.bounds.useContents { size.height }
+        val hasAnySideSpec = style.borderTopWidth != null ||
+            style.borderBottomWidth != null ||
+            style.borderLeftWidth != null ||
+            style.borderRightWidth != null
+        if (bw <= 0.0 || bh <= 0.0 || !hasAnySideSpec) {
+            if (existingLayers.isNotEmpty()) {
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                try {
+                    for (layer in existingLayers) {
+                        layer.removeFromSuperlayer()
+                    }
+                    existingLayers.clear()
+                } finally {
+                    CATransaction.commit()
+                }
+            }
+            return
+        }
+        val ctx = UikitEnvironment.resolveContext(referenceBasisPx = bw.toFloat())
+        val fallbackColor = style.borderColor
+        var usedCount = 0
+        var txStarted = false
+        fun ensureTransaction() {
+            if (!txStarted) {
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                txStarted = true
+            }
+        }
+        fun upsertSide(x: Double, y: Double, w: Double, h: Double, color: RgbaColor?) {
+            if (w <= 0.0 || h <= 0.0 || color == null) return
+            ensureTransaction()
+            val sideLayer = if (usedCount < existingLayers.size) {
+                existingLayers[usedCount]
+            } else {
+                CALayer().also { existingLayers += it }
+            }
+            usedCount++
+            sideLayer.frame = CGRectMake(x, y, w, h)
+            sideLayer.backgroundColor = color.toCgColor()
+            if (!sameObjCObject(sideLayer.superlayer, view.layer)) {
+                view.layer.addSublayer(sideLayer)
+            }
+        }
+        try {
+            style.borderTopWidth?.resolvePx(ctx)?.toDouble()?.takeIf { it > 0.0 }?.let { w ->
+                upsertSide(0.0, 0.0, bw, w, style.borderTopColor ?: fallbackColor)
+            }
+            style.borderBottomWidth?.resolvePx(ctx)?.toDouble()?.takeIf { it > 0.0 }?.let { w ->
+                upsertSide(0.0, (bh - w).coerceAtLeast(0.0), bw, w, style.borderBottomColor ?: fallbackColor)
+            }
+            style.borderLeftWidth?.resolvePx(ctx)?.toDouble()?.takeIf { it > 0.0 }?.let { w ->
+                upsertSide(0.0, 0.0, w, bh, style.borderLeftColor ?: fallbackColor)
+            }
+            style.borderRightWidth?.resolvePx(ctx)?.toDouble()?.takeIf { it > 0.0 }?.let { w ->
+                upsertSide((bw - w).coerceAtLeast(0.0), 0.0, w, bh, style.borderRightColor ?: fallbackColor)
+            }
+            while (existingLayers.size > usedCount) {
+                ensureTransaction()
+                existingLayers.removeAt(existingLayers.lastIndex).removeFromSuperlayer()
+            }
+        } finally {
+            if (txStarted) {
+                CATransaction.commit()
+            }
+        }
     }
 
     fun applyGradientLayer(

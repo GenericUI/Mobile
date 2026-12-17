@@ -18,7 +18,7 @@ open class IosMenuBarImpl : IosBaseContainerNativeImpl(
     componentClassPrefix = "menubar"
 ), MenuBarNativeImpl<UikitViewHandle> {
 
-    fun topLevelMenus(): List<IosMenuImpl> =
+    internal fun topLevelMenus(): List<IosMenuImpl> =
         childImpls.filterIsInstance<IosMenuImpl>()
 
     fun buildRootUiMenu(title: String = "Menu"): UIMenu {

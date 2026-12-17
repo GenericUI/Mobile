@@ -7,6 +7,7 @@ import com.nexustools.genericui.core.AbstractContainer
 import com.nexustools.genericui.core.NativeImpl
 import com.nexustools.genericui.enums.window.DisplayCutoutMode
 import com.nexustools.genericui.enums.window.WindowState
+import com.nexustools.genericui.event.KeyEvent
 import com.nexustools.genericui.geometry.Rect
 import com.nexustools.genericui.geometry.Size
 import com.nexustools.genericui.mobile.layout.MobileSafeAreaTracker
@@ -18,6 +19,7 @@ import com.nexustools.genericui.window.TitleBar
 import com.nexustools.genericui.window.TitleCapabilities
 import com.nexustools.genericui.window.WindowAspectRatioHelper
 import com.nexustools.genericui.window.WindowConfiguration
+import kotlin.math.roundToInt
 
 /**
  * Android `Window` / `GenericUiFragmentActivity` implementation of [WindowNativeImpl].
@@ -83,45 +85,43 @@ class AndroidWindowImpl : AndroidBaseContainerNativeImpl("android.view.Window", 
     private val explicitNavBarBaselineItems = mutableListOf<NativeImpl<*>>()
     private var bottomNavImpl: NativeImpl<*>? = null
 
-    var synthesizedMenuBarNavbar: AndroidNavbarImpl? = null
+    internal var synthesizedMenuBarNavbar: AndroidNavbarImpl? = null
         private set
-    var mobileMenuBarDropdownButton: AndroidDropdownImpl? = null
+    internal var mobileMenuBarDropdownButton: AndroidDropdownImpl? = null
         private set
-    var mobileMenuBarPopupMenu: AndroidContextMenuImpl? = null
+    internal var mobileMenuBarPopupMenu: AndroidContextMenuImpl? = null
         private set
 
-    val activeNavbar: AndroidNavbarImpl?
+    internal val activeNavbar: AndroidNavbarImpl?
         get() = (navBarImpl as? AndroidNavbarImpl) ?: synthesizedMenuBarNavbar
 
     private var onResizeListener: ((WindowConfiguration) -> Unit)? = null
     private var onFocusListener: ((Boolean) -> Unit)? = null
     private var onCloseRequestedListener: (() -> Boolean)? = null
+    private var onShortcutKeyDownListener: ((KeyEvent) -> Boolean)? = null
     internal var onChromeMutated: (() -> Unit)? = null
 
     override fun ensureAndroidView(context: Context?): View? {
         val view = ensureOwnAndroidView(context)
         val vg = (nativeWidget.childHostViewGroup ?: (view as? ViewGroup))
         if (vg != null && context != null) {
-            try {
-                for (childImpl in childNativeImpls.toList()) {
-                    val childView = (childImpl as? AndroidBaseNativeImpl)?.ensureAndroidView(context)
-                    val childHandle = childImpl.nativeWidget as? AndroidViewHandle
-                    val parentView = childView?.parent as? View
-                    val isHostedInActivity = parentView?.getTag(GenericUiFragmentActivity.TAG_ACTIVITY_CONTENT_HOST) == true
-                    if (childView != null && childHandle != null && !isHostedInActivity && childView.parent !== vg) {
-                        (childView.parent as? ViewGroup)?.removeView(childView)
-                        val lp = if (vg is AndroidFlexContainerView) {
-                            AndroidFlexContainerView.buildLayoutParamsFor(childHandle)
-                        } else {
-                            ViewGroup.MarginLayoutParams(
-                                ViewGroup.LayoutParams.WRAP_CONTENT,
-                                ViewGroup.LayoutParams.WRAP_CONTENT
-                            )
-                        }
-                        vg.addView(childView, lp)
+            for (childImpl in childNativeImpls.toList()) {
+                val childView = (childImpl as? AndroidBaseNativeImpl)?.ensureAndroidView(context)
+                val childHandle = childImpl.nativeWidget as? AndroidViewHandle
+                val parentView = childView?.parent as? View
+                val isHostedInActivity = parentView?.getTag(GenericUiFragmentActivity.TAG_ACTIVITY_CONTENT_HOST) == true
+                if (childView != null && childHandle != null && !isHostedInActivity && childView.parent !== vg) {
+                    (childView.parent as? ViewGroup)?.removeView(childView)
+                    val lp = if (vg is AndroidFlexContainerView) {
+                        AndroidFlexContainerView.buildLayoutParamsFor(childHandle)
+                    } else {
+                        ViewGroup.MarginLayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT
+                        )
                     }
+                    vg.addView(childView, lp)
                 }
-            } catch (_: Throwable) {
             }
         }
         syncAndroidView()
@@ -163,18 +163,31 @@ class AndroidWindowImpl : AndroidBaseContainerNativeImpl("android.view.Window", 
         }
     }
 
+    private fun buildWindowConfiguration(size: Size = windowSize): WindowConfiguration {
+        val density = (nativeWidget.androidView?.context?.resources?.displayMetrics?.density?.takeIf { it > 0f }
+            ?: AndroidViewHandle.density()).takeIf { it > 0f } ?: 1f
+        val widthDp = (size.width / density).roundToInt().coerceAtLeast(1)
+        val heightDp = (size.height / density).roundToInt().coerceAtLeast(1)
+        return WindowConfiguration(
+            widthPx = size.width,
+            heightPx = size.height,
+            smallestScreenWidthDp = minOf(widthDp, heightDp),
+            densityScale = density,
+            windowState = windowState,
+            isFullscreen = fullscreenFlag,
+            widthDp = widthDp,
+            heightDp = heightDp
+        )
+    }
+
+    override fun getCurrentWindowConfiguration(): WindowConfiguration =
+        buildWindowConfiguration(windowSize)
+
     override fun setWindowSize(size: Size) {
         val resolved = clampSizeForCurrentState(size)
         windowSize = resolved
         nativeWidget.bounds = Rect(0, 0, resolved.width, resolved.height)
-        onResizeListener?.invoke(
-            WindowConfiguration(
-                widthPx = resolved.width,
-                heightPx = resolved.height,
-                windowState = windowState,
-                isFullscreen = fullscreenFlag
-            )
-        )
+        onResizeListener?.invoke(buildWindowConfiguration(resolved))
     }
 
     override fun getWindowSize(): Size = windowSize
@@ -538,4 +551,8 @@ class AndroidWindowImpl : AndroidBaseContainerNativeImpl("android.view.Window", 
     override fun setOnWindowResize(listener: ((WindowConfiguration) -> Unit)?) { onResizeListener = listener }
     override fun setOnWindowFocusChanged(listener: ((Boolean) -> Unit)?) { onFocusListener = listener }
     override fun setOnWindowCloseRequested(listener: (() -> Boolean)?) { onCloseRequestedListener = listener }
+    override fun setOnShortcutKeyDown(listener: ((KeyEvent) -> Boolean)?) { onShortcutKeyDownListener = listener }
+
+    fun dispatchShortcutKeyDown(event: KeyEvent): Boolean =
+        onShortcutKeyDownListener?.invoke(event) ?: false
 }

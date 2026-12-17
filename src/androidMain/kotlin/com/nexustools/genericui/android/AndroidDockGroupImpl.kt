@@ -21,7 +21,7 @@ import com.nexustools.genericui.style.color.BootstrapColorPalette
  * Android tabbed / vertically-split / horizontally-split panel stack implementation of
  * [DockGroupNativeImpl].
  */
-class AndroidDockGroupImpl : AndroidBaseContainerNativeImpl("android.widget.LinearLayout", "dock-group"), DockGroupNativeImpl<AndroidViewHandle> {
+internal class AndroidDockGroupImpl : AndroidBaseContainerNativeImpl("android.widget.LinearLayout", "dock-group"), DockGroupNativeImpl<AndroidViewHandle> {
     private var groupMode: DockGroupMode = DockGroupMode.TABBED
     private var activeIndex: Int = 0
 
@@ -117,99 +117,96 @@ class AndroidDockGroupImpl : AndroidBaseContainerNativeImpl("android.widget.Line
     override fun syncAndroidView() {
         super.syncAndroidView()
         AndroidViewHandle.runOnMainThread {
-            try {
-                val strip = tabStripScroll ?: return@runOnMainThread
-                val row = tabStripRow ?: return@runOnMainThread
-                val host = panelsHostLayout ?: return@runOnMainThread
-                val ctx = host.context ?: return@runOnMainThread
+            val strip = tabStripScroll ?: return@runOnMainThread
+            val row = tabStripRow ?: return@runOnMainThread
+            val host = panelsHostLayout ?: return@runOnMainThread
+            val ctx = host.context ?: return@runOnMainThread
 
-                val isTabbed = groupMode == DockGroupMode.TABBED
-                strip.visibility = if (isTabbed && childNativeImpls.isNotEmpty()) View.VISIBLE else View.GONE
+            val isTabbed = groupMode == DockGroupMode.TABBED
+            strip.visibility = if (isTabbed && childNativeImpls.isNotEmpty()) View.VISIBLE else View.GONE
 
-                val isDark = AndroidViewHandle.isDarkTheme()
-                val primaryArgb = BootstrapColorPalette.resolveColor(BootstrapType.PRIMARY, isDark).toArgbInt()
-                val inactiveBg = if (isDark) 0xFF252A36.toInt() else 0xFFE5E9F0.toInt()
-                val inactiveFg = if (isDark) 0xFFD8DEE9.toInt() else 0xFF2E3440.toInt()
+            val isDark = AndroidViewHandle.isDarkTheme()
+            val primaryArgb = BootstrapColorPalette.resolveColor(BootstrapType.PRIMARY, isDark).toArgbInt()
+            val inactiveBg = if (isDark) 0xFF252A36.toInt() else 0xFFE5E9F0.toInt()
+            val inactiveFg = if (isDark) 0xFFD8DEE9.toInt() else 0xFF2E3440.toInt()
 
-                if (isTabbed) {
-                    row.removeAllViews()
-                    childNativeImpls.forEachIndexed { idx, childImpl ->
-                        val title = (childImpl as? AndroidDockPanelImpl)?.getTitle()
-                            ?: (childImpl.nativeWidget as? AndroidViewHandle)?.text
-                            ?: "Panel ${idx + 1}"
-                        val isSelected = idx == activeIndex
-                        val btn = AppCompatButton(ctx).apply {
-                            text = title
-                            isAllCaps = false
-                            minWidth = 0
-                            minimumWidth = 0
-                            minHeight = AndroidViewHandle.dpToPx(28)
-                            minimumHeight = AndroidViewHandle.dpToPx(28)
-                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                            setTypeface(null, if (isSelected) Typeface.BOLD else Typeface.NORMAL)
-                            setTextColor(if (isSelected) Color.WHITE else inactiveFg)
-                            val hPad = AndroidViewHandle.dpToPx(10)
-                            val vPad = AndroidViewHandle.dpToPx(4)
-                            setPadding(hPad, vPad, hPad, vPad)
-                            background = GradientDrawable().apply {
-                                shape = GradientDrawable.RECTANGLE
-                                cornerRadius = AndroidViewHandle.dpToPxFloat(5f)
-                                setColor(if (isSelected) primaryArgb else inactiveBg)
-                            }
-                            setOnClickListener {
-                                setActivePanelIndex(idx)
-                            }
+            if (isTabbed) {
+                row.removeAllViews()
+                childNativeImpls.forEachIndexed { idx, childImpl ->
+                    val title = (childImpl as? AndroidDockPanelImpl)?.getTitle()
+                        ?: (childImpl.nativeWidget as? AndroidViewHandle)?.text
+                        ?: "Panel ${idx + 1}"
+                    val isSelected = idx == activeIndex
+                    val btn = AppCompatButton(ctx).apply {
+                        text = title
+                        isAllCaps = false
+                        minWidth = 0
+                        minimumWidth = 0
+                        minHeight = AndroidViewHandle.dpToPx(28)
+                        minimumHeight = AndroidViewHandle.dpToPx(28)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                        setTypeface(null, if (isSelected) Typeface.BOLD else Typeface.NORMAL)
+                        setTextColor(if (isSelected) Color.WHITE else inactiveFg)
+                        val hPad = AndroidViewHandle.dpToPx(10)
+                        val vPad = AndroidViewHandle.dpToPx(4)
+                        setPadding(hPad, vPad, hPad, vPad)
+                        background = GradientDrawable().apply {
+                            shape = GradientDrawable.RECTANGLE
+                            cornerRadius = AndroidViewHandle.dpToPxFloat(5f)
+                            setColor(if (isSelected) primaryArgb else inactiveBg)
                         }
-                        row.addView(
-                            btn,
+                        setOnClickListener {
+                            setActivePanelIndex(idx)
+                        }
+                    }
+                    row.addView(
+                        btn,
+                        LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT
+                        ).apply {
+                            if (idx > 0) leftMargin = AndroidViewHandle.dpToPx(4)
+                        }
+                    )
+                }
+            }
+
+            host.orientation = if (groupMode == DockGroupMode.HORIZONTAL_SPLIT) {
+                LinearLayout.HORIZONTAL
+            } else {
+                LinearLayout.VERTICAL
+            }
+
+            host.removeAllViews()
+            childNativeImpls.forEachIndexed { idx, childImpl ->
+                val childView = (childImpl as? AndroidBaseNativeImpl)?.ensureAndroidView(ctx) ?: return@forEachIndexed
+                (childView.parent as? ViewGroup)?.removeView(childView)
+                when (groupMode) {
+                    DockGroupMode.TABBED -> {
+                        childView.visibility = if (idx == activeIndex) View.VISIBLE else View.GONE
+                        host.addView(
+                            childView,
                             LinearLayout.LayoutParams(
-                                ViewGroup.LayoutParams.WRAP_CONTENT,
-                                ViewGroup.LayoutParams.WRAP_CONTENT
-                            ).apply {
-                                if (idx > 0) leftMargin = AndroidViewHandle.dpToPx(4)
-                            }
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT
+                            )
+                        )
+                    }
+                    DockGroupMode.HORIZONTAL_SPLIT -> {
+                        childView.visibility = View.VISIBLE
+                        host.addView(
+                            childView,
+                            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+                        )
+                    }
+                    DockGroupMode.VERTICAL_SPLIT -> {
+                        childView.visibility = View.VISIBLE
+                        host.addView(
+                            childView,
+                            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
                         )
                     }
                 }
-
-                host.orientation = if (groupMode == DockGroupMode.HORIZONTAL_SPLIT) {
-                    LinearLayout.HORIZONTAL
-                } else {
-                    LinearLayout.VERTICAL
-                }
-
-                host.removeAllViews()
-                childNativeImpls.forEachIndexed { idx, childImpl ->
-                    val childView = (childImpl as? AndroidBaseNativeImpl)?.ensureAndroidView(ctx) ?: return@forEachIndexed
-                    (childView.parent as? ViewGroup)?.removeView(childView)
-                    when (groupMode) {
-                        DockGroupMode.TABBED -> {
-                            childView.visibility = if (idx == activeIndex) View.VISIBLE else View.GONE
-                            host.addView(
-                                childView,
-                                LinearLayout.LayoutParams(
-                                    ViewGroup.LayoutParams.MATCH_PARENT,
-                                    ViewGroup.LayoutParams.MATCH_PARENT
-                                )
-                            )
-                        }
-                        DockGroupMode.HORIZONTAL_SPLIT -> {
-                            childView.visibility = View.VISIBLE
-                            host.addView(
-                                childView,
-                                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
-                            )
-                        }
-                        DockGroupMode.VERTICAL_SPLIT -> {
-                            childView.visibility = View.VISIBLE
-                            host.addView(
-                                childView,
-                                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
-                            )
-                        }
-                    }
-                }
-            } catch (_: Throwable) {
             }
         }
     }

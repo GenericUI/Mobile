@@ -3,6 +3,7 @@
 package com.nexustools.genericui.ios
 
 import com.nexustools.genericui.enums.ui.ObjectFit
+import com.nexustools.genericui.enums.ui.ThemeMode
 import com.nexustools.genericui.image.ImageBuffer
 import com.nexustools.genericui.image.ImageDecodeOptions
 import com.nexustools.genericui.image.ImageLoader
@@ -14,18 +15,22 @@ import com.nexustools.genericui.resources.ResourceResolver
 import com.nexustools.genericui.style.color.ImageTintMode
 import com.nexustools.genericui.style.color.RgbaColor
 import com.nexustools.genericui.style.css.CssFilter
+import com.nexustools.genericui.style.theme.SystemThemeDetector
 import platform.CoreGraphics.CGRectMake
+import platform.Foundation.NSThread
 import platform.UIKit.UIImage
 import platform.UIKit.UIImageRenderingMode
 import platform.UIKit.UIImageView
 import platform.UIKit.UILabel
+import platform.darwin.dispatch_async
+import platform.darwin.dispatch_get_main_queue
 
 /**
  * Native UIKit `UIImageView` implementation of [ImageNativeImpl], backing bitmaps directly with
  * `UIImage.imageWithCGImage` / `ImageLoader` async decoding and `UIViewContentMode`.
  */
-class IosImageImpl(
-    val imageView: UIImageView = UIImageView(frame = CGRectMake(0.0, 0.0, 100.0, 100.0))
+internal class IosImageImpl(
+    val imageView: UIImageView = UIImageView(frame = CGRectMake(0.0, 0.0, 0.0, 0.0))
 ) : IosBaseNativeImpl(
     nativeWidget = UikitViewHandle(imageView),
     componentClassPrefix = "image"
@@ -46,10 +51,24 @@ class IosImageImpl(
     private var onErrorListener: (() -> Unit)? = null
     private var rawDecodedImage: UIImage? = null
     private var fallbackLabel: UILabel? = null
+    private val systemThemeListener: (ThemeMode) -> Unit = {
+        UikitEnvironment.runOnUiKitMain {
+            if (!isDisposed) refreshTint()
+        }
+    }
 
     init {
         imageView.clipsToBounds = true
         imageView.contentMode = UikitGeometryAndColorUtil.resolveContentMode(objectFit)
+        SystemThemeDetector.addSystemThemeListener(systemThemeListener)
+    }
+
+    private fun runOnMain(block: () -> Unit) {
+        if (NSThread.isMainThread) {
+            block()
+        } else {
+            dispatch_async(dispatch_get_main_queue()) { block() }
+        }
     }
 
     override fun setSourceUrl(url: String?) {
@@ -85,8 +104,10 @@ class IosImageImpl(
                 source = phSource,
                 options = ImageDecodeOptions(),
                 onLoaded = { buf ->
-                    if (loading && !isDisposed) {
-                        applyUiImage(UikitGeometryAndColorUtil.imageBufferToUiImage(buf))
+                    runOnMain {
+                        if (loading && !isDisposed) {
+                            applyUiImage(UikitGeometryAndColorUtil.imageBufferToUiImage(buf))
+                        }
                     }
                 }
             )
@@ -95,17 +116,21 @@ class IosImageImpl(
             source = imageSource,
             options = ImageDecodeOptions(),
             onLoaded = { buffer ->
-                loading = false
-                if (!isDisposed) {
-                    setImageBuffer(buffer)
-                    onLoadListener?.invoke()
+                runOnMain {
+                    loading = false
+                    if (!isDisposed) {
+                        setImageBuffer(buffer)
+                        onLoadListener?.invoke()
+                    }
                 }
             },
             onError = { _ ->
-                loading = false
-                if (!isDisposed) {
-                    showFallbackIfConfigured()
-                    onErrorListener?.invoke()
+                runOnMain {
+                    loading = false
+                    if (!isDisposed) {
+                        showFallbackIfConfigured()
+                        onErrorListener?.invoke()
+                    }
                 }
             }
         )
@@ -184,6 +209,12 @@ class IosImageImpl(
     private fun applyUiImage(image: UIImage?) {
         rawDecodedImage = image
         refreshTint()
+        invalidateUikitLayoutHierarchy(imageView)
+    }
+
+    override fun dispose() {
+        SystemThemeDetector.removeSystemThemeListener(systemThemeListener)
+        super.dispose()
     }
 
     private fun refreshTint() {

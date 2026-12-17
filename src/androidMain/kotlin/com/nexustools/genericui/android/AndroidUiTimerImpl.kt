@@ -10,7 +10,7 @@ import com.nexustools.genericui.nativeimpl.system.UiTimerNativeImpl
  * `android.os.Handler(Looper.getMainLooper())`, with automatic fallback to
  * [DefaultUiTimerNativeImpl] when `Looper.getMainLooper()` is `null` in unit tests.
  */
-class AndroidUiTimerImpl : DefaultUiTimerNativeImpl() {
+internal class AndroidUiTimerImpl : DefaultUiTimerNativeImpl() {
 
     private val mainHandler: Handler? = try {
         val looper = Looper.getMainLooper()
@@ -41,7 +41,8 @@ class AndroidUiTimerImpl : DefaultUiTimerNativeImpl() {
             activeRunnables[timerId] = runnable
             try {
                 handler.postDelayed(runnable, normalizedDelay)
-            } catch (_: Throwable) {
+            } catch (err: IllegalStateException) {
+                android.util.Log.w("GenericUI", "Main handler rejected setTimeout runnable", err)
             }
         }
         return timerId
@@ -60,7 +61,8 @@ class AndroidUiTimerImpl : DefaultUiTimerNativeImpl() {
                         if (!isDisposed && isTimerActive(timerId)) {
                             try {
                                 handler.postDelayed(this, normalizedInterval)
-                            } catch (_: Throwable) {
+                            } catch (err: IllegalStateException) {
+                                android.util.Log.w("GenericUI", "Main handler rejected setInterval reschedule", err)
                             }
                         }
                     }
@@ -69,7 +71,8 @@ class AndroidUiTimerImpl : DefaultUiTimerNativeImpl() {
             activeRunnables[timerId] = runnable
             try {
                 handler.postDelayed(runnable, normalizedInterval)
-            } catch (_: Throwable) {
+            } catch (err: IllegalStateException) {
+                android.util.Log.w("GenericUI", "Main handler rejected setInterval runnable", err)
             }
         }
         return timerId
@@ -77,10 +80,7 @@ class AndroidUiTimerImpl : DefaultUiTimerNativeImpl() {
 
     override fun clearTimer(timerId: Int) {
         activeRunnables.remove(timerId)?.let { runnable ->
-            try {
-                mainHandler?.removeCallbacks(runnable)
-            } catch (_: Throwable) {
-            }
+            mainHandler?.removeCallbacks(runnable)
         }
         super.clearTimer(timerId)
     }
@@ -91,10 +91,7 @@ class AndroidUiTimerImpl : DefaultUiTimerNativeImpl() {
         val handler = mainHandler
         if (handler != null) {
             for (runnable in snapshot) {
-                try {
-                    handler.removeCallbacks(runnable)
-                } catch (_: Throwable) {
-                }
+                handler.removeCallbacks(runnable)
             }
         }
         super.clearAllTimers()

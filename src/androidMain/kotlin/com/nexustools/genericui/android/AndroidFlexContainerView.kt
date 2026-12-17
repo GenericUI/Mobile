@@ -33,7 +33,6 @@ import com.nexustools.genericui.style.css.CssLength
 import com.nexustools.genericui.style.css.CssResolveContext
 import com.nexustools.genericui.style.css.CssTransform
 import com.nexustools.genericui.style.css.CssTransformOp
-import java.lang.reflect.Method
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -250,12 +249,17 @@ class AndroidFlexContainerView(context: Context) : ViewGroup(context) {
             scrollTo(clampedX, clampedY)
         }
         if (canScrollH || canScrollV) {
-            try {
-                awakenScrollBars()
-            } catch (_: Throwable) {
-            }
+            awakenScrollBarsSafely()
         }
         invalidate()
+    }
+
+    private fun awakenScrollBarsSafely() {
+        try {
+            awakenScrollBars()
+        } catch (err: RuntimeException) {
+            android.util.Log.d("GenericUI", "awakenScrollBars unavailable on detached view", err)
+        }
     }
 
     fun setScrollPosition(xPx: Int, yPx: Int, smooth: Boolean = false) {
@@ -269,10 +273,7 @@ class AndroidFlexContainerView(context: Context) : ViewGroup(context) {
             postInvalidateOnAnimation()
         } else {
             scrollTo(targetX, targetY)
-            try {
-                awakenScrollBars()
-            } catch (_: Throwable) {
-            }
+            awakenScrollBarsSafely()
         }
     }
 
@@ -458,11 +459,8 @@ class AndroidFlexContainerView(context: Context) : ViewGroup(context) {
                 scrollTo(nextX, nextY)
             }
             if (overScrollMode != OVER_SCROLL_NEVER) {
-                val velocity = try {
-                    scroller.currVelocity.roundToInt()
-                } catch (_: Throwable) {
-                    0
-                }
+                val rawVelocity = scroller.currVelocity
+                val velocity = if (rawVelocity.isFinite()) rawVelocity.roundToInt() else 0
                 if (canUserScrollX()) {
                     if (scroller.currX < 0 && oldX > 0) {
                         ensureEdgeLeft().onAbsorb(velocity)
@@ -525,10 +523,7 @@ class AndroidFlexContainerView(context: Context) : ViewGroup(context) {
         val targetY = if (canUserScrollY()) (oldY + dy).coerceIn(0, maxScrollY()) else oldY
         if (targetX != oldX || targetY != oldY) {
             scrollTo(targetX, targetY)
-            try {
-                awakenScrollBars()
-            } catch (_: Throwable) {
-            }
+            awakenScrollBarsSafely()
         }
         return (targetX - oldX) to (targetY - oldY)
     }
@@ -918,15 +913,8 @@ class AndroidFlexContainerView(context: Context) : ViewGroup(context) {
             if (child is AndroidFlexContainerView) {
                 child.dispatchHoverEvent(childEv)
             } else {
-                val method = viewDispatchHoverMethod
-                if (method != null) {
-                    (method.invoke(child, childEv) as? Boolean) == true
-                } else {
-                    child.onHoverEvent(childEv)
-                }
+                child.dispatchGenericMotionEvent(childEv)
             }
-        } catch (_: Throwable) {
-            false
         } finally {
             childEv.recycle()
         }
@@ -2097,15 +2085,6 @@ class AndroidFlexContainerView(context: Context) : ViewGroup(context) {
     }
 
     companion object {
-        private val viewDispatchHoverMethod: Method? by lazy {
-            try {
-                View::class.java.getDeclaredMethod("dispatchHoverEvent", MotionEvent::class.java).apply {
-                    isAccessible = true
-                }
-            } catch (_: Throwable) {
-                null
-            }
-        }
 
         internal fun stripLayeredAlignmentTranslate(
             tf: CssTransform,

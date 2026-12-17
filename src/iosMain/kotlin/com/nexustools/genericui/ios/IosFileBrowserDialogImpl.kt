@@ -34,7 +34,7 @@ import platform.UniformTypeIdentifiers.UTTypeItem
  * using `:apple`'s [AppleUniformTypeHelper] UTType resolution, security-scoped URLs, and iPad
  * popover anchoring.
  */
-class IosFileBrowserDialogImpl : FileBrowserDialogNativeImpl {
+internal class IosFileBrowserDialogImpl : FileBrowserDialogNativeImpl {
     override var isDisposed: Boolean = false
     private var activeDelegate: UikitDocumentPickerDelegate? = null
 
